@@ -1,7 +1,8 @@
 /**
  * The Limits and checks panel of a form: the most submissions, the Drive
- * link check, one team per student with requests for a student in another
- * team, and the rule for Drive folder names. Each switch belongs to the one
+ * link check, a task link that takes only Google Slides, one team per
+ * student with requests for a student in another team, and the rule for
+ * Drive folder names. Each switch belongs to the one
  * above it and hides with it.
  */
 (function (App) {
@@ -168,6 +169,45 @@
     });
   }
 
+  /** The kinds a task link takes, with and without the Slides-only switch. */
+  var TASK_LINK_KINDS = ["file", "slides"];
+  var SLIDES_ONLY = ["slides"];
+
+  /**
+   * Draws whether the link of a task takes only a Google Slides link. The
+   * switch sets the kinds of the link question, which the form page and the
+   * server already check.
+   *
+   * @param {!Object} f The form; the kinds of its link are changed in place.
+   * @return {?Element} The switch, or null when the form has no task link.
+   */
+  function slidesOnlyRow(f) {
+    if (f.type !== FormType.TASK_SUBMISSION) return null;
+    var link = (f.fields || []).find(function (x) {
+      return x.type === "drive_link" && x.role === "link";
+    });
+    if (!link) return null;
+    var on = !!link.kinds && link.kinds.length === 1 && link.kinds[0] === "slides";
+    return h(
+      "div",
+      null,
+      A.check(
+        "Accept only Google Slides links (no PDF, no other file, no folder)",
+        on,
+        function (v) {
+          link.kinds = (v ? SLIDES_ONLY : TASK_LINK_KINDS).slice();
+        },
+        { name: "slidesOnly" },
+      ),
+      h(
+        "p",
+        { class: "help" },
+        "Students must paste a docs.google.com/presentation link. A Drive" +
+          " file link, even to a slide deck, is refused.",
+      ),
+    );
+  }
+
   /**
    * Draws the most submissions and the Drive link check.
    *
@@ -233,6 +273,7 @@
       "Limits and checks",
       null,
       countsRow(s),
+      slidesOnlyRow(s.f),
       s.isTeam
         ? A.check(
             "A student may appear in only one team of this form",
