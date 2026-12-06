@@ -48,48 +48,31 @@ var PrintTeamList = (function () {
     TeamsService.teamBlocks(form).forEach(function (t, g) {
       var tints = SheetStyle.PALETTE.groups[g % 2].shades;
       var start = out.values.length + PrintLayout.FIRST_ROW;
+      var title = t.response.title || NO_TITLE_;
+      var task = t.response.link ? SheetViewsLayout.hyperlink(t.response.link, title) : title;
       t.members.forEach(function (m, i) {
         var mark = m.leader ? LEADER_MARK_ : "";
-        out.values.push(["", i + 1 + ".  " + m.name + mark, m.code, ""]);
-        out.shades.push([tints[0], tints[i % 2], tints[i % 2], tints[0]]);
+        out.values.push([
+          i === 0 ? t.number : "",
+          i + 1 + ".  " + m.name + mark,
+          m.code,
+          i === 0 ? task : "",
+        ]);
+        out.shades.push([
+          PrintLayout.LABEL_FILL,
+          tints[i % 2],
+          tints[i % 2],
+          PrintLayout.LABEL_FILL,
+        ]);
       });
-      out.blocks.push({
-        start: start,
-        length: t.members.length,
-        number: t.number,
-        response: t.response,
-      });
+      out.blocks.push({ start: start, length: t.members.length });
     });
     return out;
   }
 
   /**
-   * Merges the team number and the task down the side of one team.
-   *
-   * @param {!SpreadsheetApp.Sheet} sh The tab.
-   * @param {!Object} b The block of the team.
-   */
-  function labelBlock_(sh, b) {
-    var title = b.response.title || NO_TITLE_;
-    var link = b.response.link ? SheetViewsLayout.hyperlink(b.response.link, title) : "";
-    var fill = PrintLayout.LABEL_FILL;
-    SheetViewsLayout.mergedLabel(
-      sh,
-      { row: b.start, col: 1, length: b.length },
-      { value: b.number, formula: "", fill: fill },
-    );
-    sh.getRange(b.start, 1).setFontColor(PrintLayout.BLACK);
-    SheetViewsLayout.mergedLabel(
-      sh,
-      { row: b.start, col: TASK_COL_, length: b.length },
-      { value: title, formula: link, fill: fill },
-    );
-    sh.getRange(b.start, TASK_COL_).setFontColor(PrintLayout.BLACK);
-  }
-
-  /**
-   * Writes the member rows under the header, then labels and frames each
-   * team.
+   * Writes the member rows under the header, then styles, merges and frames
+   * each team.
    *
    * @param {!SpreadsheetApp.Sheet} sh The tab.
    * @param {{values: !Array<!Array<*>>, shades: !Array<!Array<string>>,
@@ -106,10 +89,15 @@ var PrintTeamList = (function () {
       .setVerticalAlignment("middle");
     sh.getRange(first, NAME_COL_, n, 1).setFontWeight("bold");
     sh.getRange(first, CODE_COL_, n, 1).setHorizontalAlignment("center");
+    SheetViewsLayout.styleLabelColumn(sh, { row: first, col: 1, rows: n }, PrintLayout.BLACK);
+    SheetViewsLayout.styleLabelColumn(
+      sh,
+      { row: first, col: TASK_COL_, rows: n },
+      PrintLayout.BLACK,
+    );
     sh.setRowHeights(first, n, ROW_PX_);
-    rows.blocks.forEach(function (b) {
-      labelBlock_(sh, b);
-    });
+    SheetViewsLayout.mergeBlocks(sh, 1, rows.blocks);
+    SheetViewsLayout.mergeBlocks(sh, TASK_COL_, rows.blocks);
     var last = n + PrintLayout.HEADER_ROW;
     SheetViewsLayout.frameBlocks(sh, { cols: COLS_, first: first, last: last }, rows.blocks);
     PrintLayout.frame(sh.getRange(PrintLayout.HEADER_ROW, 1, 1, COLS_), SheetStyle.PALETTE.ink);

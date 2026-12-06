@@ -55,8 +55,7 @@ var DownloadsJobs = (function () {
    */
   function load(req) {
     var form = FormsService.requireForm(req.slug || req.id);
-    var raw = CacheService.getScriptCache().get(Constants.CACHE.DL_JOB_PREFIX + req.job);
-    var job = raw ? Json.parseJson(raw, null) : null;
+    var job = SheetCache.getJson(Constants.CACHE.DL_JOB_PREFIX + req.job);
     if (!job || job.form !== form.id) {
       ApiError.fail("download_gone", "This download has expired. Start it again.");
     }
@@ -66,7 +65,8 @@ var DownloadsJobs = (function () {
   }
 
   /**
-   * Keeps a job for the next request.
+   * Keeps a job for the next request, chunking across script-cache entries
+   * when large.
    *
    * @param {!Object} job The job.
    */
@@ -78,11 +78,7 @@ var DownloadsJobs = (function () {
       zips: job.zips || [],
       parts: job.parts || [],
     };
-    CacheService.getScriptCache().put(
-      Constants.CACHE.DL_JOB_PREFIX + job.id,
-      JSON.stringify(keep),
-      JOB_SECONDS_,
-    );
+    SheetCache.putJson(Constants.CACHE.DL_JOB_PREFIX + job.id, keep, JOB_SECONDS_);
   }
 
   /**

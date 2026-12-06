@@ -37,38 +37,22 @@ var SheetViewsTeamList = (function () {
     teams.forEach(function (t, g) {
       var style = SheetStyle.PALETTE.groups[g % 2];
       var start = out.values.length + SheetViewsLayout.FIRST_ROW;
+      var title = t.response.title || NO_TITLE_;
+      var task = t.response.link ? SheetViewsLayout.hyperlink(t.response.link, title) : title;
       t.members.forEach(function (m, i) {
         var mark = m.leader ? LEADER_MARK_ : "";
         var tint = style.shades[i % 2];
-        out.values.push([i + 1 + ".  " + m.name + mark, m.section || "", m.code, ""]);
+        out.values.push([
+          i + 1 + ".  " + m.name + mark,
+          m.section || "",
+          m.code,
+          i === 0 ? task : "",
+        ]);
         out.shades.push([tint, tint, tint, style.solid]);
       });
-      out.blocks.push({
-        start: start,
-        length: t.members.length,
-        response: t.response,
-        style: style,
-      });
+      out.blocks.push({ start: start, length: t.members.length });
     });
     return out;
-  }
-
-  /**
-   * Merges the task of each team down the side of its block.
-   *
-   * @param {!SpreadsheetApp.Sheet} sh The tab.
-   * @param {!Array<!Object>} blocks The blocks.
-   */
-  function labelTasks_(sh, blocks) {
-    blocks.forEach(function (b) {
-      var title = b.response.title || NO_TITLE_;
-      var link = b.response.link ? SheetViewsLayout.hyperlink(b.response.link, title) : "";
-      SheetViewsLayout.mergedLabel(
-        sh,
-        { row: b.start, col: TASK_COL_, length: b.length },
-        { value: title, formula: link, fill: b.style.solid },
-      );
-    });
   }
 
   /**
@@ -97,8 +81,9 @@ var SheetViewsTeamList = (function () {
     SheetViewsLayout.writeRows(sh, rows.values, rows.shades);
     sh.getRange(first, 1, n, 1).setFontWeight("bold").setHorizontalAlignment("left");
     sh.getRange(first, 2, n, 2).setHorizontalAlignment("center").setFontWeight("bold");
+    SheetViewsLayout.styleLabelColumn(sh, { row: first, col: TASK_COL_, rows: n });
     sh.setRowHeights(first, n, ROW_PX_);
-    labelTasks_(sh, rows.blocks);
+    SheetViewsLayout.mergeBlocks(sh, TASK_COL_, rows.blocks);
     SheetViewsLayout.frameBlocks(sh, { cols: COLS_, first: first, last: n + 1 }, rows.blocks);
   }
 

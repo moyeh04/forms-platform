@@ -406,3 +406,82 @@ test("Admin: rebuild on demand returns the sheet link", () => {
   assert.equal(r.rebuilt, true);
   assert.ok(r.sheetUrl.includes(w.form.sheetId));
 });
+
+test(
+  "Views: processDirtyViews respects the running lease, books a follow-up, " +
+    "and always releases the lease",
+  () => {
+    const w = boot("team_registration");
+    w.api({
+      action: "submit",
+      slug: w.form.slug,
+      data: person({ title: "One", members: [] }),
+    });
+    // Simulate another trigger already rebuilding views.
+    w.triggers = [];
+    w.cache.delete("views_booked");
+    w.cache.set("views_running", { v: "1", until: w.nowMs + 300 * 1000 });
+    w.call("processDirtyViews");
+    assert.equal(w.sheet(w.form.sheetId, "Team Members List"), null, "skipped while lease is held");
+    assert.equal(marked(w).length, 1, "dirty mark kept for follow-up run");
+    assert.equal(w.triggers.length, 1, "follow-up trigger booked");
+
+    // Once the lease is released, the run succeeds and removes the lease in finally.
+    w.cache.delete("views_running");
+    w.runTriggers();
+    assert.equal(w.cache.has("views_running"), false, "lease cleared in finally");
+    assert.equal(w.sheet(w.form.sheetId, "Team Members List").rows().length, 2);
+    assert.deepEqual([w.triggers.length, marked(w).length], [0, 0]);
+  },
+);
+
+test(
+  "Views: registrations batch hyperlink formulas and team list eliminates " +
+    "per-team cell writes",
+  () => {
+    const wa = boot("whatsapp_registration");
+    for (let i = 0; i < 6; i++) {
+      wa.api({
+        action: "submit",
+        slug: wa.form.slug,
+        data: {
+          email: "a@b.com",
+          name: "أحمد محمد محمود أحمد",
+          phone: `0101234567${i}`,
+          code: `423000${i}`,
+          level: "صفر / الأولى",
+          major: "حاسبات",
+          group: "A",
+          section: String(i + 1),
+          schedule: `https://drive.google.com/file/d/${ID("s")}/view`,
+        },
+      });
+    }
+    wa.resetMetrics();
+    wa.runTriggers();
+    assert.equal(wa.metrics.setFormula, 0, "no cell-by-cell setFormula calls");
+    assert.equal(wa.metrics.setFormulas, 1, "one batched setFormulas call");
+
+    const teams = boot("task_submission");
+    for (let i = 0; i < 10; i++) {
+      teams.api({
+        action: "submit",
+        slug: teams.form.slug,
+        data: person({
+          leader_code: `42310${String(i).padStart(2, "0")}`,
+          title: `Task ${i}`,
+          link: `https://docs.google.com/presentation/d/${ID("a")}/edit`,
+          members: [member("سارة خالد حسن علي", `42320${String(i).padStart(2, "0")}`)],
+        }),
+      });
+    }
+    teams.resetMetrics();
+    teams.runTriggers();
+    assert.equal(teams.metrics.setValue, 0, "no per-team setValue calls");
+    assert.equal(teams.metrics.setFormula, 0, "no per-team setFormula calls");
+    assert.ok(
+      teams.metrics.formatOps < 70,
+      `expected <70 formatOps, got ${teams.metrics.formatOps}`,
+    );
+  },
+);

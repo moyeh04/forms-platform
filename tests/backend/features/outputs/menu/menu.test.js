@@ -84,3 +84,40 @@ test("Menu: menuPrint creates the tab from the dialog call", () => {
   const r = w.call("menuPrint", "reservations", w.form.slug, "week-11-sunday", false);
   assert.equal(r.count, 1);
 });
+
+test("Menu: menuRebuildViews marks all forms dirty and books continuation on budget expiry", () => {
+  const w = boot("reservation", { slots });
+  const second = w.admin({
+    action: "admin.forms.create",
+    type: "team_registration",
+    title: "Second Form",
+    term: "Fall 2027",
+  }).form;
+  const alerts = [];
+  w.ctx.SpreadsheetApp.getUi = () => ({
+    ButtonSet: { OK: "OK" },
+    alert: (title, body) => alerts.push({ title, body }),
+  });
+
+  // Advance clock past the 240s budget after the first form finishes.
+  const layout = w.ctx.SheetViewsLayout;
+  const realStyle = layout.styleFormTabs;
+  let styled = 0;
+  layout.styleFormTabs = (ss) => {
+    styled++;
+    const out = realStyle(ss);
+    if (styled === 1) w.setNow(w.nowMs + 250 * 1000);
+    return out;
+  };
+  w.call("menuRebuildViews");
+  layout.styleFormTabs = realStyle;
+
+  assert.equal(styled, 1, "stopped after budget expired");
+  assert.equal(w.triggers.length, 1, "booked continuation trigger for remaining forms");
+  assert.match(alerts[0].body, /1 form\(s\) updated; the rest will finish automatically/);
+
+  // Running the booked continuation finishes the second form.
+  w.runTriggers();
+  assert.equal(w.triggers.length, 0);
+  assert.ok(w.sheet(second.sheetId, "Team Members List"));
+});

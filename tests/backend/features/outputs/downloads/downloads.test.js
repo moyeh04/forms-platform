@@ -503,3 +503,44 @@ test("Download: admin.download.team batches multiple refs within the per-call fi
   assert.equal(fin.files, 44);
   assert.deepEqual(fin.failed, []);
 });
+
+test("Download: large job payloads over 85 KB chunk safely through SheetCache with 6h TTL", () => {
+  const w = boot();
+  const f = w.make("task_submission", "Huge Download");
+  w.api({
+    action: "submit",
+    slug: f.slug,
+    data: person("4230001", { title: "One" }),
+  });
+  const start = w.admin({ action: "admin.download.start", slug: f.slug });
+  const bigParts = [
+    Array.from({ length: 2800 }, (_, i) => `file-id-${String(i).padStart(26, "0")}`),
+  ];
+  assert.ok(Buffer.byteLength(JSON.stringify(bigParts), "utf8") > 85000);
+
+  w.call("DownloadsJobs.save", {
+    id: start.job,
+    form: f.id,
+    folderId: start.job,
+    failed: [],
+    zips: [],
+    parts: bigParts,
+  });
+  const manifest = JSON.parse(w.cache.get(`dl_job:${start.job}`).v);
+  assert.ok(manifest.chunks >= 2, "oversized job state was chunked in CacheService");
+
+  const loaded = w.call("DownloadsJobs.load", { slug: f.slug, job: start.job });
+  assert.equal(loaded.job.parts[0].length, 2800);
+
+  // Still valid at 5h59m, expired past 6h (21600s).
+  w.setNow(w.nowMs + 21500 * 1000);
+  assert.equal(
+    w.call("DownloadsJobs.load", { slug: f.slug, job: start.job }).job.parts[0].length,
+    2800,
+  );
+  w.setNow(w.nowMs + 200 * 1000);
+  assert.equal(
+    w.admin({ action: "admin.download.finish", slug: f.slug, job: start.job }).error.code,
+    "download_gone",
+  );
+});

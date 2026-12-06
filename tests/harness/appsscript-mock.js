@@ -441,6 +441,7 @@ function createWorld(options = {}) {
     },
     logs: [],
     inScript: 0,
+    flushCount: 0,
     metrics: createMetrics(),
   };
   world.resetMetrics = () => {
@@ -682,6 +683,12 @@ function createWorld(options = {}) {
           .filter(([fid, f]) => f.parent === id && !world.drive.trashed.has(fid))
           .map(([fid]) => fileObj(fid)),
       ),
+    getFilesByName: (name) =>
+      iter(
+        [...world.drive.files]
+          .filter(([fid, f]) => f.name === name && f.parent === id && !world.drive.trashed.has(fid))
+          .map(([fid]) => fileObj(fid)),
+      ),
     createFile: (blobOrName) => {
       const nid = uid();
       const blob = blobOrName instanceof MockBlob ? blobOrName : null;
@@ -708,6 +715,9 @@ function createWorld(options = {}) {
         return s.proxy;
       },
       create: (name) => createSs(name).proxy,
+      flush: () => {
+        world.flushCount++;
+      },
       BorderStyle: {
         SOLID: "SOLID",
         SOLID_MEDIUM: "SOLID_MEDIUM",
