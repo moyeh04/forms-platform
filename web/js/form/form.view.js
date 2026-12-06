@@ -121,9 +121,10 @@
     var label = t(step.team && !S.team ? "findTeam" : "next");
     if (hub()) label = t("done");
     if (last) label = sendLabel();
+    var waitSlots = S.slotsLoading && (last || P.stepHasSlot(step));
     return h(
       "button",
-      { type: "submit", class: "btn btn-primary", disabled: S.busy },
+      { type: "submit", class: "btn btn-primary", disabled: S.busy || waitSlots },
       label,
       last || hub() ? null : icon("arrow", ARROW_SIZE),
     );
@@ -223,7 +224,7 @@
         novalidate: "novalidate",
         onsubmit: function (e) {
           e.preventDefault();
-          if (!S.busy) P.next();
+          if (!S.busy && !(S.slotsLoading && (last || P.stepHasSlot(step)))) P.next();
         },
       },
       h("h2", { class: "step-title", tabindex: "-1", id: "step-title" }, heading),

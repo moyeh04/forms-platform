@@ -152,9 +152,10 @@
   function next() {
     var step = S.steps[S.stepIndex];
     if (step.review) {
-      P.submit();
+      if (!S.slotsLoading) P.submit();
       return;
     }
+    if (S.slotsLoading && P.stepHasSlot(step)) return;
     if (step.team) {
       nextFromTeam();
       return;

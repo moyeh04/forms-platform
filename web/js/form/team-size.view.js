@@ -91,13 +91,17 @@
    * @param {string} path The path of the team-size field.
    */
   function paintTeamSize(path) {
-    var field = root.querySelector('[data-path="' + path + '"]');
+    var field = Array.from(root.querySelectorAll(".field[data-path]")).find(function (el) {
+      return el.dataset.path === path;
+    });
     if (!field) return;
     var cur = String(P.getVal(path) || "");
-    var sel = field.querySelector('select[name="' + path + '"]');
+    var sel = Array.from(field.querySelectorAll("select")).find(function (el) {
+      return el.name === path;
+    });
     if (sel) sel.value = cur;
-    field.querySelectorAll('input[type="radio"][name="' + path + '"]').forEach(function (r) {
-      r.checked = r.value === cur;
+    field.querySelectorAll('input[type="radio"]').forEach(function (r) {
+      if (r.name === path) r.checked = r.value === cur;
     });
     var slot = field.querySelector(".size-note-slot");
     if (slot) {

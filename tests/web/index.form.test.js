@@ -359,3 +359,66 @@ test(
     );
   },
 );
+
+test(
+  "Form safety: setVal blocks prototype keys, blocked draft storage never throws, " +
+    "and saveImage enforces html2canvas SRI and cleanup",
+  async (t) => {
+    const w = boot();
+    const p = await open(w);
+    const P = p.win.App.formPage;
+    P.setVal("__proto__.polluted", "yes");
+    P.setVal("constructor.prototype.polluted", "yes");
+    P.setVal("a.prototype.bad", "yes");
+    assert.equal({}.polluted, undefined, "prototype pollution paths are rejected");
+
+    // Draft storage throwing QuotaExceededError never blocks step navigation.
+    const origSet = p.win.Storage.prototype.setItem;
+    const origRemove = p.win.Storage.prototype.removeItem;
+    p.win.Storage.prototype.setItem = () => {
+      throw new Error("QuotaExceededError");
+    };
+    p.win.Storage.prototype.removeItem = () => {
+      throw new Error("SecurityError");
+    };
+    t.after(() => {
+      p.win.Storage.prototype.setItem = origSet;
+      p.win.Storage.prototype.removeItem = origRemove;
+    });
+    await fillAbout(p);
+    p.submitForm();
+    await settle();
+    assert.equal(p.$(".trail .is-current .trail-label").textContent, "Study details");
+    P.clearDraft();
+
+    // saveImage sets SRI + referrerPolicy, cleans up on error, and rejects missing global.
+    const target = p.win.document.createElement("div");
+    const firstErr = p.win.App.ticket.saveImage(target, "ticket");
+    const script1 = p.win.document.head.querySelector('script[src*="html2canvas"]');
+    assert.ok(script1, "html2canvas script tag injected");
+    assert.equal(
+      script1.integrity,
+      "sha512-BNaRQnYJYiPSqHHDb58B0yaPfCu+Wgds8Gp/gU33kqBtgNS4t" +
+        "SPHuGibyoeqMV/TJlSKda6FXzoEyYGjTe+vXA==",
+    );
+    assert.equal(script1.referrerPolicy, "no-referrer");
+    script1.dispatchEvent(new p.win.Event("error"));
+    await assert.rejects(() => firstErr);
+    assert.equal(
+      p.win.document.head.querySelector('script[src*="html2canvas"]'),
+      null,
+      "failed script tag is removed so retries start clean",
+    );
+
+    const badLoad = p.win.App.ticket.saveImage(target, "ticket");
+    const script2 = p.win.document.head.querySelector('script[src*="html2canvas"]');
+    assert.ok(script2, "retry creates a fresh script tag after error reset");
+    script2.dispatchEvent(new p.win.Event("load"));
+    await assert.rejects(() => badLoad, /html2canvas failed to load/);
+    assert.equal(
+      p.win.document.head.querySelector('script[src*="html2canvas"]'),
+      null,
+      "script tag without window.html2canvas is removed",
+    );
+  },
+);

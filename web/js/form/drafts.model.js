@@ -51,7 +51,11 @@
     dirty = false;
     var s = sess();
     if (!s || S.mode !== "new") return;
-    s.setItem(draftKey(), JSON.stringify({ data: S.data, step: S.stepIndex }));
+    try {
+      s.setItem(draftKey(), JSON.stringify({ data: S.data, step: S.stepIndex }));
+    } catch {
+      /* quota exceeded or storage locked */
+    }
   }
 
   /** Writes a pending debounced draft, if any, without writing a clean form. */
@@ -88,16 +92,16 @@
    */
   function restoreDraft() {
     var s = sess();
-    var raw = s?.getItem(draftKey());
-    if (!raw) return;
-    var last = S.steps.length - 1;
-    var d;
+    if (!s) return;
+    var last = Math.max(0, S.steps.length - 1);
     try {
-      d = JSON.parse(raw);
+      var raw = s.getItem(draftKey());
+      if (!raw) return;
+      var d = JSON.parse(raw);
       S.data = d.data || {};
-      S.stepIndex = P.keyMode() ? 0 : Math.min(d.step || 0, last);
+      S.stepIndex = P.keyMode() ? 0 : Math.max(0, Math.min(d.step || 0, last));
     } catch {
-      /* ignore a broken draft */
+      /* ignore a broken draft or blocked storage */
     }
   }
 
@@ -106,7 +110,12 @@
     cancelTimer();
     dirty = false;
     var s = sess();
-    if (s) s.removeItem(draftKey());
+    if (!s) return;
+    try {
+      s.removeItem(draftKey());
+    } catch {
+      /* storage locked */
+    }
   }
 
   P.restoreDraft = restoreDraft;

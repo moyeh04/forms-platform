@@ -11,6 +11,11 @@
   var HTML2CANVAS_URL =
     "https://cdnjs.cloudflare.com/ajax/libs/html2canvas/1.4.1/html2canvas.min.js";
 
+  /** Subresource Integrity digest pinned for html2canvas 1.4.1. */
+  var HTML2CANVAS_SRI =
+    "sha512-BNaRQnYJYiPSqHHDb58B0yaPfCu+Wgds8Gp/gU33kqBtgNS4t" +
+    "SPHuGibyoeqMV/TJlSKda6FXzoEyYGjTe+vXA==";
+
   /** The image has this many pixels for each pixel of the page. */
   var IMAGE_SCALE = 2;
 
@@ -35,8 +40,18 @@
       var s = document.createElement("script");
       s.src = src;
       s.crossOrigin = "anonymous";
-      s.addEventListener("load", resolve);
+      s.integrity = HTML2CANVAS_SRI;
+      s.referrerPolicy = "no-referrer";
+      s.addEventListener("load", function () {
+        loading = null;
+        if (typeof window.html2canvas === "function") resolve();
+        else {
+          s.remove();
+          reject(new Error("html2canvas failed to load"));
+        }
+      });
       s.addEventListener("error", function (err) {
+        s.remove();
         loading = null;
         reject(err);
       });
