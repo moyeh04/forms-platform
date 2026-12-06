@@ -116,15 +116,16 @@
   }
 
   /**
-   * Deletes the submission after a confirmation.
+   * Deletes the submission after a confirmation, patching the Responses page
+   * in place when available.
    *
    * @param {!Object} form The form.
    * @param {!Object} s The submission.
-   * @param {function()} reload Draws the page again.
+   * @param {(!Object|function())} page Responses page state or reload callback.
    * @param {function()} close Closes the dialog.
    * @return {!Promise<boolean>} False, as the dialog is already closed.
    */
-  async function remove(form, s, reload, close) {
+  async function remove(form, s, page, close) {
     close();
     var ok = await ui.confirm({
       title: "Delete " + s.ref + "?",
@@ -141,7 +142,9 @@
       submissionId: s.id,
     });
     toast("Deleted", "ok");
-    reload();
+    if (typeof page === "function") page();
+    else if (page?.onDelete) page.onDelete(s);
+    else if (page?.reload) page.reload();
     return false;
   }
 
@@ -150,9 +153,9 @@
    *
    * @param {!Object} form The form.
    * @param {!Object} s The submission.
-   * @param {function()} reload Draws the page again.
+   * @param {(!Object|function())} page Responses page state or reload callback.
    */
-  R.details = function (form, s, reload) {
+  R.details = function (form, s, page) {
     var rows = answerRows(form, s);
     var key = form.editKey?.enabled ? R.keyRows(form, s) : null;
     if (key) rows.splice(KEY_ROWS_AT, 0, ...key.rows);
@@ -169,7 +172,7 @@
       {
         text: "Delete",
         kind: "danger",
-        onclick: remove.bind(null, form, s, reload),
+        onclick: remove.bind(null, form, s, page),
       },
       { text: "Close", kind: "quiet" },
     ]);

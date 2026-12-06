@@ -96,12 +96,12 @@
         toast("Pick the date the link ends.", "err");
         return false;
       }
-      await A.call("admin.clients.update", {
+      var r = await A.call("admin.clients.update", {
         id: c.id,
         patch: { expires: A.linkEnd(choice) },
       });
       toast("Saved", "ok");
-      A.render();
+      A.applyClient(r.client);
     }
 
     A.modal(

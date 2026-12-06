@@ -101,12 +101,13 @@
   }
 
   /**
-   * Draws everything that depends on the rows without touching the
-   * fields being typed in.
+   * Draws everything that depends on the rows without touching the fields
+   * being typed in or rebuilding the full sidebar index.
    *
    * @param {!Object} p The page.
+   * @param {boolean=} skipCard True when the full index was just painted.
    */
-  L.changed = function (p) {
+  L.changed = function (p, skipCard) {
     var isDirty = L.dirty(p);
     var bad = L.problem(p);
     A.unsaved = isDirty;
@@ -117,6 +118,6 @@
       el.classList.toggle("bad", isDirty && +el.dataset.i === bad.at);
     });
     if (isDirty) paintNote(p);
-    L.paintIndex(p);
+    if (!skipCard) L.updateActiveCard(p);
   };
 })(window.App);

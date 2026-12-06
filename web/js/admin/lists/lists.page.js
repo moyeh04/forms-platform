@@ -200,8 +200,9 @@
    */
   function paint(p) {
     p.wrap.classList.toggle("picked", p.open);
+    L.paintIndex(p);
     paintPane(p);
-    L.changed(p);
+    L.changed(p, true);
   }
 
   /**

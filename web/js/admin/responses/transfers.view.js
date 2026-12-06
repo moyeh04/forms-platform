@@ -118,6 +118,11 @@
           })
         : null;
       ui.toast(doneText(t, approve, heir, out), "ok");
+      if (!approve && Array.isArray(out.transfers) && p.refreshNeeds) {
+        p.transfers = out.transfers;
+        p.refreshNeeds();
+        return;
+      }
       p.reload();
     });
   }
@@ -225,5 +230,67 @@
           " edit key. You can answer here as well; the first answer counts.",
       ),
     ].concat(p.transfers.map(transferRow.bind(null, p)));
+  };
+  /**
+   * Draws the small teams the form warns about.
+   *
+   * @param {!Object} p The page.
+   * @return {?Element} The warning, or null.
+   */
+  function warned(p) {
+    var alerts = Rules.sizeAlerts(p.form);
+    return App.sizeAlerts.summary(
+      Rules.sizeAlertLevels(alerts),
+      p.all.map(function (s) {
+        return {
+          label: "Team " + s.number,
+          alert: Rules.sizeAlertOf(alerts, Rules.membersOf(p.form, s.data).length),
+        };
+      }),
+    );
+  }
+
+  /**
+   * Draws the line of the teams under the minimum size.
+   *
+   * @param {!Array<!Object>} small Teams under minimum.
+   * @param {number} min Minimum size.
+   * @return {!Element} The line.
+   */
+  function underMinLine(small, min) {
+    var refs = small
+      .map(function (s) {
+        return s.ref;
+      })
+      .join(", ");
+    var head = small.length === 1 ? "One team is" : small.length + " teams are";
+    return h(
+      "p",
+      { class: "request-warn", name: "under-min" },
+      head + " under the minimum of " + min + ": " + refs + ".",
+    );
+  }
+
+  /**
+   * Rebuilds the cached needs-attention section when transfers or submissions
+   * change; never called on search keystrokes.
+   *
+   * @param {!Object} p The page.
+   */
+  R.paintNeeds = function (p) {
+    ui.clear(p.needsBox);
+    var sizeField = Rules.fieldByRole(p.form, "team_size");
+    var small = R.underMin(p.form, p.all, sizeField);
+    var warning = sizeField ? warned(p) : null;
+    if (!p.transfers.length && !small.length && !warning) return;
+    p.needsBox.appendChild(
+      h(
+        "section",
+        { class: "requests", "aria-label": "Needs you" },
+        R.transferRows(p),
+        small.length ? underMinLine(small, Rules.teamSizeRange(p.form).min) : null,
+        warning,
+      ),
+    );
   };
 })(window.App);

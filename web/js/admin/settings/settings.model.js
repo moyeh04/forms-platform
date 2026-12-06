@@ -56,6 +56,32 @@
   }
 
   /**
+   * Builds a settings state object from an `admin.forms.get` payload.
+   *
+   * @param {!Object} res The `admin.forms.get` answer.
+   * @param {string} slug The form slug.
+   * @return {!Object} The settings page state.
+   */
+  A.settingsState = function (res, slug) {
+    var f = res.form;
+    f.lang = f.lang || { default: "en", allowSwitch: true };
+    f.rules = f.rules || {};
+    return {
+      f: f,
+      res: res,
+      slug: slug,
+      metadata: FormMetadata.read(f),
+      hasSize: !!Rules.fieldByRole(f, "team_size"),
+      hasDrive: (f.fields || []).some(function (x) {
+        return x.type === "drive_link";
+      }),
+      isTeam: f.type === FormType.TEAM_REGISTRATION || f.type === FormType.TASK_SUBMISSION,
+      isReservation: f.type === FormType.RESERVATION,
+      members: Rules.fieldByRole(f, "members"),
+    };
+  };
+
+  /**
    * Gives everything the page can change, as the server expects it. It is
    * also compared with the saved copy to know if there is something to
    * save. The status is not here: the header saves it by itself.

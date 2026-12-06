@@ -19,31 +19,13 @@
   var opened = {};
 
   /**
-   * Loads a form and fills in the settings it has none of yet.
+   * Loads a form and builds its settings state.
    *
    * @param {string} slug The form.
-   * @return {!Promise<!Object>} The settings page: `f`, `res`, `slug`,
-   *     `metadata`, and what the form asks (`isTeam`, `isReservation`,
-   *     `hasSize`, `hasDrive`, `members`).
+   * @return {!Promise<!Object>} The settings page state.
    */
   async function load(slug) {
-    var res = await A.call("admin.forms.get", { id: slug });
-    var f = res.form;
-    f.lang = f.lang || { default: "en", allowSwitch: true };
-    f.rules = f.rules || {};
-    return {
-      f: f,
-      res: res,
-      slug: slug,
-      metadata: FormMetadata.read(f),
-      hasSize: !!Rules.fieldByRole(f, "team_size"),
-      hasDrive: (f.fields || []).some(function (x) {
-        return x.type === "drive_link";
-      }),
-      isTeam: f.type === FormType.TEAM_REGISTRATION || f.type === FormType.TASK_SUBMISSION,
-      isReservation: f.type === FormType.RESERVATION,
-      members: Rules.fieldByRole(f, "members"),
-    };
+    return A.settingsState(await A.call("admin.forms.get", { id: slug }), slug);
   }
 
   /**
@@ -226,6 +208,81 @@
   }
 
   /**
+   * Re-mounts settings with an updated saved form returned by the server.
+   *
+   * @param {!Element} mount Where the page goes.
+   * @param {!Object} s Current settings state.
+   * @param {!Object} form Saved form returned by `admin.forms.update`.
+   */
+  function applySavedForm(mount, s, form) {
+    var nextRes = Object.assign({}, s.res, { form: form });
+    mountSettings(mount, A.settingsState(nextRes, form.slug), s.activeTab);
+  }
+
+  /**
+   * Restores the last saved snapshot in place without a network reload.
+   *
+   * @param {!Element} mount Where the page goes.
+   * @param {!Object} s Current settings state.
+   */
+  function discardEdits(mount, s) {
+    var prev = JSON.parse(s.savedSnapshot);
+    prev.form.status = s.f.status;
+    prev.form.updatedAt = s.f.updatedAt;
+    mountSettings(mount, A.settingsState(prev, prev.form.slug), s.activeTab);
+  }
+
+  /**
+   * Shows a tab and records its id on `s` so saves stay on the same tab.
+   *
+   * @param {!Object} s Settings state.
+   * @param {!Object} tab Tab descriptor.
+   */
+  function showTab(s, tab) {
+    s.activeTab = tab.id;
+    show(s, tab);
+  }
+
+  /**
+   * Renders the settings panels and save bar into `mount` from a loaded
+   * settings state `s`, wiring debounced `input` and immediate `change`/`click`
+   * dirty checks.
+   *
+   * @param {!Element} mount Where the page goes.
+   * @param {!Object} s Settings state.
+   * @param {string=} activeTab The tab to show.
+   */
+  function mountSettings(mount, s, activeTab) {
+    s.activeTab = activeTab;
+    s.savedSnapshot = JSON.stringify(s.res);
+    s.applySaved = applySavedForm.bind(null, mount, s);
+    s.discard = discardEdits.bind(null, mount, s);
+    ui.clear(mount);
+    var host = h("div");
+    host.appendChild(A.formHead(s.f));
+    s.tabs = buildTabs(s);
+    placePanels(s);
+    s.tabBar = h("div");
+    s.show = showTab.bind(null, s);
+    var bar = A.saveBar(s);
+    host.addEventListener("input", bar.schedule);
+    host.addEventListener("change", bar.refresh);
+    host.addEventListener("click", bar.refresh);
+    host.appendChild(s.tabBar);
+    s.sections.forEach(function (n) {
+      host.appendChild(n);
+    });
+    host.appendChild(bar.node);
+    mount.appendChild(host);
+    s.show(
+      s.tabs.find(function (tab) {
+        return tab.id === activeTab;
+      }) || s.tabs[s.tabs.length - 1],
+    );
+    bar.refresh();
+  }
+
+  /**
    * Draws the settings page of a form.
    *
    * @param {!Element} mount Where the page goes.
@@ -234,29 +291,6 @@
    * @return {!Promise} Settles once it is drawn.
    */
   A.views.settings = async function (mount, slug, startTab) {
-    var s = await load(slug);
-    ui.clear(mount);
-    mount.appendChild(A.formHead(s.f));
-    s.tabs = buildTabs(s);
-    placePanels(s);
-    s.tabBar = h("div");
-    s.show = show.bind(null, s);
-    var bar = A.saveBar(s);
-    // Controls change the form object in their own handlers; these run
-    // after them, as the event reaches the page.
-    ["input", "change", "click"].forEach(function (type) {
-      mount.addEventListener(type, bar.refresh);
-    });
-    mount.appendChild(s.tabBar);
-    s.sections.forEach(function (n) {
-      mount.appendChild(n);
-    });
-    mount.appendChild(bar.node);
-    s.show(
-      s.tabs.find(function (tab) {
-        return tab.id === startTab;
-      }) || s.tabs[s.tabs.length - 1],
-    );
-    bar.refresh();
+    mountSettings(mount, await load(slug), startTab);
   };
 })(window.App);

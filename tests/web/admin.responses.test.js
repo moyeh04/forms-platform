@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { settle } = require("../harness/dom.js");
+const { openPage, helpers, settle } = require("../harness/dom.js");
 const { ID, boot, openAdmin, person, member, submit } = require("../harness/admin-page.js");
 
 test(
@@ -497,4 +497,97 @@ test("Responses: Download all is not offered before anyone registers", async () 
   const f = w.make("team_registration", "Projects");
   const p = await openAdmin(w, "#/f/" + f.slug + "/responses");
   assert.equal(p.$('[name="download-all"]'), null);
+});
+
+test(
+  "Responses: uses form from admin.submissions without calling admin.forms.get " +
+    "and caches matching tab toggles",
+  async () => {
+    const w = boot();
+    const f = w.make("whatsapp_registration", "Groups");
+    const dom = await openPage("admin.html", w, { hash: `#/f/${f.slug}` });
+    const actions = [];
+    dom.window.fetch = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      actions.push(body.action);
+      const res = w.api(body);
+      if (body.action === "admin.submissions") {
+        res.form = w.admin({ action: "admin.forms.get", id: body.slug }).form;
+      }
+      return { json: async () => res };
+    };
+    dom.window.App.api.setPin("4321");
+    await dom.window.App.admin.start();
+    await settle(10);
+    const p = helpers(dom.window);
+    assert.equal(actions.includes("admin.forms.get"), false, "no separate admin.forms.get call");
+    assert.equal(
+      actions.filter((a) => a === "admin.matching.list").length,
+      1,
+      "matching loads once on open",
+    );
+    p.click('[name="tab-list"]');
+    await settle(4);
+    p.click('[name="tab-matching"]');
+    await settle(4);
+    assert.equal(
+      actions.filter((a) => a === "admin.matching.list").length,
+      1,
+      "toggling back to Matching reuses cached matching data",
+    );
+    dom.window.close();
+  },
+);
+
+test("Download all: batches remaining refs when backend returns remaining", async () => {
+  const w = boot();
+  const f = w.make("task_submission", "Tasks");
+  submit(
+    w,
+    f,
+    person({
+      leader_code: "4230001",
+      title: "Task 1",
+      link: `https://drive.google.com/file/d/${ID("a")}/view`,
+      members: [],
+    }),
+  );
+  submit(
+    w,
+    f,
+    person({
+      leader_code: "4230002",
+      title: "Task 2",
+      link: `https://drive.google.com/file/d/${ID("b")}/view`,
+      members: [],
+    }),
+  );
+  const p = await openAdmin(w, `#/f/${f.slug}`);
+  const teamReqs = [];
+  const baseFetch = p.win.fetch;
+  p.win.fetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    if (body.action === "admin.download.team") {
+      teamReqs.push(body);
+      for (const ref of body.refs || [body.ref]) {
+        w.api({ ...body, ref });
+      }
+      return {
+        json: async () => ({
+          ok: true,
+          done: true,
+          saved: (body.refs || [body.ref]).length,
+          completed: body.refs || [body.ref],
+          remaining: [],
+        }),
+      };
+    }
+    return baseFetch(url, opts);
+  };
+  p.click('[name="download-all"]');
+  await settle(2);
+  p.click('[name="download-start"]');
+  await settle(20);
+  assert.equal(teamReqs.length, 1, "all teams processed in one batched admin.download.team call");
+  assert.equal(teamReqs[0].refs.length, 2, "sent all remaining refs in one batch");
 });

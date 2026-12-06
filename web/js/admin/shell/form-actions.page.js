@@ -42,7 +42,7 @@
       "ok",
     );
     if (after) after();
-    else A.render();
+    else if (!A.removeListedForm || !A.removeListedForm(f.id)) A.render();
     return true;
   };
 

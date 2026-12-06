@@ -617,3 +617,39 @@ test(
     );
   },
 );
+
+test(
+  "Setup: defers admin.keys.list until Edit key expands and reuses returned " +
+    "keys without refetching",
+  async () => {
+    const w = boot();
+    const f = w.make("team_registration", "Projects");
+    submit(w, f, person({ leader_code: "4230001", title: "Old", members: [] }));
+    w.setNow(w.nowMs + 10 * 86400000);
+    const p = await openAdmin(w, `#/f/${f.slug}/settings`);
+    let keyListCalls = 0;
+    const origFetch = p.win.fetch;
+    p.win.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.action === "admin.keys.list") keyListCalls++;
+      return origFetch(url, opts);
+    };
+    assert.equal(
+      p.$('[data-panel="Edit key"] .keys-summary').hidden,
+      true,
+      "keys are not loaded while Edit key is collapsed",
+    );
+    p.click('[data-panel="Edit key"] .panel-head');
+    await settle(6);
+    assert.equal(keyListCalls, 1, "expanding Edit key fetches admin.keys.list once");
+    assert.ok(p.$(".keys-summary").textContent.includes("1 expired"));
+
+    p.click('[name="extend-keys"]');
+    await settle(6);
+    assert.equal(keyListCalls, 1, "Extend keys dialog reuses loaded keys without refetching");
+    p.click('[name="extend-go"]');
+    await settle(10);
+    assert.equal(keyListCalls, 1, "saving extension applies returned keys without refetching");
+    assert.ok(p.$(".keys-summary").textContent.includes("all working"));
+  },
+);

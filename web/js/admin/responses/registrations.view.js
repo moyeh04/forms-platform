@@ -19,10 +19,10 @@
    * @param {!Object} form The form.
    * @param {!Object} s The submission.
    * @param {number} i Where it is in the table, from 0.
-   * @param {function()} reload Draws the page again.
+   * @param {(!Object|function())} page Responses page state or reload callback.
    * @return {!Element} The row.
    */
-  function registrationRow(form, s, i, reload) {
+  function registrationRow(form, s, i, page) {
     var L = R.labelled;
     var steps = form.review?.steps || [];
     return h(
@@ -45,8 +45,8 @@
       steps.map(function (st) {
         return L(st.label.en, h("td", null, R.reviewSelect(form, s, st)));
       }),
-      L("Status", h("td", null, R.statusSelect(form, s))),
-      h("td", null, R.detailsButton(form, s, reload)),
+      L("Status", h("td", null, R.statusSelect(form, s, page?.onStatusChange))),
+      h("td", null, R.detailsButton(form, s, page)),
     );
   }
 
@@ -55,10 +55,10 @@
    *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} rows The submissions.
-   * @param {function()} reload Draws the page again.
+   * @param {(!Object|function())} page Responses page state or reload callback.
    * @return {!Element} The table.
    */
-  R.registrations = function (form, rows, reload) {
+  R.registrations = function (form, rows, page) {
     var steps = form.review?.steps || [];
     var columns = FIRST_COLUMNS.concat(
       steps.map(function (s) {
@@ -86,7 +86,7 @@
           "tbody",
           null,
           R.byGroup(rows).map(function (s, i) {
-            return registrationRow(form, s, i, reload);
+            return registrationRow(form, s, i, page);
           }),
         ),
       ),

@@ -39,9 +39,10 @@
    *
    * @param {!Object} form The form.
    * @param {!Object} s The submission.
+   * @param {function()=} onChange Optional callback after saving status.
    * @return {!Element} The select.
    */
-  R.statusSelect = function (form, s) {
+  R.statusSelect = function (form, s, onChange) {
     var sel = A.select(
       s.status,
       A.SUB_STATUSES.map(function (x) {
@@ -55,6 +56,7 @@
         })
           .then(function () {
             s.status = v;
+            if (onChange) onChange();
             toast("Status updated", "ok");
           })
           .catch(A.fail);
@@ -102,10 +104,10 @@
    *
    * @param {!Object} form The form.
    * @param {!Object} s The submission.
-   * @param {function()} reload Draws the page again.
+   * @param {(!Object|function())} page Responses page object or reload callback.
    * @return {!Element} The button.
    */
-  R.detailsButton = function (form, s, reload) {
+  R.detailsButton = function (form, s, page) {
     return h(
       "button",
       {
@@ -113,7 +115,7 @@
         class: "btn btn-quiet sm",
         name: "details",
         onclick: function () {
-          R.details(form, s, reload);
+          R.details(form, s, page);
         },
       },
       "Details",
