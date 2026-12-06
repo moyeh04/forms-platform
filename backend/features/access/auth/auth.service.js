@@ -180,33 +180,34 @@ var AuthService = (function () {
     if (!stored) {
       ApiError.fail("not_configured", "Set the admin PIN from the Forms Platform menu first.");
     }
+    var device = AuthDevices.known(req?.admin?.device);
+    var pin = req?.admin?.pin;
+    var valid = !!pin && pinHash_(pin) === stored;
     return Lock.withLock(function () {
-      return checkPin_(req, stored);
+      return checkPin_(device, valid);
     });
   }
 
   /**
    * Checks one PIN against the count of wrong tries: refuses it when the
-   * count is full, counts it when wrong, and forgets the count when right.
-   * Call it inside Lock.withLock.
+   * count is full, counts it when wrong, and forgets a non-zero count when
+   * right. Call it inside Lock.withLock.
    *
-   * @param {?Object} req The request, as requireAdmin takes it.
-   * @param {string} stored The stored PIN hash.
+   * @param {?string} device The hash of the request's known pass, or null.
+   * @param {boolean} valid True when the supplied PIN matched the stored hash.
    * @return {boolean} True when the PIN is right; otherwise it throws.
    */
-  function checkPin_(req, stored) {
-    var device = AuthDevices.known(req?.admin?.device);
+  function checkPin_(device, valid) {
     var key = failKey_(device);
     var cache = CacheService.getScriptCache();
     var fails = readFails_(cache, key);
     if (fails.count >= ADMIN_MAX_FAILS) failLocked_(device, fails.untilMs);
-    var pin = req?.admin?.pin;
-    if (!pin || pinHash_(pin) !== stored) {
+    if (!valid) {
       fails = countFail_(cache, key, fails.count + 1);
       if (fails.count >= ADMIN_MAX_FAILS) failLocked_(device, fails.untilMs);
       ApiError.fail("bad_pin", "That PIN is not correct.");
     }
-    cache.remove(key);
+    if (fails.count > 0) cache.remove(key);
     return true;
   }
 
