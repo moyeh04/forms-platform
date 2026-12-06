@@ -1,25 +1,25 @@
 #!/usr/bin/env node
 /**
- * Package public files and generate browser configuration from API_URL.
- * The package also carries its own version, so a page that a browser kept
- * from before a publish can tell and load the new one: see siteVersion and
- * stampPage below, and web/js/app/fresh.js.
+ * Package public files into `_site/`: copy static images, bundle and minify
+ * each page's CSS and JavaScript with esbuild, inline `APP_CONFIG` from
+ * `API_URL`, and stamp every bundle and image link with its fingerprint.
+ * The package also carries its own version (`version.json` and
+ * `APP_CONFIG.VERSION`), so an open page detects a newer publish: see
+ * `siteVersion` below and `web/js/app/fresh.js`.
  */
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const path = require("node:path");
 
+const { bundlePageAssets, renderPage } = require("./bundle-page.js");
 const { PAGES, FOLDERS, sourceOf } = require("./site-map.js");
 
 const ROOT = path.resolve(__dirname, "..", "..");
-const DIRS = ["assets", "shared"];
-const CONFIG = "assets/js/config.js";
+const STATIC_DIR = "assets/img/";
+const ASSETS_DIR = "assets";
 
 /** How many hex digits of a hash make a fingerprint. */
 const FINGERPRINT_DIGITS = 12;
-
-/** A local script or stylesheet named by a page: its tag start and path. */
-const LOCAL_FILE = /(<script src="|<link rel="stylesheet" href=")((?:assets|shared)\/[^"?#]+)"/g;
 
 /**
  * The address of an Apps Script web app; its one group is the id of the
@@ -64,42 +64,24 @@ function filesUnder(output, dir) {
 }
 
 /**
- * The version of the site: a fingerprint of everything a visitor can load.
- * It changes when a page, a script, a style, a picture or the API URL
- * changes, and stays the same for a push that touches none of them, so a
- * change to the backend or the docs reloads nobody.
+ * The version of the site: a fingerprint of everything a visitor can load
+ * (the source pages, static images, minified bundles, and the API URL).
+ * It changes when any visitor-facing asset or the API URL changes, and
+ * stays the same for a push that touches only the backend or docs.
  *
- * @param {string} output The package folder.
+ * @param {string} output The package folder with static images and bundles.
  * @param {string} url The API URL.
  * @return {string} The version.
  */
 function siteVersion(output, url) {
   const parts = [url];
-  for (const page of PAGES) parts.push(page, fs.readFileSync(path.join(output, page)));
-  for (const dir of DIRS) {
-    for (const file of filesUnder(output, dir)) {
-      if (file !== CONFIG) parts.push(file, fs.readFileSync(path.join(output, file)));
-    }
+  for (const page of PAGES) {
+    parts.push(page, fs.readFileSync(path.join(ROOT, sourceOf(page))));
+  }
+  for (const file of filesUnder(output, ASSETS_DIR)) {
+    parts.push(file, fs.readFileSync(path.join(output, file)));
   }
   return fingerprint(...parts);
-}
-
-/**
- * Gives every script and stylesheet of the site a `?v=` made from the
- * content of that file. A browser keeps a file under its whole address, so a
- * changed file is fetched again with the page that names it, and a file that
- * did not change stays in the cache.
- *
- * @param {string} html The page.
- * @param {string} output The package folder.
- * @return {string} The page with every local script and stylesheet stamped.
- */
-function stampPage(html, output) {
-  return html.replace(
-    LOCAL_FILE,
-    (_whole, start, file) =>
-      start + file + "?v=" + fingerprint(fs.readFileSync(path.join(output, file))) + '"',
-  );
 }
 
 /**
@@ -123,7 +105,20 @@ function apiUrl(env) {
 }
 
 /**
- * Packages the site.
+ * Copies static image assets (`web/img/`) into the package folder.
+ *
+ * @param {string} output The package folder.
+ */
+function copyStaticImages(output) {
+  const images = FOLDERS.find((entry) => entry.published === STATIC_DIR);
+  fs.cpSync(path.join(ROOT, images.source), path.join(output, images.published), {
+    recursive: true,
+  });
+}
+
+/**
+ * Packages the site: static images, per-page minified CSS/JS bundles,
+ * stamped HTML with inline `APP_CONFIG`, and `version.json`.
  *
  * @param {!Object<string, string>} env The environment of the build.
  * @param {string} output The package folder, emptied first.
@@ -135,28 +130,15 @@ function buildSite(env = process.env, output = path.join(ROOT, "_site")) {
   // Replace the generated output, including stale assets.
   fs.rmSync(output, { recursive: true, force: true });
   fs.mkdirSync(output, { recursive: true });
-  for (const file of PAGES) {
-    fs.copyFileSync(path.join(ROOT, sourceOf(file)), path.join(output, file));
-  }
-  for (const { published, source } of FOLDERS) {
-    fs.cpSync(path.join(ROOT, source), path.join(output, published), {
-      recursive: true,
-    });
-  }
-  // The version is taken from the files as they are in the repository,
-  // before anything is stamped.
+  copyStaticImages(output);
+  const bundled = PAGES.map((page) => bundlePageAssets(page, { output, hash: fingerprint }));
+  // The version is computed from source pages, images, bundles, and API_URL
+  // before injecting VERSION into the built HTML pages.
   const version = siteVersion(output, url);
-  fs.writeFileSync(
-    path.join(output, CONFIG),
-    "window.APP_CONFIG = " +
-      JSON.stringify({ API_URL: url, VERSION: version }) +
-      ";\nwindow.App = window.App || {};\n",
-  );
-  for (const file of PAGES) {
-    fs.writeFileSync(
-      path.join(output, file),
-      stampPage(fs.readFileSync(path.join(output, file), "utf8"), output),
-    );
+  const config = { API_URL: url, VERSION: version };
+  for (const entry of bundled) {
+    const html = renderPage(entry, { output, config, hash: fingerprint });
+    fs.writeFileSync(path.join(output, entry.page), html);
   }
   // An open page asks for this file to learn that a newer site is published.
   fs.writeFileSync(path.join(output, "version.json"), JSON.stringify({ version }) + "\n");
@@ -167,11 +149,11 @@ function buildSite(env = process.env, output = path.join(ROOT, "_site")) {
 if (require.main === module) {
   try {
     buildSite();
-    console.log("Site packaged with the configured API_URL.");
+    console.log("Site packaged with per-page bundles and configured API_URL.");
   } catch (err) {
     console.error(err.message);
     process.exitCode = 1;
   }
 }
 
-module.exports = { apiUrl, buildSite, siteVersion, stampPage };
+module.exports = { apiUrl, buildSite, fingerprint, siteVersion };

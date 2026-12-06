@@ -1,11 +1,6 @@
 /* The printed list of the instructor page: shown only on paper, where it
    is the only thing printed. Colours are the --print-* tokens of the
    theme; tints are printed exactly so the headers and teams keep them. */
-@media screen {
-  .print-sheet {
-    display: none;
-  }
-}
 @media print {
   @page {
     size: a4;
