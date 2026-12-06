@@ -77,3 +77,29 @@ test("Rows: a new row is written as plain text, also past the rows the sheet was
   assert.equal(sheet.get(1001, 10), "01012345678");
   assert.equal(sheet.formats.get("1001,10"), "@");
 });
+
+test("Rows: appendManyPlain writes a batch as plain text in one setValues call", () => {
+  const w = boot();
+  const ss = w.ctx.SpreadsheetApp.create("Batch");
+  const sh = ss.insertSheet("Items");
+  sh.getRange(1, 1, 1, 2).setValues([["phone", "code"]]);
+  w.resetMetrics();
+
+  assert.equal(w.call("Table.appendManyPlain", sh, []), 0);
+  assert.equal(w.metrics.setValues, 0);
+
+  const first = w.call("Table.appendManyPlain", sh, [
+    ["01012345678", "0001"],
+    ["01112345678", "0002"],
+    ["01212345678", "0003"],
+  ]);
+  assert.equal(first, 2);
+  assert.equal(w.metrics.setValues, 1, "one batched setValues for all rows");
+  assert.equal(sh.formats.get("2,1"), "@");
+  assert.equal(sh.formats.get("4,2"), "@");
+  assert.deepEqual(sh.rows().slice(1), [
+    ["01012345678", "0001"],
+    ["01112345678", "0002"],
+    ["01212345678", "0003"],
+  ]);
+});

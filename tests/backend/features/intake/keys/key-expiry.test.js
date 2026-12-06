@@ -155,3 +155,26 @@ test("Keys: a cancelled registration has no key to extend", () => {
     ["TR-2027-0001", "TR-2027-0002"],
   );
 });
+
+test("Keys: extendKeys batches updates in 2 column setValues and preserves untouched rows", () => {
+  const w = boot();
+  const sh = w.sheet(w.form.sheetId, "Responses");
+  const beforeRows = sh.rows();
+  const keys = w.keys();
+
+  // Advance time so updated timestamps clearly distinguish extended vs untouched rows.
+  w.setNow("2027-09-12T15:30:00Z");
+  w.resetMetrics();
+  const res = w.extend({ which: "chosen", ids: [keys[0].id, keys[2].id], days: 5 });
+  assert.equal(res.changed, 2);
+  assert.equal(w.metrics.setValues, 2, "exactly two column setValues calls (updated + keyExpires)");
+
+  const afterRows = sh.rows();
+  // Row 2 (index 1) and row 4 (index 3) were extended; row 3 (index 2) was untouched.
+  assert.equal(afterRows[1][3], "2027-09-12T15:30:00.000Z");
+  assert.equal(afterRows[2][3], beforeRows[2][3], "untouched row keeps its updated timestamp");
+  assert.equal(afterRows[2][16], beforeRows[2][16], "untouched row keeps its keyExpires");
+  assert.equal(afterRows[3][3], "2027-09-12T15:30:00.000Z");
+  assert.notEqual(afterRows[1][16], beforeRows[1][16]);
+  assert.notEqual(afterRows[3][16], beforeRows[3][16]);
+});

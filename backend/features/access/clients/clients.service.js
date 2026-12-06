@@ -155,11 +155,17 @@ var ClientsService = (function () {
    */
   function cleanClientForms_(list) {
     list = Array.isArray(list) ? list : [];
+    if (!list.length) return [];
     if (list.indexOf("*") !== -1) return ["*"];
+    var byKey = Object.create(null);
+    FormsRepository.readForms().forEach(function (f) {
+      byKey[f.slug] = f.id;
+      byKey[f.id] = f.id;
+    });
     return list.map(function (s) {
-      var f = FormsRepository.findForm(String(s));
-      if (!f) ApiError.fail("form_not_found", 'Form "' + s + '" does not exist.');
-      return f.id;
+      var id = byKey[String(s)];
+      if (!id) ApiError.fail("form_not_found", 'Form "' + s + '" does not exist.');
+      return id;
     });
   }
 
