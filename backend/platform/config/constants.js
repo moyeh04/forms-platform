@@ -23,10 +23,11 @@ var Constants = (function () {
     LOCKED_MESSAGE: "LOCKED_MESSAGE",
     /** Followed by a form id: when the form's sheet views went out of date. */
     DIRTY_PREFIX: "dirty:",
-    /** Monotonic write revisions for registry script-cache invalidation. */
+    /** Monotonic write revisions for registry and slot script-cache invalidation. */
     REV_FORMS: "REV_FORMS",
     REV_LISTS: "REV_LISTS",
     REV_CLIENTS: "REV_CLIENTS",
+    REV_SLOTS: "REV_SLOTS",
   });
 
   /** The keys of the script cache. A prefix is followed by an id. */
@@ -37,10 +38,12 @@ var Constants = (function () {
     BAD_TOKENS: "bad_tokens",
     VIEWS_BOOKED: "views_booked",
     VIEWS_RUNNING: "views_running",
-    /** Script-cache read-through keys for registry tabs. */
+    /** Script-cache read-through keys for registry tabs and reservation slots. */
     SC_FORMS: "sc:forms",
     SC_LISTS: "sc:lists",
     SC_CLIENTS: "sc:clients",
+    /** Followed by a form id: cached reservation slot counts. */
+    SC_SLOTS_PREFIX: "sc:slots:",
     /** Followed by a link id: the wrong access keys of the link. */
     CLIENT_KEY_PREFIX: "client_key:",
     /** Followed by a form id: the wrong edit keys of the form. */

@@ -481,8 +481,60 @@ test(
     assert.equal(teams.metrics.setValue, 0, "no per-team setValue calls");
     assert.equal(teams.metrics.setFormula, 0, "no per-team setFormula calls");
     assert.ok(
-      teams.metrics.formatOps < 70,
-      `expected <70 formatOps, got ${teams.metrics.formatOps}`,
+      teams.metrics.formatOps <= 45,
+      `expected <=45 formatOps with batched RangeList borders, got ${teams.metrics.formatOps}`,
+    );
+    const viewBorders = teams.sheet(teams.form.sheetId, "Team Members List").borders;
+    const thickFrames = viewBorders.filter((b) => b.style === "SOLID_THICK");
+    assert.equal(thickFrames.length, 10, "each team block gets a thick outer frame");
+    assert.deepEqual(
+      thickFrames[0],
+      {
+        r: 2,
+        c: 1,
+        nr: 2,
+        nc: 4,
+        top: true,
+        left: true,
+        bottom: true,
+        right: true,
+        vertical: false,
+        horizontal: false,
+        color: teams.ctx.SheetStyle.PALETTE.ink,
+        style: "SOLID_THICK",
+      },
+      "first team block framed across A2:D3",
+    );
+
+    // Solo teams (no merges) prove frameBlocks uses O(1) border RPCs as N grows.
+    const soloOne = boot("team_registration");
+    soloOne.api({
+      action: "submit",
+      slug: soloOne.form.slug,
+      data: person({ leader_code: "4233001", title: "Solo 1", members: [] }),
+    });
+    soloOne.resetMetrics();
+    soloOne.runTriggers();
+    const oneTeamOps = soloOne.metrics.formatOps;
+
+    const soloTen = boot("team_registration");
+    for (let i = 0; i < 10; i++) {
+      soloTen.api({
+        action: "submit",
+        slug: soloTen.form.slug,
+        data: person({
+          leader_code: `42331${String(i).padStart(2, "0")}`,
+          title: `Solo ${i}`,
+          members: [],
+        }),
+      });
+    }
+    soloTen.resetMetrics();
+    soloTen.runTriggers();
+    assert.equal(
+      soloTen.metrics.formatOps,
+      oneTeamOps,
+      "10 solo teams take the same formatOps as 1 team (saves N-1 border RPCs)",
     );
   },
 );

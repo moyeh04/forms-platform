@@ -213,6 +213,49 @@ test("Print team list: numbered teams, members, and a merged project", () => {
   assert.equal(rows[5][3], "Beta");
 });
 
+test("Print team list: batches outer block borders via RangeList across N teams", () => {
+  const soloOne = boot("team_registration");
+  soloOne.api({
+    action: "submit",
+    slug: soloOne.form.slug,
+    data: person({ leader_code: "4234001", title: "Team 1", members: [] }),
+  });
+  soloOne.resetMetrics();
+  assert.equal(soloOne.admin({ action: "admin.print.teamList", slug: soloOne.form.slug }).count, 1);
+  const oneTeamOps = soloOne.metrics.formatOps;
+
+  const soloTen = boot("team_registration");
+  for (let i = 0; i < 10; i++) {
+    soloTen.api({
+      action: "submit",
+      slug: soloTen.form.slug,
+      data: person({
+        leader_code: `42341${String(i).padStart(2, "0")}`,
+        title: `Team ${i}`,
+        members: [],
+      }),
+    });
+  }
+  soloTen.resetMetrics();
+  assert.equal(
+    soloTen.admin({ action: "admin.print.teamList", slug: soloTen.form.slug }).count,
+    10,
+  );
+  assert.equal(
+    soloTen.metrics.formatOps,
+    oneTeamOps,
+    "printing 10 solo teams takes the same formatOps as 1 team (saves N-1 border RPCs)",
+  );
+  const thickFrames = soloTen
+    .view("Print - Team list")
+    .borders.filter((b) => b.style === "SOLID_THICK");
+  assert.equal(thickFrames.length, 10, "all 10 printed team blocks receive thick ink frames");
+  assert.deepEqual(
+    thickFrames.map((b) => [b.r, b.c, b.nr, b.nc]),
+    Array.from({ length: 10 }, (_, i) => [4 + i, 1, 1, 4]),
+  );
+});
+
 test("PDF export: returns a Drive link when Google answers, null when it refuses", () => {
   const w = boot("reservation", { slots });
   w.api({

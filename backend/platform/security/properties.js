@@ -28,7 +28,7 @@ var Properties = (function () {
    */
   function setProp(k, v) {
     PropertiesService.getScriptProperties().setProperty(k, v);
-    RequestMemo.clearProps();
+    RequestMemo.setProp(k, v);
   }
 
   /**
@@ -38,7 +38,7 @@ var Properties = (function () {
    */
   function deleteProp(k) {
     PropertiesService.getScriptProperties().deleteProperty(k);
-    RequestMemo.clearProps();
+    RequestMemo.deleteProp(k);
   }
 
   /**

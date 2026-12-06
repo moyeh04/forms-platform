@@ -75,8 +75,8 @@ test("Golden: every function Apps Script calls by name exists in the bundle", ()
     assert.equal(typeof w.ctx[name], "function", name);
   }
   const menu = bundleSource().code;
-  const named = [...menu.matchAll(/addItem\((['"])[^'"]*\1, (['"])(\w+)\2\)/g)].map((m) => m[3]);
-  assert.ok(named.length > 0);
+  const named = [...menu.matchAll(/addItem\((['"])[^'"]*\1,\s*(['"])(\w+)\2\)/g)].map((m) => m[3]);
+  assert.equal(named.length, 10, "all 10 menu items match");
   for (const name of named) assert.ok(names.includes(name), `menu item ${name} is pinned`);
 });
 
