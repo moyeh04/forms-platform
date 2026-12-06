@@ -165,9 +165,38 @@ test(
       vm.runInContext(inlineConfigOf(html), vm.createContext({ window }));
       assert.equal(window.APP_CONFIG.VERSION, version, page + " carries the build version");
 
-      const localStyles = [...html.matchAll(/<link\b[^>]*>/g)]
+      const allLinks = [...html.matchAll(/<link\b[^>]*>/g)].map((m) => m[0]);
+      const localStyles = allLinks.filter(
+        (tag) => /\brel="stylesheet"/.test(tag) && /\bhref="(?:assets|shared)\//.test(tag),
+      );
+      const htmlWithoutNoscript = html.replace(/<noscript>[\s\S]*?<\/noscript>/gi, "");
+      const blockingExternalStyles = [...htmlWithoutNoscript.matchAll(/<link\b[^>]*>/g)]
         .map((m) => m[0])
-        .filter((tag) => /\brel="stylesheet"/.test(tag) && /\bhref="(?:assets|shared)\//.test(tag));
+        .filter((tag) => /\brel="stylesheet"/.test(tag) && /\bhref="https?:\/\//.test(tag));
+      assert.equal(
+        blockingExternalStyles.length,
+        0,
+        page + " has no render-blocking external stylesheet outside <noscript>",
+      );
+      const fontPreloads = allLinks.filter(
+        (tag) =>
+          /\brel="preload"/.test(tag) &&
+          /\bas="style"/.test(tag) &&
+          /\bhref="https:\/\/fonts\.googleapis\.com\//.test(tag) &&
+          /\bonload="[^"]*this\.onload\s*=\s*null;[^"]*this\.rel\s*=\s*'stylesheet'/.test(tag),
+      );
+      assert.equal(fontPreloads.length, 1, page + " preloads Google Fonts non-blockingly");
+      const preloadHref = /\bhref="([^"]+)"/.exec(fontPreloads[0])[1];
+      const noscriptMatch = /<noscript>([\s\S]*?)<\/noscript>/i.exec(html);
+      assert.ok(noscriptMatch, page + " includes a <noscript> Google Fonts fallback");
+      const noscriptLink = /<link\b[^>]*>/.exec(noscriptMatch[1]);
+      assert.ok(noscriptLink, page + " <noscript> contains a <link>");
+      assert.match(noscriptLink[0], /\brel="stylesheet"/, page + " <noscript> link is stylesheet");
+      assert.equal(
+        /\bhref="([^"]+)"/.exec(noscriptLink[0])[1],
+        preloadHref,
+        page + " <noscript> font href matches preload href",
+      );
       const screenStyles = localStyles.filter((tag) => !/\bmedia="print"/.test(tag));
       const printStyles = localStyles.filter((tag) => /\bmedia="print"/.test(tag));
       assert.equal(screenStyles.length, 1, page + " has exactly one screen CSS bundle");
