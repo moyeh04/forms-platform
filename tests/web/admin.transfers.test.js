@@ -101,14 +101,14 @@ test(
     const w = boot({ transfers: false, transferEmails: undefined });
     const set = await openAdmin(w, `#/f/${w.slug}/settings`);
     assert.equal(
-      set.$(".sub-setting").hidden,
+      set.$('[name="transfers"]').closest(".sub-setting").hidden,
       false,
       "shown while a student may be in only one team",
     );
     const one = set.$('[name="uniqueAcrossForm"]');
     one.checked = false;
     set.fire(one, "change");
-    assert.ok(set.$(".sub-setting").hidden, "and hidden with it");
+    assert.ok(set.$('[name="transfers"]').closest(".sub-setting").hidden, "and hidden with it");
     one.checked = true;
     set.fire(one, "change");
     assert.ok(
