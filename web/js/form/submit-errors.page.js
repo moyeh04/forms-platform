@@ -65,21 +65,22 @@
   }
 
   /**
-   * Shows that the student has a registration already, and offers the key
-   * page.
+   * Shows that a unique answer (a code or a Drive link) is already used, and
+   * offers the key page while edit keys are on.
    *
+   * @param {string} code `duplicate` or `duplicate_link`.
    * @param {!Object} d The details, with the `field` that clashed.
    */
-  function onDuplicate(d) {
+  function onDuplicate(code, d) {
     var first = S.steps[0].fields[0] || {};
     var field = d.field || first.id;
     S.errors = {};
-    S.errors[field] = { error: "duplicate" };
+    S.errors[field] = { error: code };
     S.stepIndex = P.stepOfPath(field);
     S.banner = {
       kind: "err",
-      text: t("errors.duplicate"),
-      action: keyPageButton(),
+      key: "errors." + code,
+      action: S.form.editKey?.enabled && S.mode !== "edit" ? keyPageButton : null,
     };
     P.render();
     P.focusFirstError();
@@ -246,7 +247,7 @@
     var code = e.code;
     var d = e.details || {};
     if (code === "invalid" && typeof d === "object") return onInvalid(d);
-    if (code === "duplicate") return onDuplicate(d);
+    if (code === "duplicate" || code === "duplicate_link") return onDuplicate(code, d);
     if (code === "already_booked") return onAlreadyBooked();
     if (code === "duplicate_member") return onDuplicateMember(d);
     if (SLOT_REFUSED.test(code)) return onSlotTaken(code);

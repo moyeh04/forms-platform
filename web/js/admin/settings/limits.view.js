@@ -1,20 +1,14 @@
 /**
  * The Limits and checks panel of a form: the most submissions, the Drive
- * link check, a task link that takes only Google Slides, one team per
- * student with requests for a student in another team, and the rule for
- * Drive folder names. Each switch belongs to the one
- * above it and hides with it.
+ * link check, per-code and Drive-link uniqueness, one team per student with
+ * requests for a student in another team, and the Drive-link sub-controls.
+ * Each switch belongs to the one above it and hides with it.
  */
 (function (App) {
   "use strict";
 
   var A = App.admin;
   var h = App.ui.h;
-
-  var DRIVE_CHECKS = [
-    ["strict", "Must open and be shared with anyone who has the link"],
-    ["off", "Do not check"],
-  ];
 
   /**
    * Draws a switch of a rule that is true only when set to true.
@@ -111,110 +105,99 @@
   }
 
   /**
-   * Draws the rule for Drive folder names.
-   *
-   * @param {!Object} rules The rules; rules.folderName is changed in place.
-   * @return {!Element} The box.
-   */
-  function folderBox(rules) {
-    var folder = rules.folderName;
-    return h(
-      "div",
-      { class: "subpanel" },
-      h("h3", null, "Drive folder name"),
-      h(
-        "p",
-        { class: "help" },
-        "When the Drive check is on, the folder name is read and must look" +
-          " like Team_Leader_Name_Project_Name_Subject_Name, for example" +
-          " Ahmed_Mohamed_Library_System_Software_Engineering: no spaces," +
-          " parts joined by underscores, ending with the subject name." +
-          " Students see the rule with an example.",
-      ),
-      A.check(
-        "Folder names must follow Team_Leader_Name_Project_Name_Subject_Name",
-        folder.enabled,
-        function (v) {
-          folder.enabled = v;
-        },
-      ),
-      A.field(
-        "Subject name at the end",
-        A.text(
-          folder.subject || "",
-          function (v) {
-            folder.subject = Rules.folderPart(v);
-          },
-          {
-            name: "folderSubject",
-            dir: "ltr",
-            placeholder: "Software_Engineering",
-          },
-        ),
-        "The subject name, not the code. Spaces become underscores. Leave" +
-          " empty to accept any subject name.",
-      ),
-    );
-  }
-
-  /**
-   * Tells whether the form asks for a Drive link that can be a folder.
-   *
-   * @param {!Object} f The form.
-   * @return {boolean} True when it does.
-   */
-  function hasFolder(f) {
-    return (f.fields || []).some(function (x) {
-      return x.type === "drive_link" && (!x.kinds || x.kinds.indexOf("folder") !== -1);
-    });
-  }
-
-  /** The kinds a task link takes, with and without the Slides-only switch. */
-  var TASK_LINK_KINDS = ["file", "slides"];
-  var SLIDES_ONLY = ["slides"];
-
-  /**
-   * Draws whether the link of a task takes only a Google Slides link. The
-   * switch sets the kinds of the link question, which the form page and the
-   * server already check.
-   *
-   * @param {!Object} f The form; the kinds of its link are changed in place.
-   * @return {?Element} The switch, or null when the form has no task link.
-   */
-  function slidesOnlyRow(f) {
-    if (f.type !== FormType.TASK_SUBMISSION) return null;
-    var link = (f.fields || []).find(function (x) {
-      return x.type === "drive_link" && x.role === "link";
-    });
-    if (!link) return null;
-    var on = !!link.kinds && link.kinds.length === 1 && link.kinds[0] === "slides";
-    return h(
-      "div",
-      null,
-      A.check(
-        "Accept only Google Slides links (no PDF, no other file, no folder)",
-        on,
-        function (v) {
-          link.kinds = (v ? SLIDES_ONLY : TASK_LINK_KINDS).slice();
-        },
-        { name: "slidesOnly" },
-      ),
-      h(
-        "p",
-        { class: "help" },
-        "Students must paste a docs.google.com/presentation link. A Drive" +
-          " file link, even to a slide deck, is refused.",
-      ),
-    );
-  }
-
-  /**
-   * Draws the most submissions and the Drive link check.
+   * Draws the team-wide uniqueness switch and its transfer options, nested
+   * under per-code uniqueness so turning code uniqueness off hides both.
    *
    * @param {!Object} s The settings page.
+   * @return {?Element} The sub-setting container, or null for non-team forms.
+   */
+  function teamRuleBox(s) {
+    if (!s.isTeam) return null;
+    var rules = s.f.rules;
+    var transfers = transferRow(rules);
+    return h(
+      "div",
+      { class: "sub-setting", hidden: !rules.uniqueBy },
+      A.check(
+        "A student may appear in only one team of this form",
+        rules.uniqueAcrossForm,
+        function (v) {
+          rules.uniqueAcrossForm = v;
+          transfers.hidden = !v;
+        },
+        { name: "uniqueAcrossForm" },
+      ),
+      transfers,
+    );
+  }
+
+  /**
+   * Tells whether a reservation locks per-code uniqueness because students
+   * book with their team's registration key.
+   *
+   * @param {!Object} s The settings page.
+   * @return {boolean} True for a key-booking reservation.
+   */
+  function keyBookingLocked(s) {
+    return !!(s.isReservation && s.f.keyBooking?.enabled);
+  }
+
+  /**
+   * Draws whether a student or leader code may submit only once, hiding
+   * itself while key booking is enabled on a reservation.
+   *
+   * @param {!Object} s The settings page.
+   * @param {?Element} teamBox The nested team-uniqueness container, or null.
+   * @return {?{node: !Element, refresh: function()}} The control and refresh
+   *     hook, or null when the form has no code question.
+   */
+  function uniqueCodeRow(s, teamBox) {
+    var codeField = Rules.fieldByRole(s.f, "code");
+    if (!codeField) return null;
+    var rules = s.f.rules;
+    var isLeader = codeField.id === "leader_code";
+    var label = isLeader ? "One submission per leader code" : "One submission per student code";
+    var help = s.isTeam
+      ? "Turn this off to let the same leader submit more than once, for" +
+        " example on a form that collects several tasks."
+      : "Turn this off to let the same " +
+        (isLeader ? "leader code" : "student code") +
+        " submit more than once.";
+    var check = A.check(
+      label,
+      !!rules.uniqueBy,
+      function (v) {
+        rules.uniqueBy = v ? codeField.id : "";
+        if (teamBox) teamBox.hidden = !v;
+      },
+      { name: "uniqueBy" },
+    );
+    var box = h(
+      "div",
+      { class: "unique-code-rule", hidden: keyBookingLocked(s) },
+      check,
+      h("p", { class: "help" }, help),
+    );
+    /** Syncs control visibility without mutating model state. */
+    function refresh() {
+      box.hidden = keyBookingLocked(s);
+      if (teamBox) teamBox.hidden = !rules.uniqueBy;
+    }
+
+    return {
+      node: box,
+      refresh: refresh,
+    };
+  }
+
+  /**
+   * Draws the most submissions beside the Google Drive link check.
+   *
+   * @param {!Object} s The settings page.
+   * @param {?Element} driveCheck The Drive check field, or null.
    * @return {!Element} The row.
    */
-  function countsRow(s) {
+  function countsRow(s, driveCheck) {
     var rules = s.f.rules;
     return h(
       "div",
@@ -230,14 +213,7 @@
         ),
         "Leave empty for no limit.",
       ),
-      s.hasDrive
-        ? A.field(
-            "Google Drive links",
-            A.select(rules.driveCheck || "strict", DRIVE_CHECKS, function (v) {
-              rules.driveCheck = v;
-            }),
-          )
-        : null,
+      driveCheck,
     );
   }
 
@@ -245,13 +221,16 @@
    * Gives the folded line of the panel.
    *
    * @param {!Object} s The settings page.
-   * @return {string} The limit and the team rule.
+   * @return {string} The limit and active uniqueness rules.
    */
   function summary(s) {
     var rules = s.f.rules;
+    var hasCode = !!Rules.fieldByRole(s.f, "code");
     return [
       rules.maxSubmissions ? "At most " + rules.maxSubmissions : "No limit",
-      s.isTeam && rules.uniqueAcrossForm
+      !keyBookingLocked(s) && hasCode && !rules.uniqueBy ? "multiple submissions allowed" : "",
+      A.hasDriveLink(s.f) && rules.uniqueLink === true ? "unique Drive links" : "",
+      s.isTeam && rules.uniqueBy && rules.uniqueAcrossForm
         ? "one team per student" + (rules.transfers ? ", leaders may ask for a student" : "")
         : "",
     ]
@@ -262,32 +241,33 @@
   /**
    * Draws the Limits and checks panel. f.rules.folderName is filled in.
    *
-   * @param {!Object} s The settings page: `f`, `isTeam`, `hasDrive`.
+   * @param {!Object} s The settings page: `f`, `isTeam`, `isReservation`,
+   *     `hasDrive`.
    * @return {!Element} The panel.
    */
   A.limitsPanel = function (s) {
     var rules = s.f.rules;
     rules.folderName = rules.folderName || { enabled: false, subject: "" };
-    var transfers = s.isTeam ? transferRow(rules) : null;
+    var drive = A.driveLimitControls(s);
+    var teamBox = teamRuleBox(s);
+    var codeRule = uniqueCodeRow(s, teamBox);
     var panel = A.panel(
       "Limits and checks",
       null,
-      countsRow(s),
-      slidesOnlyRow(s.f),
-      s.isTeam
-        ? A.check(
-            "A student may appear in only one team of this form",
-            rules.uniqueAcrossForm,
-            function (v) {
-              rules.uniqueAcrossForm = v;
-              transfers.hidden = !v;
-            },
-            { name: "uniqueAcrossForm" },
-          )
-        : null,
-      transfers,
-      hasFolder(s.f) ? folderBox(rules) : null,
+      countsRow(s, drive.check),
+      drive.slides,
+      drive.uniqueLink,
+      codeRule ? codeRule.node : null,
+      teamBox,
+      drive.folder,
     );
+    /** Updates sub-control visibility after any settings change. */
+    function refresh() {
+      if (codeRule) codeRule.refresh();
+      drive.refresh();
+    }
+
+    panel.refresh = refresh;
     panel.summary = summary.bind(null, s);
     return panel;
   };

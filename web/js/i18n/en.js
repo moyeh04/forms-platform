@@ -213,6 +213,7 @@
       members_invalid: "Check the team members.",
       duplicate_code: "This code is already in your team.",
       duplicate: "This code is already registered. Use your key to edit it.",
+      duplicate_link: "This Google Drive link is already submitted. Paste a different link.",
       duplicate_member: "Someone in this team is already registered in another team.",
       transfer_gone: "This request was already answered.",
       transfer_full: "The team that asked is full now.",

@@ -100,6 +100,12 @@ var FormsPatch = (function () {
     PATCHABLE_.forEach(function (k) {
       if (patch[k] !== undefined) applyKey_(form, k, patch);
     });
+    if (form.keyBooking?.enabled) {
+      var codeField = Rules.fieldByRole(form, "code");
+      if (codeField && form.rules?.uniqueBy !== codeField.id) {
+        form.rules = Object.assign({}, form.rules || {}, { uniqueBy: codeField.id });
+      }
+    }
     if (patch.fields !== undefined || patch.steps !== undefined) {
       FormsQuestions.normalizeQuestions(form);
     }

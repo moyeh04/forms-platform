@@ -653,3 +653,128 @@ test(
     assert.ok(p.$(".keys-summary").textContent.includes("all working"));
   },
 );
+
+test(
+  "Limits and checks: admin can allow multiple submissions per leader, " +
+    "require unique Drive links, and key-booking hides the code switch",
+  async () => {
+    const w = boot();
+    const f = w.make("task_submission", "Tasks");
+    const p = await openAdmin(w, `#/f/${f.slug}/settings`);
+    const panel = p.$('[data-panel="Limits and checks"]');
+    const sum = () => panel.querySelector(".panel-sum").textContent;
+    const byCode = p.$('[name="uniqueBy"]');
+    const byLink = p.$('[name="uniqueLink"]');
+    const teamWrap = p.$('[name="uniqueAcrossForm"]').closest(".sub-setting");
+
+    assert.equal(byCode.checked, true, "task forms start with one submission per leader");
+    assert.equal(byLink.checked, false, "unique Drive links starts off");
+    assert.equal(teamWrap.hidden, false, "one team per student shows while code uniqueness is on");
+    assert.equal(sum(), "No limit");
+    assert.equal(p.$(".savebar").hidden, true, "opening the panel changes nothing");
+
+    byCode.checked = false;
+    p.fire(byCode, "change");
+    assert.equal(teamWrap.hidden, true, "one team per student hides when leaders may repeat");
+    assert.equal(sum(), "No limit · multiple submissions allowed");
+
+    byLink.checked = true;
+    p.fire(byLink, "change");
+    assert.equal(sum(), "No limit · multiple submissions allowed · unique Drive links");
+
+    p.click('[name="save"]');
+    await settle(12);
+    const saved = w.admin({ action: "admin.forms.get", id: f.id }).form.rules;
+    assert.equal(saved.uniqueBy, "");
+    assert.equal(saved.uniqueLink, true);
+
+    const reload = await openAdmin(w, `#/f/${f.slug}/settings`);
+    assert.equal(reload.$('[name="uniqueBy"]').checked, false);
+    assert.equal(reload.$('[name="uniqueLink"]').checked, true);
+    assert.equal(reload.$('[name="uniqueAcrossForm"]').closest(".sub-setting").hidden, true);
+
+    const linkA = `https://docs.google.com/presentation/d/${"a".repeat(33)}/edit`;
+    const linkB = `https://docs.google.com/presentation/d/${"b".repeat(33)}/edit`;
+    assert.equal(submit(w, f, person({ title: "Task 1", link: linkA, members: [] })).ok, true);
+    assert.equal(submit(w, f, person({ title: "Task 2", link: linkB, members: [] })).ok, true);
+    assert.equal(
+      submit(
+        w,
+        f,
+        person({
+          leader_code: "4230099",
+          title: "Task 1 Copy",
+          link: `https://drive.google.com/file/d/${"a".repeat(33)}/view`,
+          members: [],
+        }),
+      ).error.code,
+      "duplicate_link",
+    );
+
+    const res = w.make("reservation", "Booking");
+    w.admin({
+      action: "admin.forms.update",
+      id: res.id,
+      patch: { rules: { uniqueBy: "" }, keyBooking: { enabled: false, source: f.id } },
+    });
+    const rp = await openAdmin(w, `#/f/${res.slug}/settings`);
+    const rPanel = rp.$('[data-panel="Limits and checks"]');
+    const rSum = () => rPanel.querySelector(".panel-sum").textContent;
+    const toggleKeyBooking = (on) => {
+      const box = rp.$('[name="keyBooking"]');
+      box.checked = on;
+      rp.fire(box, "change");
+    };
+    assert.equal(rp.$('[name="uniqueLink"]'), null, "reservations have no Drive link switch");
+    const resCode = rp.$('[name="uniqueBy"]');
+    assert.equal(resCode.closest(".unique-code-rule").hidden, false);
+    assert.equal(resCode.checked, false);
+    assert.equal(rSum(), "No limit · multiple submissions allowed");
+    assert.equal(rp.$(".savebar").hidden, true);
+    toggleKeyBooking(true);
+    assert.equal(
+      resCode.closest(".unique-code-rule").hidden,
+      true,
+      "key booking hides the code switch",
+    );
+    assert.equal(rSum(), "No limit");
+    // Unchecking keyBooking restores the untouched saved state and hides the save bar.
+    toggleKeyBooking(false);
+    assert.equal(resCode.closest(".unique-code-rule").hidden, false);
+    assert.equal(resCode.checked, false, "keyBooking round-trip does not mutate uniqueBy");
+    assert.equal(rSum(), "No limit · multiple submissions allowed");
+    assert.equal(rp.$(".savebar").hidden, true, "save bar clears when keyBooking returns off");
+    // Saving with keyBooking on persists leader_code uniqueness on the server.
+    toggleKeyBooking(true);
+    rp.click('[name="save"]');
+    await settle(12);
+    assert.equal(
+      w.admin({ action: "admin.forms.get", id: res.id }).form.rules.uniqueBy,
+      "leader_code",
+    );
+
+    // Turning off the Drive link question in Questions hides all Drive controls and summary text.
+    const proj = w.make("team_registration", "Projects", { rules: { uniqueLink: true } });
+    const pp = await openAdmin(w, `#/f/${proj.slug}/settings`);
+    const pPanel = pp.$('[data-panel="Limits and checks"]');
+    const pSum = () => pPanel.querySelector(".panel-sum").textContent;
+    const driveSelectWrap = pPanel.querySelector("select").closest(".field-row");
+    const linkToggle = pp.$('[data-field="link"] .q-show input');
+    assert.ok(pSum().includes("unique Drive links"));
+    assert.equal(driveSelectWrap.hidden, false);
+    assert.equal(pp.$('[name="uniqueLink"]').closest("div").hidden, false);
+    assert.equal(pPanel.querySelector(".subpanel").hidden, false);
+    linkToggle.checked = false;
+    pp.fire(linkToggle, "change");
+    assert.equal(driveSelectWrap.hidden, true, "Drive check dropdown hides with Drive link");
+    assert.equal(pp.$('[name="uniqueLink"]').closest("div").hidden, true);
+    assert.equal(pPanel.querySelector(".subpanel").hidden, true);
+    assert.equal(pSum().includes("unique Drive links"), false);
+    linkToggle.checked = true;
+    pp.fire(linkToggle, "change");
+    assert.equal(driveSelectWrap.hidden, false);
+    assert.equal(pp.$('[name="uniqueLink"]').closest("div").hidden, false);
+    assert.equal(pPanel.querySelector(".subpanel").hidden, false);
+    assert.ok(pSum().includes("unique Drive links"));
+  },
+);

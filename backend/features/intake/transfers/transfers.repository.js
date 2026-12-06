@@ -29,7 +29,12 @@ var TransfersRepository = (function () {
    */
   function transfersOn_(form) {
     var rules = form.rules || {};
-    return !!(rules.transfers && rules.uniqueAcrossForm && Rules.fieldByRole(form, "members"));
+    return !!(
+      rules.transfers &&
+      rules.uniqueBy &&
+      rules.uniqueAcrossForm &&
+      Rules.fieldByRole(form, "members")
+    );
   }
 
   /**

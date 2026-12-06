@@ -422,3 +422,111 @@ test(
     );
   },
 );
+
+test(
+  "Form: a duplicate Drive link jumps to the link field, keeps the link, " +
+    "translates on language switch, and hides the key button in edit mode or with keys off",
+  async () => {
+    const fileId = "k".repeat(33);
+    const secondId = "m".repeat(33);
+    const w = boot("task_submission", {
+      rules: { uniqueBy: "", uniqueLink: true },
+    });
+    const baseData = (title, link) => ({
+      email: "s1@example.com",
+      leader_name: AR_NAME,
+      leader_code: "4230999",
+      phone: "01012345678",
+      major: "حاسبات",
+      level: "صفر / الأولى",
+      section: "4C-TH1",
+      curriculum: "2020",
+      team_size: "1",
+      members: [],
+      title,
+      link,
+    });
+    const sub1 = w.api({
+      action: "submit",
+      slug: w.form.slug,
+      data: baseData("Task 1", `https://docs.google.com/presentation/d/${fileId}/edit?usp=sharing`),
+    });
+    w.api({
+      action: "submit",
+      slug: w.form.slug,
+      data: baseData("Task 2", `https://docs.google.com/presentation/d/${secondId}/edit`),
+    });
+
+    const dupUrl = `https://drive.google.com/file/d/${fileId}/view`;
+    const runAttempt = async () => {
+      const p = await open(w);
+      await fillAbout(p);
+      p.submitForm();
+      await settle();
+      await fillStudy(p);
+      p.submitForm();
+      await settle();
+      p.pick("team_size", "1");
+      await settle();
+      p.submitForm();
+      await settle();
+      p.type('[name="title"]', "Task 3");
+      p.type('[name="link"]', dupUrl);
+      p.submitForm();
+      await settle();
+      p.submitForm();
+      await settle(12);
+      return p;
+    };
+
+    const first = await runAttempt();
+    assert.equal(first.$(".trail .is-current .trail-label").textContent, "Task");
+    assert.equal(first.$('[name="link"]').value, dupUrl, "the typed link stays in its field");
+    assert.ok(first.$('[data-path="link"] .error').textContent.includes("Google Drive link"));
+    assert.ok(first.$(".banner").textContent.includes("Google Drive link"));
+    assert.equal(first.$$(".banner button").length, 1, "offers the key page while keys are on");
+    first.clickText("العربية");
+    await settle();
+    assert.ok(first.$('[data-path="link"] .error').textContent.includes("لينك Google Drive"));
+    assert.ok(
+      first.$(".banner").textContent.includes("لينك Google Drive"),
+      "banner text switches to Arabic",
+    );
+    assert.ok(
+      first.$(".banner button").textContent.includes("المفتاح"),
+      "key button switches to Arabic",
+    );
+
+    // Editing an existing submission never shows the key-entry button on duplicate_link.
+    const edit = await open(w);
+    edit.clickText("Already registered? Edit or cancel with your key");
+    await settle();
+    edit.type("#key-input", sub1.key);
+    edit.submitForm();
+    await settle(10);
+    const changeBtns = edit.$$("button").filter((b) => b.textContent.trim() === "Change");
+    edit.click(changeBtns[changeBtns.length - 1]);
+    await settle();
+    edit.type('[name="link"]', `https://drive.google.com/file/d/${secondId}/view`);
+    edit.submitForm();
+    await settle();
+    edit.clickText("Save changes");
+    await settle(12);
+    assert.equal(edit.$("#step-title").textContent, "Task");
+    assert.ok(edit.$('[data-path="link"] .error').textContent.includes("Google Drive link"));
+    assert.equal(
+      edit.$$('.banner[role="alert"] button').length,
+      0,
+      "edit mode hides the key-entry button on duplicate_link",
+    );
+
+    w.admin({
+      action: "admin.forms.update",
+      id: w.form.id,
+      patch: { editKey: { enabled: false, days: 7, allowEdit: false, allowDelete: false } },
+    });
+    const noKeys = await runAttempt();
+    assert.equal(noKeys.$(".trail .is-current .trail-label").textContent, "Task");
+    assert.equal(noKeys.$$(".banner button").length, 0, "no key button when keys are turned off");
+  },
+);
