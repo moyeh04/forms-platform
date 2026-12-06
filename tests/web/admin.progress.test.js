@@ -121,3 +121,56 @@ test("Progress: the board marks a team, and its card counts what was discussed",
     "the tab keeps the view",
   );
 });
+
+test(
+  "Progress: board renders one breakpoint, patches cells in place " +
+    "and preserves unsaved note text",
+  async () => {
+    const w = boot();
+    const key = withList(w);
+    const f = w.make("team_registration", "Projects", {
+      progress: {
+        from: key,
+        milestones: values.map((v) => ({ id: v.value, label: v.label })),
+      },
+    });
+    submit(w, f, person({ title: "Alpha", members: [member("سارة خالد حسن علي", "4230002")] }));
+    const p = await openAdmin(w, `#/f/${f.slug}`);
+    p.click('[name="view-progress"]');
+    await settle();
+    assert.ok(p.$(".progress-table"), "desktop renders table");
+    assert.equal(p.$(".progress-phone"), null, "desktop does not build hidden phone DOM");
+    const tableNode = p.$(".progress-table");
+    const otherCell = p.$('[name="cell-1-m_b"]');
+
+    let releaseMark;
+    const origFetch = p.win.fetch;
+    p.win.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.action === "admin.progress.mark") {
+        await new Promise((resolve) => {
+          releaseMark = resolve;
+        });
+      }
+      return origFetch(url, opts);
+    };
+
+    p.click('[name="cell-1-m_a"]');
+    await settle();
+    const area = p.$('.mark-box [name="teamNote"]');
+    p.click('.mark-box [name="state-discussed"]');
+    await settle(2);
+    area.value = "Draft feedback while saving";
+    p.fire(area, "input");
+    releaseMark();
+    await settle(12);
+
+    assert.equal(p.$(".progress-table"), tableNode, "board table is not rebuilt");
+    assert.equal(p.$('[name="cell-1-m_b"]'), otherCell, "untouched sibling cell stays intact");
+    assert.equal(p.$('.mark-box [name="teamNote"]'), area, "textarea node stays mounted");
+    assert.equal(area.value, "Draft feedback while saving", "unsaved note text is preserved");
+    assert.equal(p.$('.mark-box [name="save-teamNote"]').hidden, false);
+    assert.equal(p.$('tr[data-team="1"] .pcount').textContent, "1 of 2");
+    assert.equal(p.$('[data-milestone-count="m_a"]').textContent, "1 of 1 discussed");
+  },
+);

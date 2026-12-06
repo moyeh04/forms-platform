@@ -13,13 +13,6 @@
   App.progress = App.progress || {};
   var P = App.progress;
 
-  /** The states in order, with their words. */
-  P.STATES = [
-    [ProgressState.NOT_YET, "Not yet"],
-    [ProgressState.SUBMITTED, "Submitted"],
-    [ProgressState.DISCUSSED, "Discussed"],
-  ];
-
   /** The note fields of a mark: its key, the change field and the label. */
   var NOTES = [
     ["t", "teamNote", "Note for the team"],
@@ -27,37 +20,10 @@
   ];
 
   /**
-   * Gives the word of a state.
+   * Saves a change to one cell after prior queued changes. Updates the cell
+   * optimistically and reconciles with the server response in place.
    *
-   * @param {string} s The state.
-   * @return {string} The word.
-   */
-  P.word = function (s) {
-    return P.STATES.find(function (x) {
-      return x[0] === s;
-    })[1];
-  };
-
-  /**
-   * Gives a date as "14 Oct".
-   *
-   * @param {string} iso The time, as ISO text.
-   * @return {string} The day and month, or ''.
-   */
-  P.day = function (iso) {
-    if (!iso) return "";
-    return new Date(iso).toLocaleDateString("en-GB", {
-      day: "numeric",
-      month: "short",
-    });
-  };
-
-  /**
-   * Saves a change to one cell after the changes before it. The page sees
-   * the change at once; a refused change puts the mark back, and a mark
-   * changed by someone else meanwhile shows theirs.
-   *
-   * @param {!Object} b The board: `save`, `queue`, `paint()`.
+   * @param {!Object} b The board: `save`, `queue`, `patch()` / `paint()`.
    * @param {!Object} team The team: `id` and `progress`, changed in place.
    * @param {string} id The milestone.
    * @param {!Object} change `state`, `teamNote` or `privateNote`.
@@ -70,10 +36,10 @@
       at: Rules.markOf(team.progress, id).at,
       by: "",
     });
-    b.paint();
+    (b.patch || b.paint)(team, id);
 
     /**
-     * Sends the change once the changes before it are done.
+     * Sends the change once earlier queued changes finish.
      *
      * @return {!Promise<string>} '' once saved, or the reason it was not.
      */
@@ -89,7 +55,7 @@
           return e?.message || "Not saved.";
         })
         .then(function (why) {
-          b.paint();
+          (b.patch || b.paint)(team, id);
           return why;
         });
     }
@@ -131,8 +97,8 @@
   }
 
   /**
-   * Draws a note field, and Save note while it differs from the saved
-   * note. A refused note stays in its field with the reason.
+   * Draws a note field with Save note shown while dirty, registering a sync
+   * callback on `m.noteSyncs` that never wipes unsaved textarea edits.
    *
    * @param {!Object} m The box.
    * @param {!Array<string>} n The note: its key, change field and label.
@@ -157,14 +123,25 @@
     });
     area.value = saved;
     save.hidden = true;
-    /** Saves the note; a refused one stays in its field. */
     save.addEventListener("click", function () {
+      var sent = area.value;
       var change = {};
-      change[n[1]] = area.value;
+      change[n[1]] = sent;
       P.change(m.b, m.team, m.id, change).then(function (why) {
+        if (!why) {
+          saved = Rules.markOf(m.team.progress, m.id)[n[0]];
+          if (area.value === sent) area.value = saved;
+          save.hidden = area.value.trim() === saved;
+        }
         m.said(why);
-        if (!why) save.hidden = true;
       });
+    });
+    m.noteSyncs.push(function (mark) {
+      var next = mark[n[0]];
+      var dirty = area.value.trim() !== saved;
+      saved = next;
+      if (!dirty) area.value = next;
+      save.hidden = area.value.trim() === saved;
     });
     return h("label", { class: "field-row" }, h("span", { class: "label" }, n[2]), area, save);
   }
@@ -188,28 +165,44 @@
   }
 
   /**
-   * Draws the inside of the box again: the states, the notes, when the
-   * state last changed and the reason of a refused save.
+   * Updates state chips, timestamp, and clean note baselines in place
+   * without destroying the box DOM or wiping unsaved textareas.
    *
    * @param {!Object} m The box.
    */
-  function paintBox(m) {
+  function syncBox(m) {
     var mark = Rules.markOf(m.team.progress, m.id);
-    ui.clear(m.body);
-    m.body.appendChild(stateGroup(m));
-    if (mark.at) {
-      m.body.appendChild(h("p", { class: "muted-note" }, P.word(mark.s) + " on " + P.day(mark.at)));
-    }
+    m.states.querySelectorAll('[role="radio"]').forEach(function (btn) {
+      btn.setAttribute("aria-checked", btn.name === "state-" + mark.s ? "true" : "false");
+    });
+    m.stamp.textContent = mark.at ? P.word(mark.s) + " on " + P.day(mark.at) : "";
+    m.stamp.hidden = !mark.at;
+    m.noteSyncs.forEach(function (fn) {
+      fn(mark);
+    });
+  }
+
+  /**
+   * Builds the static controls inside the mark box once on open.
+   *
+   * @param {!Object} m The box.
+   */
+  function buildBox(m) {
+    m.states = stateGroup(m);
+    m.stamp = h("p", { class: "muted-note", hidden: true });
+    m.noteSyncs = [];
+    m.body.appendChild(m.states);
+    m.body.appendChild(m.stamp);
     NOTES.forEach(function (n) {
       var node = m.b.canMark ? noteField(m, n) : noteText(m, n);
       if (node) m.body.appendChild(node);
     });
     m.body.appendChild(m.why);
+    syncBox(m);
   }
 
   /**
-   * Shows the reason a save was refused, or clears it, and draws the box
-   * again while it is open.
+   * Shows the reason a save was refused, or clears it, and syncs the box.
    *
    * @param {!Object} m The box.
    * @param {string} why The reason, or ''.
@@ -262,7 +255,7 @@
       body: h("div"),
       why: h("p", { class: "error", role: "alert", hidden: true }),
     };
-    m.paint = paintBox.bind(null, m);
+    m.paint = syncBox.bind(null, m);
     m.said = said.bind(null, m);
     var title = "Team " + team.number + " · " + milestone.label.en;
     var overlay;
@@ -291,7 +284,7 @@
       },
       markDialog(title, m.body, close),
     );
-    m.paint();
+    buildBox(m);
     document.body.appendChild(overlay);
     document.addEventListener("keydown", onKey);
     var first = overlay.querySelector('[aria-checked="true"]');

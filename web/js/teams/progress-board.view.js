@@ -20,6 +20,42 @@
   /** Where the tab keeps whether a form shows Teams or Progress. */
   var VIEW_KEY = "progress-view:";
 
+  /** Viewport media query matching the phone progress layout in progress.css. */
+  var PHONE_MEDIA = "(max-width: 940px)";
+
+  /** The states in order, with their words. */
+  P.STATES = [
+    [ProgressState.NOT_YET, "Not yet"],
+    [ProgressState.SUBMITTED, "Submitted"],
+    [ProgressState.DISCUSSED, "Discussed"],
+  ];
+
+  /**
+   * Gives the word of a state.
+   *
+   * @param {string} s The state.
+   * @return {string} The word.
+   */
+  P.word = function (s) {
+    return P.STATES.find(function (x) {
+      return x[0] === s;
+    })[1];
+  };
+
+  /**
+   * Gives a date as "14 Oct".
+   *
+   * @param {string} iso The time, as ISO text.
+   * @return {string} The day and month, or ''.
+   */
+  P.day = function (iso) {
+    if (!iso) return "";
+    return new Date(iso).toLocaleDateString("en-GB", {
+      day: "numeric",
+      month: "short",
+    });
+  };
+
   /**
    * Reads whether a form showed Teams or Progress last in this tab.
    *
@@ -164,7 +200,7 @@
           inner,
         )
       : h("span", { class: "pcell is-" + mark.s, title: label }, inner);
-    return h("td", null, node);
+    return h("td", { dataset: { milestone: m.id } }, node);
   }
 
   /**
@@ -186,7 +222,7 @@
           h("span", { dir: "auto" }, m.label.en),
           h(
             "span",
-            { class: "muted-note" },
+            { class: "muted-note", dataset: { milestoneCount: m.id } },
             discussedBy(b.teams, m.id) + " of " + b.teams.length + " discussed",
           ),
         );
@@ -349,27 +385,99 @@
   }
 
   /**
-   * Draws the board of a team form.
+   * Patches a single team cell, its row total, and the milestone column
+   * header count in the desktop table without rebuilding the board.
+   *
+   * @param {!Object} b The board.
+   * @param {!Element} node The board container.
+   * @param {!Object} team The updated team.
+   * @param {string} milestoneId The updated milestone id.
+   * @return {boolean} True when patched in place.
+   */
+  function patchDesktop(b, node, team, milestoneId) {
+    var m = b.milestones.find(function (x) {
+      return x.id === milestoneId;
+    });
+    if (!m) return false;
+    var row = node.querySelector('tr[data-team="' + team.number + '"]');
+    var td = row?.querySelector('td[data-milestone="' + milestoneId + '"]');
+    if (!td) return false;
+    td.replaceWith(cell(b, team, m));
+    var countEl = row.querySelector(".pcount");
+    if (countEl) {
+      var c = Rules.progressCount(formOf(b.milestones), team.progress);
+      countEl.textContent = c.discussed + " of " + c.total;
+    }
+    var head = node.querySelector('[data-milestone-count="' + milestoneId + '"]');
+    if (head) {
+      head.textContent = discussedBy(b.teams, milestoneId) + " of " + b.teams.length + " discussed";
+    }
+    return true;
+  }
+
+  /**
+   * Patches a single team line in the phone view when its milestone is shown.
+   *
+   * @param {!Object} b The board.
+   * @param {!Element} node The board container.
+   * @param {!Object} team The updated team.
+   * @param {string} milestoneId The updated milestone id.
+   * @return {boolean} True when patched or not currently visible.
+   */
+  function patchPhone(b, node, team, milestoneId) {
+    if (milestoneId !== b.view.picked) return true;
+    var m = b.milestones.find(function (x) {
+      return x.id === milestoneId;
+    });
+    if (!m) return false;
+    var li = node.querySelector('li[data-team="' + team.number + '"]');
+    if (!li) return false;
+    li.replaceWith(phoneLine(b, team, m));
+    return true;
+  }
+
+  /**
+   * Draws the board of a team form for the active viewport breakpoint only,
+   * and patches individual cells or phone lines in place after each mark.
    *
    * @param {!Object} o What it shows: `milestones`, `teams` (each `id`,
    *     `number`, `title`, `progress`), `canMark`, `save(team, id, change,
    *     baseAt)` that resolves with the new marks of the team, and `view`,
    *     an object the page keeps that holds the milestone picked on a phone.
-   * @return {!Element} The board; it draws itself again after each mark.
+   * @return {!Element} The board.
    */
   P.board = function (o) {
     var b = Object.assign({ queue: {}, view: {} }, o);
     var node = h("div", { class: "progress-board" });
-    /** Draws the board again from the marks of its teams. */
+    var mq = window.matchMedia ? window.matchMedia(PHONE_MEDIA) : null;
+    /** Draws the active desktop or phone view from current team marks. */
     b.paint = function () {
       ui.clear(node);
       if (!b.teams.length) {
         node.appendChild(h("div", { class: "empty" }, "No teams to show."));
         return;
       }
-      node.appendChild(table(b));
-      node.appendChild(phone(b));
+      node.appendChild(mq?.matches ? phone(b) : table(b));
     };
+    /**
+     * Updates one team and milestone in place, falling back to full paint.
+     *
+     * @param {!Object} team The updated team.
+     * @param {string} milestoneId The updated milestone id.
+     */
+    b.patch = function (team, milestoneId) {
+      if (!b.teams.length) {
+        b.paint();
+        return;
+      }
+      var ok = (mq?.matches ? patchPhone : patchDesktop)(b, node, team, milestoneId);
+      if (!ok) b.paint();
+    };
+    if (mq?.addEventListener) {
+      mq.addEventListener("change", function () {
+        if (node.isConnected) b.paint();
+      });
+    }
     b.paint();
     return node;
   };
