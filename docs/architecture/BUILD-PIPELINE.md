@@ -1,9 +1,10 @@
-# Build pipeline: what produces `dist/`
+# Build pipeline: `dist/` and `_site/`
 
-The website needs **no build**. The backend needs **one small step**: joining
-its source files into a single file that Apps Script accepts. This page
-explains exactly what happens in that step, who runs it, and why nothing is
-hidden.
+Local preview (`pnpm run dev`) needs **no build**. Publishing runs two small
+steps: `pnpm run build` joins the backend source files into one file that Apps
+Script accepts (`dist/Code.gs`), and `pnpm run build:site` bundles and minifies
+each page's CSS and JavaScript with `esbuild` into `_site/`. This page explains
+exactly what happens in both steps, who runs them, and why nothing is hidden.
 
 ## The short version
 
@@ -272,11 +273,11 @@ similar copy. The workflow pushes the same `backend-dist` artifact the tests ran
 
 ## When to rebuild
 
-| You changed                                   | Rebuild?             | Then                                                                          |
-| --------------------------------------------- | -------------------- | ----------------------------------------------------------------------------- |
-| Anything in `backend/` or `domain/rules/`     | Yes, Actions does it | Push to `master`; clasp pushes the bundle and updates the existing deployment |
-| `backend/appsscript.json` (scopes, time zone) | Yes, Actions does it | The same push carries the manifest                                            |
-| Only files under `web/`                       | No                   | Push to `master`; GitHub Pages updates                                        |
+| You changed                                   | Rebuild?             | Then                                                                            |
+| --------------------------------------------- | -------------------- | ------------------------------------------------------------------------------- |
+| Anything in `backend/` or `domain/rules/`     | Yes, Actions does it | Push to `master`; clasp pushes the bundle and updates the existing deployment   |
+| `backend/appsscript.json` (scopes, time zone) | Yes, Actions does it | The same push carries the manifest                                              |
+| Only files under `web/`                       | Site bundle only     | Push to `master`; Actions runs `pnpm run build:site` and publishes GitHub Pages |
 
 Run `pnpm run build` yourself only to inspect the bundle or to run the tests
 locally; a routine update needs no local build.
@@ -290,19 +291,31 @@ deployment succeeds. The server is always the final judge.
 
 `.github/workflows/pages.yml` validates its own syntax with pinned actionlint,
 runs the checks and the tests, and creates the `backend-dist` artifact.
-For pushes to `master`, `pnpm run build:site` packages public files into `_site/`
-and generates `_site/assets/js/config.js` from the required `API_URL` variable.
-Invalid configuration fails before the public artifact is uploaded.
+For pushes to `master`, `pnpm run build:site` (`scripts/build/build-site.js`
+and `scripts/build/bundle-page.js`) packages public files into `_site/`:
 
-The package also knows its own version. `siteVersion` fingerprints the three
-pages, everything published under `assets/` and `shared/`, and the API
-address; the
-result goes into `config.js` as `VERSION` and into `_site/version.json`.
-`stampPage` then adds `?v=` and the fingerprint of the file to every local
-script and stylesheet address in the three pages. The pages in the repository
-stay as they are: only the published copies are stamped. `web/js/fresh.js`
-uses the two to bring an open page up to date
-([WORKAROUNDS.md, 24](WORKAROUNDS.md#24-a-browser-keeps-showing-the-old-site-after-a-publish)).
+- Copies only the static image and icon assets (`web/img/` -> `_site/assets/img/`).
+  Raw unbundled `assets/js/`, `assets/css/`, and `shared/` source files are not
+  published in `_site/`.
+- For each page (`index.html`, `admin.html`, `viewer.html`), concatenates its
+  local screen stylesheets (and any `media="print"` stylesheets separately),
+  rewrites every relative `url(...)` to resolve from `assets/bundles/` and
+  stamps each target with `?v=<hash>`, minifies with `esbuild`, and writes
+  `_site/assets/bundles/<page>.css` (and `<page>-print.css` where present).
+- Concatenates the page's local scripts (excluding `assets/js/config.js`) in
+  document order, minifies as classic ES2020 JavaScript with `esbuild`, and
+  writes `_site/assets/bundles/<page>.js`.
+- Computes a deterministic `siteVersion` from `API_URL`, the source pages, the
+  copied images, and the minified bundles, then writes `_site/version.json`.
+- Rewrites each page into `_site/` with an inline `window.APP_CONFIG` script
+  (`API_URL` and `VERSION`, `<` escaped as `\u003c`), one screen CSS bundle
+  link, one optional `media="print"` CSS bundle link, one deferred JS bundle
+  script, and `?v=`-stamped static image/manifest `<link>` tags. The pages in
+  the repository stay unstamped and unbundled for `pnpm run dev` and the DOM
+  tests. Invalid `API_URL` configuration fails before any artifact is uploaded.
+  `web/js/app/fresh.js` compares `APP_CONFIG.VERSION` with `version.json` to
+  bring an open page up to date
+  ([WORKAROUNDS.md, 24](WORKAROUNDS.md#24-a-browser-keeps-showing-the-old-site-after-a-publish)).
 
 The Apps Script job generates ignored `.clasp.json` and private credentials
 from `APPS_SCRIPT_ID`, `APPS_SCRIPT_DEPLOYMENT_ID`, `API_URL`, and the
