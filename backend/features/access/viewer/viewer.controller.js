@@ -96,7 +96,7 @@ var ViewerController = (function () {
     return {
       client: info.client,
       forms: info.forms,
-      slug: targetSlug,
+      slug: viewData ? viewData.form.slug : "",
       data: viewData,
     };
   }

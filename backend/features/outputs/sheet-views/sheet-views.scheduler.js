@@ -18,8 +18,11 @@ var SheetViewsScheduler = (function () {
   /** How long the note that a run is booked lasts, in seconds. */
   var BOOKED_NOTE_S_ = 300;
 
-  /** How long the running-lease guard lasts, in seconds. */
-  var RUNNING_LEASE_S_ = 300;
+  /** How long the running-lease guard lasts, in seconds (Apps Script 6m cap). */
+  var RUNNING_LEASE_S_ = 360;
+
+  /** Per-execution counter making each run's lease token unique. */
+  var LEASE_SEQ_ = 0;
 
   /** The function the booked run calls. */
   var RUN_HANDLER_ = "processDirtyViews";
@@ -115,16 +118,51 @@ var SheetViewsScheduler = (function () {
   }
 
   /**
-   * Acquires the running lease so two triggers do not rebuild at once.
+   * Deletes existing triggers and books a fresh follow-up run unconditionally.
+   * Call inside `Lock.withLock`.
    *
+   * @param {!CacheService.Cache} cache The script cache.
+   */
+  function rebookRun_(cache) {
+    ScriptApp.getProjectTriggers().forEach(function (t) {
+      if (t.getHandlerFunction() === RUN_HANDLER_) ScriptApp.deleteTrigger(t);
+    });
+    ScriptApp.newTrigger(RUN_HANDLER_).timeBased().after(VIEW_DELAY_MS_).create();
+    cache.put(Constants.CACHE.VIEWS_BOOKED, "1", BOOKED_NOTE_S_);
+  }
+
+  /**
+   * Acquires the running lease and unbooks the spent trigger atomically so
+   * overlapping triggers never race or lose wakeups. When another run already
+   * holds the lease, books a fresh follow-up trigger unconditionally.
+   *
+   * @param {string} lease Unique token identifying this execution.
    * @return {boolean} True when this run holds the lease.
    */
-  function acquireLease_() {
+  function acquireLease_(lease) {
     return Lock.withLock(function () {
       var cache = CacheService.getScriptCache();
-      if (cache.get(Constants.CACHE.VIEWS_RUNNING)) return false;
-      cache.put(Constants.CACHE.VIEWS_RUNNING, "1", RUNNING_LEASE_S_);
+      if (cache.get(Constants.CACHE.VIEWS_RUNNING)) {
+        rebookRun_(cache);
+        return false;
+      }
+      cache.put(Constants.CACHE.VIEWS_RUNNING, lease, RUNNING_LEASE_S_);
+      unbookRun_();
       return true;
+    });
+  }
+
+  /**
+   * Releases the running lease only if this execution still owns it.
+   *
+   * @param {string} lease Unique token identifying this execution.
+   */
+  function releaseLease_(lease) {
+    Lock.withLock(function () {
+      var cache = CacheService.getScriptCache();
+      if (cache.get(Constants.CACHE.VIEWS_RUNNING) === lease) {
+        cache.remove(Constants.CACHE.VIEWS_RUNNING);
+      }
     });
   }
 
@@ -180,12 +218,11 @@ var SheetViewsScheduler = (function () {
    *     another run was booked.
    */
   function processDirtyViews() {
-    if (!acquireLease_()) {
-      bookViewRun_();
+    var lease = Date.now() + ":" + ++LEASE_SEQ_;
+    if (!acquireLease_(lease)) {
       return { rebuilt: 0, more: true };
     }
     try {
-      unbookRun_();
       var store = PropertiesService.getScriptProperties();
       var run = {
         store: store,
@@ -201,7 +238,7 @@ var SheetViewsScheduler = (function () {
       if (again) bookViewRun_();
       return { rebuilt: run.rebuilt, more: again };
     } finally {
-      CacheService.getScriptCache().remove(Constants.CACHE.VIEWS_RUNNING);
+      releaseLease_(lease);
     }
   }
 

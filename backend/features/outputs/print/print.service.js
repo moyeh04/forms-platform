@@ -61,19 +61,23 @@ var PrintService = (function () {
   }
 
   /**
-   * Moves any existing files with the same name in a folder to the trash.
+   * Lists existing files with the exact name in a folder.
    *
-   * @param {!DriveApp.Folder} folder The folder to clean.
+   * @param {!DriveApp.Folder} folder The folder to inspect.
    * @param {string} name The exact file name.
+   * @return {!Array<!DriveApp.File>} Matching files.
    */
-  function trashExisting_(folder, name) {
-    var existing = folder.getFilesByName(name);
-    while (existing.hasNext()) existing.next().setTrashed(true);
+  function existingFiles_(folder, name) {
+    var out = [];
+    var it = folder.getFilesByName(name);
+    while (it.hasNext()) out.push(it.next());
+    return out;
   }
 
   /**
-   * Saves a print tab as a PDF in Drive, flushing pending sheet writes first
-   * and replacing any earlier PDF with the same name.
+   * Saves a print tab as a form-scoped PDF in Drive, flushing pending sheet
+   * writes first and trashing superseded PDFs of the same form only after the
+   * replacement file is created.
    *
    * @param {!Object} form The form.
    * @param {{sheetName: string, gid: number, landscape: boolean}} printed
@@ -84,6 +88,8 @@ var PrintService = (function () {
     var resp;
     var name;
     var folder;
+    var prior;
+    var created;
     try {
       SpreadsheetApp.flush();
       resp = UrlFetchApp.fetch(pdfLink_(form, printed), {
@@ -91,10 +97,14 @@ var PrintService = (function () {
         muteHttpExceptions: true,
       });
       if (resp.getResponseCode() !== HTTP_OK_) return null;
-      name = printed.sheetName.replace(/^Print - /, "") + ".pdf";
+      name = form.slug + " - " + printed.sheetName.replace(/^Print - /, "") + ".pdf";
       folder = exportsFolder_();
-      trashExisting_(folder, name);
-      return folder.createFile(resp.getBlob().setName(name)).getUrl();
+      prior = existingFiles_(folder, name);
+      created = folder.createFile(resp.getBlob().setName(name));
+      prior.forEach(function (f) {
+        f.setTrashed(true);
+      });
+      return created.getUrl();
     } catch (e) {
       Logger.log("PDF export failed: " + e.message);
       return null;

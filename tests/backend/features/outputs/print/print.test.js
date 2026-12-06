@@ -297,13 +297,33 @@ test(
     assert.equal(flushedBeforeFetch, 2);
     assert.notEqual(first.pdfUrl, second.pdfUrl);
 
+    const pdfName = `${w.form.slug} - Week 11 - Sunday.pdf`;
     const activePdfs = [...w.drive.files.entries()].filter(
-      ([id, f]) => f.name === "Week 11 - Sunday.pdf" && !w.drive.trashed.has(id),
+      ([id, f]) => f.name === pdfName && !w.drive.trashed.has(id),
     );
     const trashedPdfs = [...w.drive.files.entries()].filter(
-      ([id, f]) => f.name === "Week 11 - Sunday.pdf" && w.drive.trashed.has(id),
+      ([id, f]) => f.name === pdfName && w.drive.trashed.has(id),
     );
     assert.equal(activePdfs.length, 1, "only the latest PDF stays active");
     assert.equal(trashedPdfs.length, 1, "the older duplicate PDF was moved to trash");
+
+    // Printing a second form with the same day label keeps the first form's PDF intact.
+    const other = w.admin({
+      action: "admin.forms.create",
+      type: "reservation",
+      title: "Other Seminar",
+      term: "Fall 2027",
+    }).form;
+    w.admin({ action: "admin.forms.update", id: other.id, patch: { status: "open", slots } });
+    const otherPdf = w.admin({
+      action: "admin.print.reservations",
+      slug: other.slug,
+      dayId: "week-11-sunday",
+    });
+    assert.ok(otherPdf.pdfUrl.startsWith("https://drive.google.com/file/d/"));
+    const stillActiveFirst = [...w.drive.files.entries()].filter(
+      ([id, f]) => f.name === pdfName && !w.drive.trashed.has(id),
+    );
+    assert.equal(stillActiveFirst.length, 1, "other form print did not trash first form PDF");
   },
 );

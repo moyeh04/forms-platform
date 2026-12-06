@@ -417,14 +417,15 @@ test(
       slug: w.form.slug,
       data: person({ title: "One", members: [] }),
     });
-    // Simulate another trigger already rebuilding views.
+    // Simulate another trigger already rebuilding views while views_booked is still set.
     w.triggers = [];
-    w.cache.delete("views_booked");
-    w.cache.set("views_running", { v: "1", until: w.nowMs + 300 * 1000 });
+    w.cache.set("views_booked", { v: "1", until: w.nowMs + 300 * 1000 });
+    w.cache.set("views_running", { v: "other-run", until: w.nowMs + 360 * 1000 });
     w.call("processDirtyViews");
     assert.equal(w.sheet(w.form.sheetId, "Team Members List"), null, "skipped while lease is held");
     assert.equal(marked(w).length, 1, "dirty mark kept for follow-up run");
-    assert.equal(w.triggers.length, 1, "follow-up trigger booked");
+    assert.equal(w.triggers.length, 1, "follow-up trigger booked despite stale views_booked");
+    assert.equal(w.cache.get("views_running").v, "other-run", "did not clear another run's lease");
 
     // Once the lease is released, the run succeeds and removes the lease in finally.
     w.cache.delete("views_running");

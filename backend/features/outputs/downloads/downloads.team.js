@@ -9,13 +9,11 @@ var DownloadsTeam = (function () {
   var OWN_EXT_ = /\.([A-Za-z0-9]{1,5})$/;
 
   /**
-   * Makes the saver of one request, with no saved files until they are
-   * read.
+   * Makes the saver of one request, with no saved files until read.
    *
    * @param {!Object} job The job.
-   * @param {!Object} team The team.
-   * @return {!Object} The saver: the job and team, the `saved` and
-   *     `failed` paths, and what this request did.
+   * @param {?Object} team The current team.
+   * @return {!Object} The saver state.
    */
   function saver_(job, team) {
     var s = {
@@ -260,14 +258,7 @@ var DownloadsTeam = (function () {
    * @throws {ApiError} `submission_not_found` when any ref is missing.
    */
   function saveTeams(form, job, refs) {
-    var byRef = Object.create(null);
-    TeamsService.teamBlocks(form).forEach(function (t) {
-      byRef[t.ref] = t;
-    });
-    var teams = refs.map(function (ref) {
-      if (!byRef[ref]) ApiError.fail("submission_not_found", "That team no longer exists.");
-      return byRef[ref];
-    });
+    var teams = DownloadsJobs.resolveTeams(form, refs);
     var s = saver_(job, null);
     var completed = [];
     var remaining = [];
