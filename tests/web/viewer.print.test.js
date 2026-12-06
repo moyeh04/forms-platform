@@ -122,3 +122,29 @@ test(
     assert.equal(sheet.querySelector("a").getAttribute("href"), url);
   },
 );
+
+test(
+  "Print: guards against double preparePrint on beforeprint and removes " +
+    "print sheet on afterprint",
+  async (t) => {
+    const w = boot();
+    const f = w.make("team_registration", "Projects");
+    submit(w, f, person({ title: "Project 1", members: [] }));
+    const dom = await openPage("viewer.html", w, { query: `?t=${link(w)}&f=${f.slug}` });
+    t.after(() => dom.window.close());
+    const win = dom.window;
+    await win.App.viewer.start();
+    await settle(10);
+    const p = helpers(win);
+    let sheetBefore = null;
+    win.print = () => {
+      sheetBefore = p.$(".print-sheet");
+      win.dispatchEvent(new win.Event("beforeprint"));
+      assert.equal(p.$(".print-sheet"), sheetBefore, "beforeprint reuses prepared sheet");
+    };
+    p.click('[name="print"]');
+    assert.ok(sheetBefore, "print sheet built before window.print");
+    win.dispatchEvent(new win.Event("afterprint"));
+    assert.equal(p.$(".print-sheet"), null, "afterprint removes temporary print sheet");
+  },
+);

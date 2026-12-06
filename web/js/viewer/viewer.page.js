@@ -58,34 +58,72 @@
   }
 
   /**
-   * Asks who the link is, picks the form in the address or the first one,
-   * and loads it.
+   * Applies the viewer profile once authenticated and picks the active form.
+   *
+   * @param {!Object} me `{client, forms}`.
+   * @param {string=} slug Optional server-selected slug.
+   */
+  function acceptProfile(me, slug) {
+    S.me = me;
+    S.askKey = false;
+    S.keyError = "";
+    V.storeKey(S.key);
+    if (slug) S.slug = slug;
+    else pickForm();
+  }
+
+  /**
+   * Fallback open path when the backend does not expose `viewer.open`.
+   *
+   * @param {number} seq The load sequence at open start.
+   * @return {!Promise<boolean>} False when superseded by a newer load.
+   */
+  async function openLegacy(seq) {
+    var me = await V.call("viewer.me");
+    if (seq !== S.loadSeq) return false;
+    acceptProfile(me);
+    return S.slug ? V.load(false) : true;
+  }
+
+  /**
+   * Boots via a single `viewer.open` call, falling back to `viewer.me` plus
+   * `viewer.data("all")` when the backend does not expose `viewer.open`.
    *
    * @return {!Promise} Settles once the page is drawn.
    */
   V.open = async function () {
+    S.loadSeq += 1;
+    var seq = S.loadSeq;
     try {
-      S.me = await V.call("viewer.me");
-      S.askKey = false;
-      S.keyError = "";
-      V.storeKey(S.key);
-      pickForm();
-      if (S.slug) await V.load();
+      var opened = await V.call("viewer.open", { slug: S.slug || undefined });
+      if (seq !== S.loadSeq) return;
+      acceptProfile({ client: opened.client, forms: opened.forms || [] }, opened.slug);
+      if (opened.data) V.takeData(S.slug, opened.data);
+      else if (S.slug && !(await V.load(false))) return;
     } catch (e) {
-      refused(e);
+      if (e.code === "unknown_action") {
+        try {
+          if (!(await openLegacy(seq))) return;
+        } catch (fallbackErr) {
+          refused(fallbackErr);
+        }
+      } else refused(e);
     }
     V.render();
   };
 
   /**
-   * Loads the open form again and draws the page.
+   * Loads the open form again (or uses cached data unless `force` is true)
+   * and draws the page.
    *
    * @param {string=} msg What to say once it is loaded.
+   * @param {boolean=} force True to force a network fetch.
    * @return {!Promise} Settles once the page is drawn.
    */
-  V.reload = async function (msg) {
+  V.reload = async function (msg, force) {
     try {
-      await V.load();
+      var applied = await V.load(!!force);
+      if (!applied) return;
       if (msg) toast(msg, "ok");
     } catch (e) {
       toast(e.message, "err");

@@ -481,3 +481,93 @@ test(
     assert.ok(p.$('.admin-bar [name="theme"]'), "the same switch after the link opens");
   },
 );
+
+test(
+  "Instructor link: Today, By day, and All filter locally with zero extra " +
+    "network calls and Arabic-normalized search",
+  async (t) => {
+    const w = boot();
+    const f = w.make("reservation", "Seminar", { slots });
+    bookings(w, f);
+    const token = w.client();
+    const dom = await openPage("viewer.html", w, { query: `?t=${token}` });
+    t.after(() => dom.window.close());
+    const actions = [];
+    dom.window.fetch = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      actions.push(body.action);
+      if (body.action === "viewer.open") {
+        const me = w.api({ action: "viewer.me", token: body.token });
+        const slug = body.slug || me.forms[0].slug;
+        const data = w.api({ action: "viewer.data", token: body.token, slug, mode: "all" });
+        return {
+          json: async () => ({ ok: true, client: me.client, forms: me.forms, slug, data }),
+        };
+      }
+      return { json: async () => w.api(body) };
+    };
+    await dom.window.App.viewer.start();
+    await settle(8);
+    const p = helpers(dom.window);
+    assert.deepEqual(actions, ["viewer.open"], "boots in one viewer.open request when supported");
+    assert.equal(p.$('[data-mode="today"]').getAttribute("aria-pressed"), "true");
+    assert.equal(p.$$(".block").length, 1);
+
+    p.click('[data-mode="all"]');
+    assert.equal(p.$$(".block").length, 2);
+    p.click('[data-mode="day"]');
+    const sel = p
+      .$$("select")
+      .find((s) => [...s.options].some((o) => o.value === "week-11-tuesday"));
+    sel.value = "week-11-tuesday";
+    p.fire(sel, "change");
+    assert.equal(p.$$(".block").length, 1);
+    assert.ok(p.text().includes("Later"));
+    p.click('[data-mode="today"]');
+    assert.equal(p.$$(".block").length, 1);
+    assert.equal(actions.length, 1, "Today, By day, and All make zero network requests");
+
+    p.click('[data-mode="all"]');
+    p.type('[name="search"]', "احمد");
+    assert.equal(p.$$("tbody tr").length, 3, "Arabic search matches without hamza");
+    p.type('[name="search"]', "٤٢٣٠٠٠٣");
+    assert.equal(p.$$("tbody tr").length, 1, "Arabic-Indic digits match Latin codes");
+  },
+);
+
+test("Instructor link: rapid form switches discard stale out-of-order responses", async (t) => {
+  const w = boot();
+  const a = w.make("team_registration", "Alpha Form");
+  const b = w.make("team_registration", "Beta Form");
+  const token = w.client();
+  const dom = await openPage("viewer.html", w, { query: `?t=${token}&f=${a.slug}` });
+  t.after(() => dom.window.close());
+  await dom.window.App.viewer.start();
+  await settle(8);
+  const p = helpers(dom.window);
+  assert.equal(p.$("h1").textContent, "Alpha Form");
+
+  // Clear cached data for both forms so both switches hit the network out of order.
+  dom.window.App.viewer.state.allData = {};
+  dom.window.App.readCache.clear();
+  let releaseBeta;
+  const betaGate = new Promise((r) => {
+    releaseBeta = r;
+  });
+  dom.window.fetch = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    if (body.action === "viewer.data" && body.slug === b.slug) await betaGate;
+    return { json: async () => w.api(body) };
+  };
+
+  const formSel = p.$('select[aria-label="Form"]');
+  formSel.value = b.slug;
+  p.fire(formSel, "change");
+  formSel.value = a.slug;
+  p.fire(formSel, "change");
+  await settle(6);
+  assert.equal(p.$("h1").textContent, "Alpha Form");
+  releaseBeta();
+  await settle(6);
+  assert.equal(p.$("h1").textContent, "Alpha Form", "stale response never overwrites newer switch");
+});

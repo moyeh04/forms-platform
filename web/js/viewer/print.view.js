@@ -88,21 +88,25 @@
     });
   }
 
+  /** True while the current print sheet was just prepared for `window.print`. */
+  var prepared = false;
+
   /**
    * Draws the teams: one block per team, its number and project in the
    * first column and a row per member.
    *
    * @param {!Object} d The data of the form.
+   * @param {!Array<!Object>} items Filtered teams to print.
    * @return {!Element} The table.
    */
-  function teamTable(d) {
+  function teamTable(d, items) {
     var ids = d.columns.map(function (c) {
       return c.id;
     });
     var cols = MEMBER_COLS.filter(function (c) {
       return ids.indexOf(c[0]) !== -1;
     });
-    var bodies = shown(d).map(function (g) {
+    var bodies = items.map(function (g) {
       return h(
         "tbody",
         { class: "keep" },
@@ -161,12 +165,13 @@
    * Draws the bookings, a table per day.
    *
    * @param {!Object} d The data of the form.
+   * @param {!Array<!Object>} items Filtered bookings to print.
    * @return {!Array<!Element>} The days.
    */
-  function bookingTables(d) {
+  function bookingTables(d, items) {
     var cols = columnsOf(d);
     var days = [];
-    shown(d).forEach(function (r) {
+    items.forEach(function (r) {
       var day = days.find(function (x) {
         return x.id === r.dayId;
       });
@@ -256,10 +261,10 @@
    * Counts what is printed, in words.
    *
    * @param {!Object} d The data of the form.
+   * @param {number} n Number of filtered items.
    * @return {string} "3 teams", "12 bookings" or "40 registrations".
    */
-  function countText(d) {
-    var n = shown(d).length;
+  function countText(d, n) {
     var word = { team: "team", reservation: "booking" }[d.kind];
     return n + " " + (word || "registration") + (n === 1 ? "" : "s");
   }
@@ -283,9 +288,10 @@
    * Draws the heading of the sheet.
    *
    * @param {!Object} d The data of the form.
+   * @param {!Array<!Object>} items Filtered items to print.
    * @return {!Element} The heading.
    */
-  function heading(d) {
+  function heading(d, items) {
     var printed = new Date().toLocaleString("en-GB", {
       day: "numeric",
       month: "short",
@@ -297,7 +303,7 @@
       .map(function (x) {
         return x.value;
       })
-      .concat([viewText(d), countText(d)])
+      .concat([viewText(d), countText(d, items.length)])
       .filter(Boolean);
     return h(
       "header",
@@ -316,32 +322,45 @@
    * Draws the body of the sheet, by the kind of the form.
    *
    * @param {!Object} d The data of the form.
+   * @param {!Array<!Object>} items Filtered items to print.
    * @return {*} The tables.
    */
-  function body(d) {
-    if (!shown(d).length) return h("p", null, "Nothing to print.");
-    if (d.kind === "team") return teamTable(d);
-    if (d.kind === "reservation") return bookingTables(d);
-    return rowTable(columnsOf(d), shown(d), reviewLines.bind(null, d));
+  function body(d, items) {
+    if (!items.length) return h("p", null, "Nothing to print.");
+    if (d.kind === "team") return teamTable(d, items);
+    if (d.kind === "reservation") return bookingTables(d, items);
+    return rowTable(columnsOf(d), items, reviewLines.bind(null, d));
+  }
+
+  /** Removes the temporary print sheet once printing finishes. */
+  function cleanupPrint() {
+    prepared = false;
+    var old = document.querySelector(".print-sheet");
+    if (old) old.remove();
   }
 
   /**
-   * Draws the sheet of the open form again, so a print shows it as it is
-   * now. Nothing happens before a form is open.
+   * Draws the sheet of the open form once per print cycle.
    */
   V.preparePrint = function () {
-    var old = document.querySelector(".print-sheet");
-    if (old) old.remove();
+    if (prepared && document.querySelector(".print-sheet")) return;
+    cleanupPrint();
     var d = S.data;
     if (!d || S.error || S.askKey) return;
-    document.body.appendChild(h("div", { class: "print-sheet" }, heading(d), body(d)));
+    var items = shown(d);
+    document.body.appendChild(
+      h("div", { class: "print-sheet" }, heading(d, items), body(d, items)),
+    );
+    prepared = true;
   };
 
   /** Prints the sheet of the open form. */
   V.print = function () {
+    prepared = false;
     V.preparePrint();
     window.print();
   };
 
   window.addEventListener("beforeprint", V.preparePrint);
+  window.addEventListener("afterprint", cleanupPrint);
 })(window.App);

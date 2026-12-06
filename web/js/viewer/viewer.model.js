@@ -1,7 +1,7 @@
 /**
- * The state of the instructor page and its calls, with no drawing: the
- * link and the form in the address, the access key kept for the tab, and
- * the data of the open form.
+ * The state of the instructor page and its calls, with no drawing: the link
+ * and form in the address, per-form cached data with local day filtering,
+ * monotonic load sequencing, and pre-indexed Arabic-aware search.
  */
 (function (App) {
   "use strict";
@@ -10,18 +10,17 @@
   App.viewer = V;
 
   /**
-   * Everything the page knows: the link (`token`), the open form (`slug`),
-   * who the link is (`me`), the data of the form, the view of a booking
-   * form (`mode`, `dayId`), the search, Teams or Progress for each form
-   * (`views`) and the milestone a phone shows (`board`), a reason the link
-   * cannot open, and the access key with whether to ask for it and why it
-   * was refused.
+   * Page state: link token, open form slug, viewer profile, currently filtered
+   * view data, cached full per-form data (`allData`), monotonic `loadSeq`,
+   * booking mode/day, search query, progress views, errors and access key.
    */
   V.state = {
     token: "",
     slug: "",
     me: null,
     data: null,
+    allData: {},
+    loadSeq: 0,
     mode: "auto",
     dayId: "",
     q: "",
@@ -37,8 +36,75 @@
   /** The access key is kept for this tab only, under the link it opens. */
   var KEY_STORE = "fp_viewer_key_";
 
+  /** Arabic diacritics and tatweel removed when indexing and querying. */
+  var AR_MARKS = /[ً-ٰٟـ]/g;
+
   /** The errors that mean the link needs its key, or a right one. */
   V.KEY_ERRORS = ["key_needed", "bad_access_key", "key_locked"];
+
+  /** Pre-indexed normalized search text per row/group object. */
+  var searchIndex = new WeakMap();
+
+  /**
+   * Normalizes text for case-insensitive, Arabic-tolerant search.
+   *
+   * @param {*} text Any string or value.
+   * @return {string} Normalized lower-case string.
+   */
+  function normalizeSearch(text) {
+    return Rules.latinDigits(text)
+      .replace(AR_MARKS, "")
+      .replace(/[إأآٱ]/g, "ا")
+      .replace(/ى/g, "ي")
+      .replace(/ة/g, "ه")
+      .toLowerCase();
+  }
+
+  /**
+   * Collects leaf text values from a row or team group object.
+   *
+   * @param {*} value The value to walk.
+   * @param {!Array<string>} out Output buffer.
+   */
+  function collectText(value, out) {
+    if (value == null || typeof value === "boolean") return;
+    if (typeof value !== "object") {
+      out.push(String(value));
+      return;
+    }
+    if (Array.isArray(value)) {
+      for (var i = 0; i < value.length; i++) collectText(value[i], out);
+      return;
+    }
+    var keys = Object.keys(value);
+    for (var j = 0; j < keys.length; j++) collectText(value[keys[j]], out);
+  }
+
+  /**
+   * Indexes one row or group object for O(1) search lookups.
+   *
+   * @param {!Object} obj The row or group.
+   * @return {string} The indexed normalized string.
+   */
+  V.reindex = function (obj) {
+    var parts = [];
+    collectText(obj, parts);
+    var indexed = normalizeSearch(parts.join(" "));
+    searchIndex.set(obj, indexed);
+    return indexed;
+  };
+
+  /**
+   * Pre-indexes every row or group in a loaded viewer payload.
+   *
+   * @param {?Object} d The viewer data payload.
+   */
+  function indexData(d) {
+    if (!d) return;
+    var items = d.kind === "team" ? d.groups : d.rows;
+    if (!Array.isArray(items)) return;
+    for (var i = 0; i < items.length; i++) V.reindex(items[i]);
+  }
 
   /**
    * Reads the key kept for this link in this tab.
@@ -68,18 +134,19 @@
   };
 
   /**
-   * Calls the server as the link. Every call carries the key; the server
-   * asks for it only when the link has one.
+   * Calls the server as the link. Every call carries the key when set.
    *
    * @param {string} action The action.
    * @param {!Object=} extra What the action needs.
+   * @param {!Object=} opts Optional cache controls.
    * @return {!Promise<!Object>} The answer.
    */
-  V.call = function (action, extra) {
+  V.call = function (action, extra, opts) {
     return App.api.viewer(
       action,
       S.token,
       Object.assign({ accessKey: S.key || undefined }, extra || {}),
+      opts,
     );
   };
 
@@ -109,27 +176,73 @@
   }
 
   /**
-   * Loads the data of the open form. The first load of a form picks its
-   * view: today when a booking form has a day dated today, else all.
-   *
-   * @return {!Promise} Settles once the data is in the state.
+   * Computes `S.data` from the cached full dataset for the active form and
+   * reservation mode (`today`, `day`, or `all`) with zero network calls.
    */
-  V.load = async function () {
-    S.data = await V.call("viewer.data", {
-      slug: S.slug,
-      mode: S.mode === "auto" ? "all" : S.mode,
-      dayId: S.dayId,
-    });
-    if (S.mode !== "auto") return;
-    S.mode = hasToday(S.data) ? "today" : "all";
-    if (S.mode === "today") {
-      S.data = await V.call("viewer.data", { slug: S.slug, mode: "today" });
+  V.applyView = function () {
+    var raw = S.allData[S.slug];
+    if (!raw) {
+      S.data = null;
+      return;
     }
+    if (raw.kind !== "reservation") {
+      S.data = raw;
+      return;
+    }
+    if (S.mode === "auto") S.mode = hasToday(raw) ? "today" : "all";
+    var rows = raw.rows || [];
+    if (S.mode === "today") {
+      rows = rows.filter(function (r) {
+        return r.date && r.date === raw.today;
+      });
+    } else if (S.mode === "day") {
+      rows = rows.filter(function (r) {
+        return r.dayId === S.dayId;
+      });
+    }
+    S.data = Object.assign({}, raw, { rows: rows });
   };
 
   /**
-   * Says whether the open form shows its teams or their progress: the last
-   * choice for the form in this tab, or the teams.
+   * Stores a full `mode: "all"` payload for a form, indexes its rows, and
+   * applies the active view filter.
+   *
+   * @param {string} slug The form slug.
+   * @param {?Object} data The full viewer data payload.
+   */
+  V.takeData = function (slug, data) {
+    indexData(data);
+    if (slug && data) S.allData[slug] = data;
+    V.applyView();
+  };
+
+  /**
+   * Loads the open form's full dataset (`mode: "all"`), reusing the in-memory
+   * copy unless `force` is true and discarding stale out-of-order answers.
+   *
+   * @param {boolean=} force True to bypass the per-form cache and refetch.
+   * @return {!Promise<boolean>} True if this load updated `S.data`.
+   */
+  V.load = async function (force) {
+    if (!force && S.allData[S.slug]) {
+      V.applyView();
+      return true;
+    }
+    S.loadSeq += 1;
+    var seq = S.loadSeq;
+    var slug = S.slug;
+    var res = await V.call(
+      "viewer.data",
+      { slug: slug, mode: "all" },
+      force ? { force: true } : undefined,
+    );
+    if (seq !== S.loadSeq) return false;
+    V.takeData(slug, res);
+    return true;
+  };
+
+  /**
+   * Says whether the open form shows its teams or their progress.
    *
    * @return {string} 'teams' or 'progress'.
    */
@@ -139,13 +252,16 @@
   };
 
   /**
-   * Whether a row holds the search, in any of its values.
+   * Whether a row or group matches the active search query using its
+   * pre-indexed normalized text.
    *
-   * @param {!Object} obj The row.
+   * @param {!Object} obj The row or group.
    * @return {boolean} True when it matches, or nothing is searched.
    */
   V.matches = function (obj) {
-    var q = S.q.trim().toLowerCase();
-    return !q || JSON.stringify(obj).toLowerCase().indexOf(q) !== -1;
+    var q = normalizeSearch(S.q.trim());
+    if (!q) return true;
+    var hay = searchIndex.has(obj) ? searchIndex.get(obj) : V.reindex(obj);
+    return hay.indexOf(q) !== -1;
   };
 })(window.App);
