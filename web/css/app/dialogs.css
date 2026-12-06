@@ -16,6 +16,19 @@
   border: 2px solid var(--ink);
   border-radius: 4px;
 }
+dialog.dialog {
+  margin: auto;
+  max-width: calc(100% - 32px);
+  color: var(--ink);
+}
+dialog.dialog:modal {
+  overscroll-behavior: contain;
+}
+dialog.dialog::backdrop {
+  background: var(--backdrop);
+  overflow: hidden;
+  overscroll-behavior: contain;
+}
 .dialog-title {
   font-size: 1.5rem;
   margin-bottom: 8px;

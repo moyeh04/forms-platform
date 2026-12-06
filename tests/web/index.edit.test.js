@@ -192,7 +192,7 @@ test(
     assert.equal(p.$("#step-title").textContent, "Your registration");
     p.click('[name="close-edit"]');
     await settle();
-    p.click(".overlay .btn-danger");
+    p.click("dialog[open] .btn-danger");
     await settle(8);
     assert.equal(p.$(".trail .is-current .trail-label").textContent, "About you");
     assert.equal(

@@ -178,6 +178,7 @@ body {
   color: var(--ink);
   font-family: var(--font-body);
   font-size: var(--fs-body);
+  font-size-adjust: from-font;
   line-height: var(--lh-body);
   font-weight: 400;
 }
@@ -186,6 +187,7 @@ h2,
 h3,
 h4 {
   font-family: var(--font-title);
+  font-size-adjust: from-font;
   font-weight: 400;
   margin: 0;
   line-height: 1.2;

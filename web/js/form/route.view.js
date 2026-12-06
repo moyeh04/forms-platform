@@ -103,6 +103,7 @@
       h(
         "div",
         { class: "trail-sea" },
+        h("div", { class: "trail-waves", "aria-hidden": "true" }),
         h("ol", { class: "trail" }, items),
         h("span", { class: "trail-ship", style: place }, art("ship")),
       ),

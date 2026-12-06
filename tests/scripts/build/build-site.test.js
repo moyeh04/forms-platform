@@ -131,7 +131,7 @@ test(
       context,
     );
     assert.ok(
-      calledUrls.some((u) => u.startsWith("version.json?t=")),
+      calledUrls.includes("version.json"),
       "fresh.js queries version.json from the minified bundle",
     );
     await window.App.api.admin("admin.forms.list");

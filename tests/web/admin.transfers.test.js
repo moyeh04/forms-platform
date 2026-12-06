@@ -192,7 +192,7 @@ test(
     );
     p.click('[name="transfer-approve"]');
     await settle(6);
-    const dialog = p.$(".overlay .dialog");
+    const dialog = p.$("dialog[open].dialog");
     assert.ok(dialog.textContent.includes(`Who leads ${a.ref} next?`));
     p.click('[name="confirm-yes"]');
     await settle(4);
@@ -206,7 +206,7 @@ test(
     p.type('[name="handover-email"]', "new@b.com");
     p.click('[name="confirm-yes"]');
     await settle(14);
-    assert.equal(p.$(".overlay"), null);
+    assert.equal(p.$("dialog[open]"), null);
     assert.equal(p.$(".request-row"), null, "an answered request leaves the list");
     const [teamA, teamB] = rows(w).submissions;
     assert.deepEqual(

@@ -15,11 +15,10 @@
     display: none;
   }
   .sheet {
-    clip-path: none;
-    filter: none;
     background: var(--print-paper);
     padding: 0;
   }
+  .sheet::before,
   .sheet::after {
     display: none;
   }
