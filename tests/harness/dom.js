@@ -11,7 +11,7 @@ const { sourceOf } = require("../../scripts/build/site-map.js");
 const root = path.resolve(__dirname, "..", "..");
 
 function scriptsOf(html) {
-  return [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+  return [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*><\/script>/g)].map((m) => m[1]);
 }
 
 async function openPage(file, world, { query = "", hash = "", lang } = {}) {
