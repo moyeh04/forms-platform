@@ -26,6 +26,8 @@ var Lock = (function () {
     }
     LOCK_DEPTH_++;
     try {
+      RequestMemo.clearTables();
+      RequestMemo.clearProps();
       return fn();
     } finally {
       LOCK_DEPTH_--;

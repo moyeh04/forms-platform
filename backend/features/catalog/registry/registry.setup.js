@@ -22,6 +22,7 @@ var RegistrySetup = (function () {
           JSON.stringify(ListsRules.normalizeListValues(ListsRules.DEFAULT_LISTS[k])),
         ]);
       });
+      RequestMemo.clearTables();
     }
     var blank = ss.getSheetByName("Sheet1");
     if (blank && blank.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(blank);

@@ -135,9 +135,7 @@ var FormsService = (function () {
    */
   function forgetForm_(form) {
     try {
-      PropertiesService.getScriptProperties().deleteProperty(
-        Constants.PROPS.DIRTY_PREFIX + form.id,
-      );
+      Properties.deleteProp(Constants.PROPS.DIRTY_PREFIX + form.id);
     } catch (e) {
       /* nothing to clean */
     }

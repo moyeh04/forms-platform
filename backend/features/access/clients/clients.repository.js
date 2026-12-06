@@ -18,6 +18,9 @@ var ClientsRepository = (function () {
     "progress",
   ];
 
+  /** The per-request memo key for the Clients tab. */
+  var CLIENTS_CACHE_KEY_ = "clients";
+
   /**
    * Opens the Clients tab of the registry.
    *
@@ -75,12 +78,12 @@ var ClientsRepository = (function () {
   }
 
   /**
-   * Reads every link. Forms named by link name are read as ids, and the link
-   * is marked `byName` so its next save stores the ids.
+   * Loads every link from the Clients tab and resolves any legacy link names
+   * into form ids.
    *
    * @return {!Array<!Object>} The links.
    */
-  function readClients_() {
+  function loadClients_() {
     var clients = Table.readTable(clientsSheet_(), CLIENT_COLS_).map(rowToClient_);
     if (
       !clients.some(function (c) {
@@ -102,6 +105,16 @@ var ClientsRepository = (function () {
         .filter(Boolean);
     });
     return clients;
+  }
+
+  /**
+   * Reads every link. Forms named by link name are read as ids, and the link
+   * is marked `byName` so its next save stores the ids.
+   *
+   * @return {!Array<!Object>} The links.
+   */
+  function readClients_() {
+    return RequestMemo.getTable(CLIENTS_CACHE_KEY_, loadClients_);
   }
 
   /**
@@ -171,6 +184,7 @@ var ClientsRepository = (function () {
     Table.ensureHeaders(sh, CLIENT_COLS_);
     if (c._row) Table.writeRow(sh, c._row, CLIENT_COLS_, clientToRow_(c));
     else c._row = Table.appendPlain(sh, Table.rowValues(CLIENT_COLS_, clientToRow_(c)));
+    RequestMemo.clearTable(CLIENTS_CACHE_KEY_);
     return c;
   }
 
@@ -182,6 +196,7 @@ var ClientsRepository = (function () {
    */
   function deleteClient_(c) {
     clientsSheet_().deleteRow(c._row);
+    RequestMemo.clearTable(CLIENTS_CACHE_KEY_);
   }
 
   return {

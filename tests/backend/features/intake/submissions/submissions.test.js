@@ -249,14 +249,15 @@ test("Admin: list, change status and review, reset key, delete", () => {
     submissionId: list[0].id,
   });
   assert.equal(w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions.length, 0);
-  assert.equal(
-    w.admin({
-      action: "admin.submissions",
-      slug: w.form.slug,
-      includeDeleted: true,
-    }).submissions.length,
-    1,
-  );
+  const withDeleted = w.admin({
+    action: "admin.submissions",
+    slug: w.form.slug,
+    includeDeleted: true,
+  }).submissions;
+  assert.equal(withDeleted.length, 1);
+  assert.equal(withDeleted[0].data.group, "B");
+  assert.equal(withDeleted[0].data.email, "a@b.com");
+  assert.deepEqual(withDeleted[0].review, { schedule: "approved", group: "pending" });
 });
 
 test(

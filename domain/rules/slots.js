@@ -226,13 +226,14 @@
    * @param {string} time The time of the slot.
    * @param {{date: string, time: string}} now Today as YYYY-MM-DD and the
    *     time as HH:MM, in the time zone of the students.
+   * @param {!Array<number>=} starts Precomputed starts from `slotStarts`.
    * @return {boolean} True when the slot is past.
    */
-  function isPastSlot(day, time, now) {
+  function isPastSlot(day, time, now, starts) {
     if (isPastDate(day.date, now.date)) return true;
     if (day.date !== now.date) return false;
     var times = day.times || [];
-    var start = slotStarts(times)[times.indexOf(time)];
+    var start = (starts || slotStarts(times))[times.indexOf(time)];
     return start <= toMinutes(now.time);
   }
 
@@ -244,8 +245,13 @@
    * @return {boolean} True when no time of the day is left.
    */
   function isPastDay(day, now) {
-    return (day.times || []).every(function (time) {
-      return isPastSlot(day, time, now);
+    var times = day.times || [];
+    if (!times.length) return true;
+    if (isPastDate(day.date, now.date)) return true;
+    if (day.date !== now.date) return false;
+    var nowMins = toMinutes(now.time);
+    return slotStarts(times).every(function (start) {
+      return start <= nowMins;
     });
   }
 

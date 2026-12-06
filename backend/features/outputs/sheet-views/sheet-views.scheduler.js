@@ -30,11 +30,11 @@ var SheetViewsScheduler = (function () {
    * @return {boolean} True when the form's type has views.
    */
   function rebuildViews(form) {
-    var ss = SpreadsheetApp.openById(form.sheetId);
+    var ss = RequestMemo.openById(form.sheetId);
     SheetViewsLayout.styleFormTabs(ss);
     var build = SheetViewsBuilder.VIEW_BUILDERS[form.type];
     if (!build) return false;
-    build(FormsPublic.validationForm(form), ss);
+    build(form, ss);
     return true;
   }
 
@@ -126,13 +126,13 @@ var SheetViewsScheduler = (function () {
     if (k.indexOf(prefix) !== 0) return false;
     var form = run.forms[k.slice(prefix.length)];
     if (!form) {
-      run.store.deleteProperty(k);
+      Properties.deleteProp(k);
       return false;
     }
     if (Date.now() - run.started > VIEW_RUN_BUDGET_MS_) return true;
     if (!tryRebuild_(form)) return false;
     if (run.store.getProperty(k) !== run.marks[k]) return true;
-    run.store.deleteProperty(k);
+    Properties.deleteProp(k);
     return false;
   }
 
@@ -147,7 +147,7 @@ var SheetViewsScheduler = (function () {
     var store = PropertiesService.getScriptProperties();
     var run = {
       store: store,
-      marks: store.getProperties(),
+      marks: Properties.getAllProps(),
       forms: formsById_(),
       started: Date.now(),
     };

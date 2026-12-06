@@ -176,17 +176,24 @@ var TransferDecision = (function () {
    *
    * @param {!Object} form The form as it validates.
    * @param {*} id The id of the request.
-   * @param {{approve: boolean, by: string, fromId: string, next: *}} answer
-   *     Whether it is approved; `leader` or `admin`; the team a leader
-   *     answers for, empty for the admin; and `{leader, email}`, who leads
-   *     the team after a leader that moves.
+   * @param {{approve: boolean, by: string, fromId: string,
+   *     keyHash: (string|undefined), next: *}} answer Whether it is approved;
+   *     `leader` or `admin`; the team a leader answers for, empty for the
+   *     admin; the verified key hash for leader decisions; and
+   *     `{leader, email}`, who leads the team after a leader that moves.
    * @return {{transfer: !Object, underMin: boolean, handed: boolean}} The
    *     request, whether a team is under its smallest size, and whether a
    *     leader moved.
-   * @throws {ApiError} `transfer_gone`, `transfer_full` or a hand-over
-   *     error.
+   * @throws {ApiError} `bad_key`, `transfer_gone`, `transfer_full` or a
+   *     hand-over error.
    */
   function decide(form, id, answer) {
+    if (answer.by === "leader") {
+      var owner = ResponsesRepository.readResponses(form).find(function (r) {
+        return r.id === answer.fromId && answer.keyHash && r.keyHash === answer.keyHash;
+      });
+      if (!owner) ApiError.fail("bad_key", "That key is not right.");
+    }
     var all = TransfersRepository.readTransfers(form);
     var t = requirePending_(all, id, answer.fromId);
     if (answer.approve) return approve_(form, all, t, answer);

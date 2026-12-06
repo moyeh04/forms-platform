@@ -135,7 +135,25 @@ var KeysService = (function () {
   }
 
   /**
-   * Finds the registration a key belongs to. Wrong guesses are throttled.
+   * Reads the wrong-key count of a form and refuses once full.
+   *
+   * @param {!Object} cache The script cache.
+   * @param {string} tag The cache key for the form.
+   * @return {number} The current count of wrong keys.
+   * @throws {ApiError} `too_many_attempts`.
+   */
+  function readBadKeys_(cache, tag) {
+    var fails = parseInt(cache.get(tag) || "0", 10);
+    if (fails >= MAX_BAD_KEYS_)
+      ApiError.fail("too_many_attempts", "Too many wrong keys. Wait a minute and try again.");
+    return fails;
+  }
+
+  /**
+   * Finds the registration a key belongs to. Fast-fails an active lockout
+   * before taking the lock, then checks the live Responses sheet and counter
+   * atomically inside the lock so key resets and deletions take effect
+   * immediately.
    *
    * @param {!Object} form The form.
    * @param {*} key The typed key.
@@ -145,8 +163,20 @@ var KeysService = (function () {
    */
   function findByKey_(form, key, anyAge) {
     requireKeyEnabled_(form);
+    var cache = CacheService.getScriptCache();
+    var tag = Constants.CACHE.BAD_KEY_PREFIX + form.id;
+    readBadKeys_(cache, tag);
+    var trimmed = String(key || "").trim();
+    var validFormat = Rules.isEditKey(trimmed);
     var hit = Lock.withLock(function () {
-      return matchKey_(form, key);
+      var fails = readBadKeys_(cache, tag);
+      var h = validFormat ? keyHash_(form, trimmed) : "";
+      var found = h ? ResponsesRepository.findByKeyHash(form, h) : null;
+      if (!found) {
+        cache.put(tag, String(fails + 1), BAD_KEY_WINDOW_S_);
+        ApiError.fail("bad_key", "That key is not right.");
+      }
+      return found;
     });
     if (!anyAge && keyExpired_(hit))
       ApiError.fail(
@@ -154,35 +184,6 @@ var KeysService = (function () {
         "This key has expired. " +
           "Ask your instructor to extend it, or to make the change for you.",
       );
-    return hit;
-  }
-
-  /**
-   * Finds the registration a key opens, against the form's count of wrong
-   * keys. Call it inside Lock.withLock, so keys sent at the same time are
-   * counted one after another.
-   *
-   * @param {!Object} form The form.
-   * @param {*} key The typed key.
-   * @return {!Object} The registration.
-   * @throws {ApiError} `too_many_attempts` or `bad_key`.
-   */
-  function matchKey_(form, key) {
-    var cache = CacheService.getScriptCache();
-    var tag = Constants.CACHE.BAD_KEY_PREFIX + form.id;
-    var fails = parseInt(cache.get(tag) || "0", 10);
-    if (fails >= MAX_BAD_KEYS_)
-      ApiError.fail("too_many_attempts", "Too many wrong keys. Wait a minute and try again.");
-    key = String(key || "").trim();
-    var h = Rules.isEditKey(key) ? keyHash_(form, key) : "";
-    var hit = null;
-    ResponsesRepository.readResponses(form).forEach(function (r) {
-      if (h && r.keyHash === h) hit = r;
-    });
-    if (!hit) {
-      cache.put(tag, String(fails + 1), BAD_KEY_WINDOW_S_);
-      ApiError.fail("bad_key", "That key is not right.");
-    }
     return hit;
   }
 

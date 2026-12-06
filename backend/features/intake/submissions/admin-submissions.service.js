@@ -12,7 +12,7 @@ var AdminSubmissionsService = (function () {
    * @return {!Object} The view.
    */
   function adminView_(r) {
-    var o = Json.clone(r);
+    var o = Object.assign({}, r);
     o.keyKnown = !!(r.keyHash && r.keySeal);
     delete o._row;
     delete o.keyHash;
@@ -50,7 +50,7 @@ var AdminSubmissionsService = (function () {
     return TeamNumbers.numberedResponses(form, includeDeleted).map(function (r) {
       var view = adminView_(r);
       if (noMembers) {
-        view.data.members = [];
+        view.data = Object.assign({}, view.data, { members: [] });
         view.members = "";
       }
       return view;
@@ -136,15 +136,14 @@ var AdminSubmissionsService = (function () {
    * Gives a submission a new key.
    *
    * @param {!Object} form The form.
-   * @param {!Object} vform The form as it validates.
    * @param {*} id The id of the submission.
    * @return {{key: string, keyExpires: string, ref: string}} The new key.
    */
-  function resetKey_(form, vform, id) {
+  function resetKey_(form, id) {
     return Lock.withLock(function () {
       var rows = ResponsesRepository.readResponses(form);
       var r = requireSubmission_(rows, id);
-      var k = KeysService.issueKey(vform, rows);
+      var k = KeysService.issueKey(form, rows);
       r.keyHash = k.hash;
       r.keySeal = KeysService.sealKey(form, r.id, k.key);
       r.keyExpires = KeysService.keyExpiry(form);

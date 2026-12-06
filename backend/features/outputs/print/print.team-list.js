@@ -123,14 +123,13 @@ var PrintTeamList = (function () {
    *     landscape: boolean}} The tab; the count is the number of teams.
    */
   function printList(form) {
-    var vform = FormsPublic.validationForm(form);
-    var ss = SpreadsheetApp.openById(form.sheetId);
+    var ss = RequestMemo.openById(form.sheetId);
     var sh = SheetViewsLayout.freshView(ss, "Print - Team list");
     var headers = ["Team", "Team member name", "Code"];
     headers.push(TeamsService.teamThing(form));
-    var metadata = FormMetadata.caption(vform);
+    var metadata = FormMetadata.caption(form);
     var caption = metadata ? "  -  " + metadata : "";
-    PrintLayout.paintHeader(sh, vform.title + caption + "  -  Team list", headers);
+    PrintLayout.paintHeader(sh, form.title + caption + "  -  Team list", headers);
     PrintLayout.setWidths(sh, WIDTHS_);
     var rows = teamRows_(form);
     if (!rows.values.length) {
