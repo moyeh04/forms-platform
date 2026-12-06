@@ -188,6 +188,23 @@ function seedPerfWorld() {
       },
     });
     assert.equal(tm.ok, true);
+
+    const wa = w.api({
+      action: "submit",
+      slug: waForm.slug,
+      data: {
+        email: `wa${i}@example.com`,
+        name: "أحمد محمد محمود أحمد",
+        code: String(4240000 + i),
+        phone: `+2012${suffix}`,
+        major: "حاسبات",
+        level: "صفر / الأولى",
+        group: "A",
+        section: "21",
+        schedule: `https://drive.google.com/file/d/${"w".repeat(33)}/view`,
+      },
+    });
+    assert.equal(wa.ok, true);
   }
 
   const client = admin({
@@ -335,6 +352,7 @@ test("Performance: bulk key extension, matching, print and view rebuilds scale c
   w.resetMetrics();
   const ext = admin({ action: "admin.keys.extend", slug: resForm.slug, which: "all", days: 7 });
   assert.equal(ext.ok, true);
+  assert.equal(ext.changed, SEED_TEAMS, "all 20 keys were extended");
   assertWithin("admin.keys.extend (20 keys)", w.metrics, RPC_BUDGETS.extendKeys);
 
   const lines = Array.from(
@@ -344,14 +362,17 @@ test("Performance: bulk key extension, matching, print and view rebuilds scale c
   w.resetMetrics();
   const imp = admin({ action: "admin.matching.import", slug: waForm.slug, text: lines });
   assert.equal(imp.ok, true);
+  assert.equal(imp.added, SEED_TEAMS, "all 20 matching requests were imported");
   assert.ok(w.metrics.setValues <= 2, "matching import batches rows");
 
   const ids = admin({ action: "admin.matching.list", slug: waForm.slug }).requests.map((r) => r.id);
+  assert.equal(ids.length, SEED_TEAMS);
   w.resetMetrics();
-  const rem = admin({ action: "admin.matching.remove", slug: waForm.slug, ids });
+  const rem = admin({ action: "admin.matching.remove", slug: waForm.slug, requestIds: ids });
   assert.equal(rem.ok, true);
+  assert.equal(rem.removed, SEED_TEAMS, "all 20 matching requests were removed");
   assert.equal(w.metrics.deleteRow, 0, "bulk matching remove avoids single deleteRow");
-  assert.ok(w.metrics.deleteRows <= 2, "bulk matching remove coalesces contiguous deleteRows");
+  assert.equal(w.metrics.deleteRows, 1, "bulk matching remove coalesces contiguous deleteRows");
 
   w.resetMetrics();
   assert.equal(admin({ action: "admin.print.teamList", slug: teamForm.slug }).ok, true);
@@ -359,11 +380,12 @@ test("Performance: bulk key extension, matching, print and view rebuilds scale c
 
   w.resetMetrics();
   w.call("processDirtyViews");
+  assert.equal(w.metrics.setFormulas, 1, "WhatsApp registrations view batches hyperlink formulas");
   assertWithin("processDirtyViews (20 teams)", w.metrics, RPC_BUDGETS.rebuildViews);
 });
 
 test("Performance: viewer and admin Responses boot in one API round-trip", async (t) => {
-  const { w, resForm, teamForm, client } = seedPerfWorld();
+  const { w, teamForm, client } = seedPerfWorld();
   const calls = [];
   const origApi = w.api;
   w.api = (body) => {
@@ -398,5 +420,4 @@ test("Performance: viewer and admin Responses boot in one API round-trip", async
     ["admin.submissions"],
     "admin Responses loads form and submissions in one call",
   );
-  assert.ok(resForm.slug);
 });
