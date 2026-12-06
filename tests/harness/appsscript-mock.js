@@ -182,6 +182,7 @@ class MockRange {
     return this.clearContent();
   }
   clearContent() {
+    this.sheet.invalidateRegistryCache();
     for (let i = 0; i < this.nr; i++)
       for (let j = 0; j < this.nc; j++) this.sheet.cells.delete(`${this.r + i},${this.c + j}`);
     return this.proxy;
@@ -231,8 +232,20 @@ class MockSheet {
   }
   set(r, c, v) {
     this.noteWrite();
+    this.invalidateRegistryCache();
     if (v === "" || v === null || v === undefined) this.cells.delete(`${r},${c}`);
     else this.cells.set(`${r},${c}`, v);
+  }
+  /**
+   * Mirrors the Apps Script `onEdit` trigger: direct edits to the registry
+   * spreadsheet outside backend calls clear `sc:*` script-cache entries.
+   */
+  invalidateRegistryCache() {
+    const w = this.ss.world;
+    if (this.ss !== w.registry || w.inScript) return;
+    for (const key of w.cache.keys()) {
+      if (key.startsWith("sc:")) w.cache.delete(key);
+    }
   }
   /**
    * A write to the registry while no request holds the lock is recorded, so a
@@ -299,6 +312,7 @@ class MockSheet {
   }
   deleteRow(n) {
     this.noteWrite();
+    this.invalidateRegistryCache();
     this.ss.world.bumpMetric("deleteRow");
     this.cells = shiftCellMap(this.cells, n, 1);
     this.formats = shiftCellMap(this.formats, n, 1);
@@ -309,6 +323,7 @@ class MockSheet {
     if (!(rowPosition >= 1)) throw new Error("Starting row is out of bounds.");
     if (!(howMany >= 1)) throw new Error("The number of rows in the range must be at least 1.");
     this.noteWrite();
+    this.invalidateRegistryCache();
     this.ss.world.bumpMetric("deleteRows");
     this.cells = shiftCellMap(this.cells, rowPosition, howMany);
     this.formats = shiftCellMap(this.formats, rowPosition, howMany);
@@ -316,10 +331,12 @@ class MockSheet {
     return this.proxy;
   }
   clear() {
+    this.invalidateRegistryCache();
     this.cells.clear();
     return this.proxy;
   }
   clearContents() {
+    this.invalidateRegistryCache();
     this.cells.clear();
     return this.proxy;
   }
@@ -423,6 +440,7 @@ function createWorld(options = {}) {
       trashed: new Set(),
     },
     logs: [],
+    inScript: 0,
     metrics: createMetrics(),
   };
   world.resetMetrics = () => {
@@ -802,7 +820,13 @@ function createWorld(options = {}) {
           if (world.beforeLock) {
             const between = world.beforeLock;
             world.beforeLock = null;
-            between();
+            const savedDepth = world.inScript;
+            world.inScript = 0;
+            try {
+              between();
+            } finally {
+              world.inScript = savedDepth;
+            }
           }
           if (world.lock.busy)
             throw new Error("Lock timeout: another process was holding the lock for too long.");
@@ -957,13 +981,25 @@ function createWorld(options = {}) {
 
   /** Calls the web app entry point exactly like the browser does. */
   world.api = (body) => {
-    const out = vm.runInContext(
-      "doPost",
-      ctx,
-    )({ postData: { contents: JSON.stringify(body), type: "text/plain" } });
-    return JSON.parse(out.getContent());
+    world.inScript++;
+    try {
+      const out = vm.runInContext(
+        "doPost",
+        ctx,
+      )({ postData: { contents: JSON.stringify(body), type: "text/plain" } });
+      return JSON.parse(out.getContent());
+    } finally {
+      world.inScript--;
+    }
   };
-  world.call = (name, ...args) => vm.runInContext(name, ctx)(...args);
+  world.call = (name, ...args) => {
+    world.inScript++;
+    try {
+      return vm.runInContext(name, ctx)(...args);
+    } finally {
+      world.inScript--;
+    }
+  };
   /**
    * Fires every trigger that is booked now, as Google would when its time
    * comes. Returns how many ran.

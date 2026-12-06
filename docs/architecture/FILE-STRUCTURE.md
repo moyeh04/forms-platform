@@ -361,6 +361,7 @@ the file name says the role:
 | `backend/platform/sheets/table.js`        | Reading and writing the rows of a sheet tab by its header names.                                                                                             |
 | `backend/platform/sheets/lock.js`         | The script lock every write runs under, safe to nest.                                                                                                        |
 | `backend/platform/sheets/request-memo.js` | Scoped per-request memoization for spreadsheet handles, script properties, parsed tables, verified headers and time zone.                                    |
+| `backend/platform/sheets/sheet-cache.js`  | Chunked JSON read-through cache over Apps Script's script cache with UTF-8 size guards and batch invalidation.                                               |
 | `backend/platform/sheets/cell.js`         | Yes/no values as the sheets store them: `readFlag` and `writeFlag`, the only code that reads or writes the stored `'1'` and `'0'`.                           |
 | `backend/platform/sheets/sheet-style.js`  | The palette every painted tab shares, and the look of a data tab: row colours, widths and a frozen header.                                                   |
 | `backend/platform/security/crypto.js`     | Ids, random digits, SHA-256 and the sealing of short digit strings.                                                                                          |

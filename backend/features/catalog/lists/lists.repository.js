@@ -54,8 +54,14 @@ var ListsRepository = (function () {
    */
   function listRows_() {
     return RequestMemo.getTable(LISTS_CACHE_KEY_, function () {
+      if (!Lock.isLocked()) {
+        var cached = SheetCache.getJson(Constants.CACHE.SC_LISTS);
+        if (cached) return cached;
+      }
       var sh = listsSheet_();
-      return sh ? Table.readTable(sh, COLS_) : [];
+      var rows = sh ? Table.readTable(sh, COLS_) : [];
+      if (sh && !Lock.isLocked()) SheetCache.putJson(Constants.CACHE.SC_LISTS, rows);
+      return rows;
     });
   }
 
@@ -109,6 +115,7 @@ var ListsRepository = (function () {
     if (row) Table.writeRow(sh, row._row, COLS_, { key: key, values: json });
     else Table.appendPlain(sh, [key, json]);
     RequestMemo.clearTable(LISTS_CACHE_KEY_);
+    SheetCache.remove(Constants.CACHE.SC_LISTS);
   }
 
   /**
@@ -155,6 +162,7 @@ var ListsRepository = (function () {
       Table.appendPlain(sh, [LIST_INFO_KEY_, infoJson]);
     }
     RequestMemo.clearTable(LISTS_CACHE_KEY_);
+    SheetCache.remove(Constants.CACHE.SC_LISTS);
   }
 
   /**

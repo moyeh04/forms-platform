@@ -130,11 +130,12 @@ var ClientsLinks = (function () {
    * Finds a link by id.
    *
    * @param {string} id The id.
+   * @param {boolean=} fresh True to bypass `SheetCache` and read live rows.
    * @return {!Object} The link.
    * @throws {ApiError} `client_not_found` when there is none.
    */
-  function requireLink_(id) {
-    var c = ClientsRepository.readClients().find(function (x) {
+  function requireLink_(id, fresh) {
+    var c = ClientsRepository.readClients(fresh).find(function (x) {
       return x.id === id;
     });
     if (!c) ApiError.fail("client_not_found", "That client does not exist.");
@@ -174,7 +175,7 @@ var ClientsLinks = (function () {
    */
   function removeLink_(id) {
     Lock.withLock(function () {
-      ClientsRepository.deleteClient(requireLink_(id));
+      ClientsRepository.deleteClient(requireLink_(id, true));
     });
   }
 

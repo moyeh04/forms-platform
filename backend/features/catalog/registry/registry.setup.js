@@ -24,6 +24,11 @@ var RegistrySetup = (function () {
       });
       RequestMemo.clearTables();
     }
+    SheetCache.clearAll([
+      Constants.CACHE.SC_FORMS,
+      Constants.CACHE.SC_LISTS,
+      Constants.CACHE.SC_CLIENTS,
+    ]);
     var blank = ss.getSheetByName("Sheet1");
     if (blank && blank.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(blank);
     styleRegistryTabs();

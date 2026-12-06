@@ -55,6 +55,18 @@ function onOpen() {
 }
 
 /**
+ * Clears the registry script cache when the owner edits the spreadsheet
+ * directly.
+ */
+function onEdit() {
+  SheetCache.clearAll([
+    Constants.CACHE.SC_FORMS,
+    Constants.CACHE.SC_LISTS,
+    Constants.CACHE.SC_CLIENTS,
+  ]);
+}
+
+/**
  * Menu item: first-time setup.
  *
  * @return {!Object} What setup returned.
