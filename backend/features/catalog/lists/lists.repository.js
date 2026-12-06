@@ -54,13 +54,16 @@ var ListsRepository = (function () {
    */
   function listRows_() {
     return RequestMemo.getTable(LISTS_CACHE_KEY_, function () {
+      var rev = SheetCache.readRevision(Constants.PROPS.REV_LISTS);
       if (!Lock.isLocked()) {
-        var cached = SheetCache.getJson(Constants.CACHE.SC_LISTS);
+        var cached = SheetCache.getVersioned(Constants.CACHE.SC_LISTS, rev);
         if (cached) return cached;
       }
       var sh = listsSheet_();
       var rows = sh ? Table.readTable(sh, COLS_) : [];
-      if (sh && !Lock.isLocked()) SheetCache.putJson(Constants.CACHE.SC_LISTS, rows);
+      if (sh && !Lock.isLocked()) {
+        SheetCache.putVersioned(Constants.CACHE.SC_LISTS, Constants.PROPS.REV_LISTS, rev, rows);
+      }
       return rows;
     });
   }
@@ -115,7 +118,7 @@ var ListsRepository = (function () {
     if (row) Table.writeRow(sh, row._row, COLS_, { key: key, values: json });
     else Table.appendPlain(sh, [key, json]);
     RequestMemo.clearTable(LISTS_CACHE_KEY_);
-    SheetCache.remove(Constants.CACHE.SC_LISTS);
+    SheetCache.invalidate(Constants.CACHE.SC_LISTS, Constants.PROPS.REV_LISTS);
   }
 
   /**
@@ -162,7 +165,7 @@ var ListsRepository = (function () {
       Table.appendPlain(sh, [LIST_INFO_KEY_, infoJson]);
     }
     RequestMemo.clearTable(LISTS_CACHE_KEY_);
-    SheetCache.remove(Constants.CACHE.SC_LISTS);
+    SheetCache.invalidate(Constants.CACHE.SC_LISTS, Constants.PROPS.REV_LISTS);
   }
 
   /**

@@ -1,9 +1,10 @@
 /**
- * Chunked JSON read-through cache over Apps Script's script cache.
- *
- * Values over `MAX_CHUNK_BYTES_` UTF-8 bytes are split across `key:0`,
- * `key:1`, ... with a manifest `{ chunks: n }` at `key`. Values above
- * `MAX_CHUNKS_` chunks or rejected by `CacheService` are skipped cleanly.
+ * Chunked, versioned JSON read-through cache over Apps Script's script cache.
+ * Values over `MAX_CHUNK_BYTES_` UTF-8 bytes split across `key:0..n-1` with a
+ * manifest `{ __sc: 1, v, chunks }` and `v + ":"` chunk prefixes so concurrent
+ * writes never splice generations. Revision helpers pair entries with a
+ * monotonic `PropertiesService` counter so unlocked reads never resurrect stale
+ * rows after a locked mutation.
  */
 
 var SheetCache = (function () {
@@ -22,10 +23,13 @@ var SheetCache = (function () {
   /** Last UTF-16 high surrogate code unit. */
   var HIGH_SURROGATE_MAX_ = 0xdbff;
 
+  /** Length of the random generation token attached to chunked payloads. */
+  var GEN_LEN_ = 8;
+
   /**
    * Measures the UTF-8 byte length of a string.
    *
-   * @param {string} str The text to measure.
+   * @param {string} str The text.
    * @return {number} Its byte length in UTF-8.
    */
   function byteLength_(str) {
@@ -36,12 +40,12 @@ var SheetCache = (function () {
    * Moves a cut point back by one unit when it lands inside a surrogate pair.
    *
    * @param {string} str The full text.
-   * @param {number} start The start of the current chunk.
+   * @param {number} start The chunk start index.
    * @param {number} end The candidate exclusive end index.
    * @return {number} A safe exclusive end index.
    */
   function avoidSurrogate_(str, start, end) {
-    if (end <= start + 1 || end >= str.length) return end;
+    if (end <= start || end >= str.length) return end;
     var code = str.charCodeAt(end - 1);
     return code >= HIGH_SURROGATE_MIN_ && code <= HIGH_SURROGATE_MAX_ ? end - 1 : end;
   }
@@ -55,29 +59,31 @@ var SheetCache = (function () {
    * @return {number} The exclusive end index.
    */
   function nextCut_(str, start, maxBytes) {
-    var end = avoidSurrogate_(str, start, Math.min(str.length, start + maxBytes));
-    var len = byteLength_(str.slice(start, end));
-    while (len > maxBytes && end > start + 1) {
-      var ratio = maxBytes / len;
-      var shrunk = start + Math.max(1, Math.floor((end - start) * ratio) - 1);
-      end = avoidSurrogate_(str, start, Math.min(end - 1, shrunk));
-      len = byteLength_(str.slice(start, end));
+    var hi = Math.min(str.length, start + maxBytes);
+    if (byteLength_(str.slice(start, hi)) <= maxBytes) return avoidSurrogate_(str, start, hi);
+    var lo = start;
+    hi--;
+    while (lo < hi) {
+      var mid = Math.ceil((lo + hi) / 2);
+      if (byteLength_(str.slice(start, mid)) <= maxBytes) lo = mid;
+      else hi = mid - 1;
     }
-    return end;
+    return avoidSurrogate_(str, start, lo);
   }
 
   /**
-   * Splits a string into UTF-8 chunks that each fit within `MAX_CHUNK_BYTES_`.
+   * Splits text into UTF-8 chunks each fitting within `maxBytes`.
    *
    * @param {string} str The serialized text.
-   * @return {?Array<string>} The chunks, or null when they exceed `MAX_CHUNKS_`.
+   * @param {number} maxBytes The per-chunk byte budget.
+   * @return {?Array<string>} The chunks, or null when over `MAX_CHUNKS_`.
    */
-  function splitChunks_(str) {
+  function splitChunks_(str, maxBytes) {
     var chunks = [];
     var offset = 0;
     while (offset < str.length) {
       if (chunks.length >= MAX_CHUNKS_) return null;
-      var end = nextCut_(str, offset, MAX_CHUNK_BYTES_);
+      var end = nextCut_(str, offset, maxBytes);
       if (end <= offset) return null;
       chunks.push(str.slice(offset, end));
       offset = end;
@@ -86,102 +92,114 @@ var SheetCache = (function () {
   }
 
   /**
-   * Says whether a parsed value is a chunk manifest written by `putJson`.
+   * Says whether a parsed value is a versioned chunk manifest.
    *
-   * @param {*} value The parsed value stored under the base key.
-   * @return {boolean} True when it describes two or more chunks.
+   * @param {*} value The parsed value under the base key.
+   * @return {boolean} True when it describes two or more versioned chunks.
    */
   function isManifest_(value) {
     if (!value || typeof value !== "object" || Array.isArray(value)) return false;
-    var keys = Object.keys(value);
-    if (keys.length !== 1 || keys[0] !== "chunks") return false;
+    if (value.__sc !== 1 || typeof value.v !== "string" || !value.v) return false;
     var n = value.chunks;
     return typeof n === "number" && n >= 2 && n <= MAX_CHUNKS_ && Math.floor(n) === n;
   }
 
   /**
-   * Builds the chunk keys for `count` parts under a base key.
+   * Builds chunk keys from `from` (inclusive) to `to` (exclusive).
    *
    * @param {string} key The base cache key.
-   * @param {number} count How many chunk keys to generate.
-   * @return {!Array<string>} The `key:0` .. `key:(count - 1)` keys.
+   * @param {number} from First chunk index.
+   * @param {number} to Exclusive upper chunk index.
+   * @return {!Array<string>} The chunk keys.
    */
-  function chunkKeys_(key, count) {
+  function chunkKeysRange_(key, from, to) {
     var keys = [];
-    var i;
-    for (i = 0; i < count; i++) keys.push(key + ":" + i);
+    for (var i = from; i < to; i++) keys.push(key + ":" + i);
     return keys;
   }
 
   /**
-   * Lists the base key and every possible chunk key beneath it.
-   *
-   * @param {string} key The base cache key.
-   * @return {!Array<string>} The base key followed by `MAX_CHUNKS_` chunk keys.
-   */
-  function allKeysFor_(key) {
-    return [key].concat(chunkKeys_(key, MAX_CHUNKS_));
-  }
-
-  /**
-   * Reads a cached JSON value, reassembling chunks when a manifest is stored.
+   * Reads a cached JSON value, reassembling version-verified chunks.
    *
    * @param {string} key The cache key.
-   * @return {*} The parsed value, or null on miss or partial eviction.
+   * @return {*} The parsed value, or null on miss, eviction or mismatch.
    */
   function getJson(key) {
     var cache = CacheService.getScriptCache();
     var raw = cache.get(key);
     if (raw === null || raw === undefined) return null;
     var parsed = Json.parseJson(raw, null);
-    if (parsed === null) return null;
-    if (!isManifest_(parsed)) return parsed;
-    var keys = chunkKeys_(key, parsed.chunks);
+    if (parsed === null || !isManifest_(parsed)) return parsed;
+    var keys = chunkKeysRange_(key, 0, parsed.chunks);
     var got = cache.getAll(keys);
+    var prefix = parsed.v + ":";
     var parts = [];
-    var i;
-    for (i = 0; i < keys.length; i++) {
-      if (got[keys[i]] === undefined || got[keys[i]] === null) return null;
-      parts.push(got[keys[i]]);
+    for (var i = 0; i < keys.length; i++) {
+      var part = got[keys[i]];
+      if (typeof part !== "string" || part.indexOf(prefix) !== 0) return null;
+      parts.push(part.slice(prefix.length));
     }
     return Json.parseJson(parts.join(""), null);
   }
 
   /**
-   * Stores a JSON value, chunking across entries when over `MAX_CHUNK_BYTES_`.
-   * Skips caching cleanly when the value exceeds `MAX_CHUNKS_` chunks or
-   * `CacheService` throws.
+   * Stores an oversized serialized JSON string across versioned chunks.
+   *
+   * @param {!CacheService.Cache} cache The script cache.
+   * @param {string} key The base cache key.
+   * @param {string} str The serialized JSON string.
+   * @param {number} seconds The TTL in seconds.
+   * @return {boolean} True when stored, false when skipped or failed.
+   */
+  function putChunked_(cache, key, str, seconds) {
+    var gen = Crypto.uuid().replace(/-/g, "").slice(0, GEN_LEN_);
+    var prefix = gen + ":";
+    var bodyMax = MAX_CHUNK_BYTES_ - prefix.length;
+    var chunks = byteLength_(str) <= bodyMax * MAX_CHUNKS_ ? splitChunks_(str, bodyMax) : null;
+    if (!chunks) {
+      remove(key);
+      return false;
+    }
+    var batch = {};
+    batch[key] = JSON.stringify({ __sc: 1, v: gen, chunks: chunks.length });
+    chunks.forEach(function (chunk, i) {
+      batch[key + ":" + i] = prefix + chunk;
+    });
+    try {
+      cache.putAll(batch, seconds);
+      if (chunks.length < MAX_CHUNKS_) {
+        cache.removeAll(chunkKeysRange_(key, chunks.length, MAX_CHUNKS_));
+      }
+      return true;
+    } catch (e) {
+      remove(key);
+      return false;
+    }
+  }
+
+  /**
+   * Stores a JSON value, chunking across versioned entries when needed.
    *
    * @param {string} key The cache key.
    * @param {*} value The JSON-serializable value.
    * @param {number=} ttl Optional TTL in seconds; defaults to 180.
-   * @return {boolean} True when stored in cache, false when skipped.
+   * @return {boolean} True when stored, false when skipped or failed.
    */
   function putJson(key, value, ttl) {
     var seconds = ttl || TTL_S_;
     var str = JSON.stringify(value);
-    var bytes = byteLength_(str);
-    var cache = CacheService.getScriptCache();
-    if (bytes <= MAX_CHUNK_BYTES_) {
-      try {
-        cache.put(key, str, seconds);
-        return true;
-      } catch (e) {
-        return false;
-      }
+    if (typeof str !== "string") {
+      remove(key);
+      return false;
     }
-    if (bytes > MAX_CHUNK_BYTES_ * MAX_CHUNKS_) return false;
-    var chunks = splitChunks_(str);
-    if (!chunks) return false;
-    var batch = {};
-    batch[key] = JSON.stringify({ chunks: chunks.length });
-    chunks.forEach(function (chunk, i) {
-      batch[key + ":" + i] = chunk;
-    });
+    var cache = CacheService.getScriptCache();
+    if (byteLength_(str) > MAX_CHUNK_BYTES_) return putChunked_(cache, key, str, seconds);
     try {
-      cache.putAll(batch, seconds);
+      cache.put(key, str, seconds);
+      cache.removeAll(chunkKeysRange_(key, 0, MAX_CHUNKS_));
       return true;
     } catch (e) {
+      remove(key);
       return false;
     }
   }
@@ -192,11 +210,11 @@ var SheetCache = (function () {
    * @param {string} key The cache key.
    */
   function remove(key) {
-    CacheService.getScriptCache().removeAll(allKeysFor_(key));
+    CacheService.getScriptCache().removeAll([key].concat(chunkKeysRange_(key, 0, MAX_CHUNKS_)));
   }
 
   /**
-   * Removes several cached entries and all of their chunk keys in one batch call.
+   * Removes several cached entries and all of their chunk keys in one batch.
    *
    * @param {!Array<string>} keys The cache keys to clear.
    */
@@ -204,9 +222,59 @@ var SheetCache = (function () {
     if (!keys || !keys.length) return;
     var all = [];
     keys.forEach(function (k) {
-      all = all.concat(allKeysFor_(k));
+      all = all.concat([k], chunkKeysRange_(k, 0, MAX_CHUNKS_));
     });
     CacheService.getScriptCache().removeAll(all);
+  }
+
+  /**
+   * Reads the current monotonic write revision for a cached table.
+   *
+   * @param {string} propKey The `Constants.PROPS.REV_*` key.
+   * @return {string} The current revision string.
+   */
+  function readRevision(propKey) {
+    return Properties.getProp(propKey) || "0";
+  }
+
+  /**
+   * Reads a revision-stamped entry, returning null on revision mismatch.
+   *
+   * @param {string} cacheKey The script-cache key.
+   * @param {string} rev The expected write revision.
+   * @return {*} The cached data when revisions match, or null.
+   */
+  function getVersioned(cacheKey, rev) {
+    var entry = getJson(cacheKey);
+    if (!entry || typeof entry !== "object" || entry.__sv !== 1 || entry.r !== rev) return null;
+    return entry.d;
+  }
+
+  /**
+   * Writes a revision-stamped entry only if the live revision still matches.
+   *
+   * @param {string} cacheKey The script-cache key.
+   * @param {string} propKey The `Constants.PROPS.REV_*` key.
+   * @param {string} rev The revision captured before reading Sheets.
+   * @param {*} data The rows to cache.
+   * @return {boolean} True when written.
+   */
+  function putVersioned(cacheKey, propKey, rev, data) {
+    var live = PropertiesService.getScriptProperties().getProperty(propKey) || "0";
+    if (live !== rev) return false;
+    return putJson(cacheKey, { __sv: 1, r: rev, d: data });
+  }
+
+  /**
+   * Bumps a table's write revision and removes its script-cache keys.
+   *
+   * @param {string} cacheKey The script-cache key.
+   * @param {string} propKey The `Constants.PROPS.REV_*` key.
+   */
+  function invalidate(cacheKey, propKey) {
+    var live = PropertiesService.getScriptProperties().getProperty(propKey);
+    Properties.setProp(propKey, String((parseInt(live || "0", 10) || 0) + 1));
+    remove(cacheKey);
   }
 
   return {
@@ -217,5 +285,9 @@ var SheetCache = (function () {
     putJson,
     remove,
     clearAll,
+    readRevision,
+    getVersioned,
+    putVersioned,
+    invalidate,
   };
 })();

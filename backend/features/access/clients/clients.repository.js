@@ -107,10 +107,10 @@ var ClientsRepository = (function () {
     return clients;
   }
 
-  /** Drops the request memo and script cache for the Clients tab. */
+  /** Drops the request memo and invalidates the revisioned Clients cache. */
   function clearCache_() {
     RequestMemo.clearTable(CLIENTS_CACHE_KEY_);
-    SheetCache.remove(Constants.CACHE.SC_CLIENTS);
+    SheetCache.invalidate(Constants.CACHE.SC_CLIENTS, Constants.PROPS.REV_CLIENTS);
   }
 
   /**
@@ -127,10 +127,16 @@ var ClientsRepository = (function () {
       return loadClients_();
     }
     return RequestMemo.getTable(CLIENTS_CACHE_KEY_, function () {
-      var cached = SheetCache.getJson(Constants.CACHE.SC_CLIENTS);
+      var rev = SheetCache.readRevision(Constants.PROPS.REV_CLIENTS);
+      var cached = SheetCache.getVersioned(Constants.CACHE.SC_CLIENTS, rev);
       if (cached) return cached;
       var clients = loadClients_();
-      SheetCache.putJson(Constants.CACHE.SC_CLIENTS, clients);
+      SheetCache.putVersioned(
+        Constants.CACHE.SC_CLIENTS,
+        Constants.PROPS.REV_CLIENTS,
+        rev,
+        clients,
+      );
       return clients;
     });
   }

@@ -23,6 +23,10 @@ var Constants = (function () {
     LOCKED_MESSAGE: "LOCKED_MESSAGE",
     /** Followed by a form id: when the form's sheet views went out of date. */
     DIRTY_PREFIX: "dirty:",
+    /** Monotonic write revisions for registry script-cache invalidation. */
+    REV_FORMS: "REV_FORMS",
+    REV_LISTS: "REV_LISTS",
+    REV_CLIENTS: "REV_CLIENTS",
   });
 
   /** The keys of the script cache. A prefix is followed by an id. */

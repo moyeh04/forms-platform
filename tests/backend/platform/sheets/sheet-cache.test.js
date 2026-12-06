@@ -56,6 +56,15 @@ test("SheetCache: chunks UTF-8 payloads over 85 KB safely and handles partial ev
   w.cache.delete("sc:big:1");
   assert.equal(w.call("SheetCache.getJson", "sc:big"), null);
 
+  // A chunk carrying a mismatched generation token is rejected cleanly.
+  w.call("SheetCache.putJson", "sc:big", payload);
+  w.cache.set("sc:big:1", { v: "deadbeef:tampered", until: w.nowMs + 60000 });
+  assert.equal(w.call("SheetCache.getJson", "sc:big"), null);
+
+  // Undefined values are rejected without throwing and clear stale entries.
+  assert.equal(w.call("SheetCache.putJson", "sc:big", undefined), false);
+  assert.equal(w.cache.has("sc:big"), false);
+
   w.call("SheetCache.putJson", "sc:big", payload);
   w.resetMetrics();
   w.call("SheetCache.remove", "sc:big");
@@ -157,9 +166,18 @@ test("SheetCache: warm viewer auth uses 0 Sheets RPCs inside lock and revokes in
   assert.equal(w.metrics.getValues, 0, "warm viewer auth does 0 Sheets reads");
   assert.equal(w.metrics.openById, 0, "warm viewer auth opens 0 spreadsheets");
 
-  // Revocation invalidates sc:clients synchronously inside lock.
+  // Revocation bumps REV_CLIENTS so an unlocked read cannot resurrect stale rows.
+  const staleRev = w.call("SheetCache.readRevision", "REV_CLIENTS");
+  const staleRows = w.call("ClientsRepository.readClients");
   w.admin({ action: "admin.clients.update", id: link.client.id, patch: { active: false } });
   assert.equal(w.cache.has("sc:clients"), false);
+  assert.equal(
+    w.call("SheetCache.putVersioned", "sc:clients", "REV_CLIENTS", staleRev, staleRows),
+    false,
+    "putVersioned refuses stale backfill after revocation",
+  );
+  // Even if a stale-revision blob were manually injected, getVersioned rejects it.
+  w.call("SheetCache.putJson", "sc:clients", { __sv: 1, r: staleRev, d: staleRows });
   assert.equal(w.api({ action: "viewer.me", token: link.token }).error.code, "revoked");
 
   // Deleting a form invalidates sc:clients via forgetForm_.
@@ -202,4 +220,9 @@ test("SheetCache: onEdit clears registry keys and never caches secrets or respon
   assert.equal(w.cache.has("sc:lists"), false);
   assert.equal(w.cache.has("sc:clients"), false);
   assert.equal(w.cache.has("admin_fails"), true, "onEdit leaves rate-limit entries intact");
+
+  w.api({ action: "getForm", slug: form.slug });
+  assert.equal(w.cache.has("sc:forms"), true);
+  w.call("onChange");
+  assert.equal(w.cache.has("sc:forms"), false, "onChange clears registry cache too");
 });
