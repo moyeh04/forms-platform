@@ -131,7 +131,7 @@ test(
       context,
     );
     assert.ok(
-      calledUrls.some((u) => u.startsWith("version.json?t=")),
+      calledUrls.includes("version.json"),
       "fresh.js queries version.json from the minified bundle",
     );
     await window.App.api.admin("admin.forms.list");
@@ -267,9 +267,15 @@ test(
       assert.doesNotThrow(() => new vm.Script(code, { filename: file }));
     }
 
-    const escaped = inlineConfigTag({ API_URL: "https://x/</script>", VERSION: "0123456789ab" });
+    const escaped = inlineConfigTag({
+      API_URL: "https://x/</script>\u2028\u2029",
+      VERSION: "0123456789ab",
+    });
     assert.equal(escaped.includes("</script></script>"), false);
     assert.ok(escaped.includes("\\u003c/script>"));
+    assert.equal(escaped.includes("\u2028"), false, "U+2028 is escaped in inline config");
+    assert.equal(escaped.includes("\u2029"), false, "U+2029 is escaped in inline config");
+    assert.ok(escaped.includes("\\u2028\\u2029"));
   },
 );
 
@@ -282,3 +288,111 @@ test("Deployment: command line returns failure when API_URL is missing", () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /API_URL/);
 });
+
+test(
+  "Deployment: built pages emit T=0 inline boot prefetchers in head that " +
+    "compile and fire expected actions",
+  (t) => {
+    const output = buildSite(env, path.join(temp(t), "site"));
+    const cases = [
+      {
+        page: "index.html",
+        location: { search: "?f=demo-form", hash: "" },
+        session: {},
+        expected: [{ action: "getForm", slug: "demo-form" }],
+      },
+      {
+        page: "admin.html",
+        location: { search: "", hash: "#/" },
+        session: { fp_admin_pin: "4321" },
+        local: { fp_admin_device: "dev-1" },
+        expected: [{ action: "admin.forms.list" }],
+        meta: [{ pin: "4321", device: "dev-1" }],
+      },
+      {
+        page: "admin.html",
+        location: { search: "", hash: "#/clients" },
+        session: { fp_admin_pin: "4321" },
+        local: { fp_admin_device: "dev-2" },
+        expected: [{ action: "admin.forms.list" }],
+        meta: [{ pin: "4321", device: "dev-2" }],
+      },
+      {
+        page: "admin.html",
+        location: { search: "", hash: "#/lists" },
+        session: { fp_admin_pin: "4321" },
+        local: { fp_admin_device: "dev-3" },
+        expected: [{ action: "admin.forms.list" }],
+        meta: [{ pin: "4321", device: "dev-3" }],
+      },
+      {
+        page: "admin.html",
+        location: { search: "", hash: "#/f/demo-form" },
+        session: { fp_admin_pin: "4321" },
+        local: { fp_admin_device: "dev-4" },
+        expected: [{ action: "admin.submissions", slug: "demo-form" }],
+        meta: [{ slug: "demo-form", pin: "4321", device: "dev-4" }],
+      },
+      {
+        page: "admin.html",
+        location: { search: "", hash: "#/f/demo-form/settings" },
+        session: { fp_admin_pin: "4321" },
+        expected: [],
+      },
+      {
+        page: "admin.html",
+        location: { search: "", hash: "#/new" },
+        session: { fp_admin_pin: "4321" },
+        expected: [],
+      },
+      {
+        page: "viewer.html",
+        location: { search: "?t=tok-1&f=demo-form", hash: "" },
+        session: { fp_viewer_key_tok_unused: "x", "fp_viewer_key_tok-1": "123456" },
+        expected: [
+          { action: "viewer.open", token: "tok-1", slug: "demo-form", accessKey: "123456" },
+        ],
+      },
+    ];
+    for (const c of cases) {
+      const html = fs.readFileSync(path.join(output, c.page), "utf8");
+      const head = html.slice(0, html.indexOf("</head>"));
+      const scripts = [...head.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+      assert.ok(scripts.length >= 3, `${c.page} has theme, APP_CONFIG and boot prefetch in <head>`);
+      const cfgScript = scripts[scripts.length - 2];
+      const bootScript = scripts[scripts.length - 1];
+      assert.doesNotThrow(() => new vm.Script(bootScript, { filename: c.page + ":boot" }));
+      assert.equal(bootScript.includes("\\u003c"), false, "raw boot JS is not backslash-mangled");
+      assert.equal(
+        /<\/script|<!--/i.test(bootScript),
+        false,
+        "boot JS has no HTML close sequences",
+      );
+      const sent = [];
+      const win = {
+        location: c.location,
+        sessionStorage: { getItem: (k) => c.session[k] || null },
+        localStorage: { getItem: (k) => c.local?.[k] || null },
+        fetch: async (_url, opts) => {
+          sent.push(JSON.parse(opts.body));
+          return { ok: true, json: async () => ({ ok: true }) };
+        },
+      };
+      const ctx = vm.createContext({ window: win, fetch: win.fetch, URLSearchParams });
+      vm.runInContext(cfgScript, ctx);
+      vm.runInContext(bootScript, ctx);
+      assert.equal(win.__FP_BOOT__.length, c.expected.length, `${c.page} ${c.location.hash} count`);
+      c.expected.forEach((exp, i) => {
+        assert.equal(typeof win.__FP_BOOT__[i].at, "number", "boot entry stamps numeric at");
+        for (const [k, v] of Object.entries(exp)) {
+          assert.equal(sent[i][k], v, `${c.page} prefetch[${i}].${k}`);
+        }
+        if (c.meta?.[i]) {
+          for (const [k, v] of Object.entries(c.meta[i])) {
+            assert.equal(win.__FP_BOOT__[i][k], v, `${c.page} meta[${i}].${k}`);
+          }
+        }
+      });
+    }
+  },
+);

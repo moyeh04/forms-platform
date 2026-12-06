@@ -8,6 +8,7 @@
   --sky-art: url("../../img/sky-day.svg");
   --sky-light: url("../../img/sun.svg");
   position: relative;
+  overflow-x: clip;
   margin: 8px 0 26px;
 }
 @media (prefers-color-scheme: dark) {
@@ -30,7 +31,6 @@
   background:
     var(--sky-light) right 6% top 2px / calc(var(--horizon) - 4px) auto no-repeat,
     var(--sky-art) 0 0 / auto var(--horizon) repeat-x,
-    url("../../img/sea.svg") 0 calc(var(--horizon) + 4px) / 160px 72px repeat-x,
     linear-gradient(
       180deg,
       var(--sky) 0,
@@ -39,31 +39,51 @@
       var(--sea-1) calc(var(--horizon) + 2px),
       var(--sea-2) 100%
     );
+}
+.trail-waves {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--sea-h);
+  border-radius: 18px;
+  overflow: hidden;
+  pointer-events: none;
+}
+.trail-waves::before {
+  content: "";
+  position: absolute;
+  top: calc(var(--horizon) + 4px);
+  left: 0;
+  width: calc(100% + 160px);
+  height: 72px;
+  background: url("../../img/sea.svg") 0 0 / 160px 72px repeat-x;
   animation: swell 14s linear infinite;
 }
-/* The waves roll on, slowly. */
+/* The waves roll on, slowly, on the compositor thread. */
 @keyframes swell {
   to {
-    background-position:
-      right 6% top 2px,
-      0 0,
-      -160px calc(var(--horizon) + 4px),
-      0 0;
+    transform: translateX(-160px);
   }
 }
 /* The ship waits beside the island of the current step, and sails there from the island it was at.
    */
 .trail-ship {
+  --dir: 1;
   position: absolute;
   z-index: 2;
   top: 40px;
-  inset-inline-start: calc(var(--at) + var(--dock));
+  inset-inline-start: 0;
+  width: 100%;
   line-height: 0;
+  transform: translateX(calc(var(--at) * var(--dir)));
   animation: sail-on 1.4s ease-in-out both;
   pointer-events: none;
 }
+[dir="rtl"] .trail-ship {
+  --dir: -1;
+}
 .trail-ship img {
   display: block;
+  margin-inline-start: var(--dock);
   width: 68px;
   height: 53px;
   max-width: none;
@@ -75,7 +95,7 @@
 }
 @keyframes sail-on {
   from {
-    inset-inline-start: calc(var(--from) + var(--dock));
+    transform: translateX(calc(var(--from) * var(--dir)));
   }
 }
 @keyframes bob {

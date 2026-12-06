@@ -1,6 +1,7 @@
 /**
  * The keys line of a form's Setup: how many keys are given and how many
- * have ended, with the Extend keys button.
+ * have ended, with the Extend keys button. Deferred until the Edit key panel
+ * expands, and reuses returned key state instead of refetching.
  */
 (function (App) {
   "use strict";
@@ -31,48 +32,83 @@
   }
 
   /**
-   * Draws the keys line of a form. It shows nothing while there are no
-   * keys, since there is nothing to extend, and nothing when they cannot
-   * be read.
+   * Makes the Extend keys button wired to cached keys and an update callback.
    *
    * @param {!Object} form The form.
-   * @return {!Element} The line.
+   * @param {function(): ?Array<!Object>} getKeys Returns cached keys.
+   * @param {function(?Array<!Object>)} onDone Called with returned keys.
+   * @return {!Element} The button.
+   */
+  function extendButton(form, getKeys, onDone) {
+    return h(
+      "button",
+      {
+        type: "button",
+        class: "btn btn-quiet",
+        name: "extend-keys",
+        onclick: function (e) {
+          A.busy(e.currentTarget, function () {
+            return A.extendKeys(form, { keys: getKeys(), done: onDone });
+          });
+        },
+      },
+      App.ui.icon("calendar", A.ICON_SIZE.LINE),
+      "Extend keys",
+    );
+  }
+
+  /**
+   * Draws the keys line of a form. Does not fetch `admin.keys.list` until
+   * `box.ensureLoaded()` is called when the Edit key section expands.
+   *
+   * @param {!Object} form The form.
+   * @return {!Element} The line, with an `ensureLoaded()` loader hook.
    */
   A.keysSummary = function (form) {
     var box = h("div", { class: "keys-summary", hidden: true });
+    var loaded = false;
+    var currentKeys = null;
 
-    /** Reads the keys and draws the line again. */
-    async function load() {
-      var keys;
-      try {
-        keys = (await A.call("admin.keys.list", { slug: form.slug })).keys;
-      } catch {
-        return;
-      }
+    /**
+     * Renders the summary line from `keys` and caches them for reuse.
+     *
+     * @param {!Array<!Object>} keys The keys.
+     */
+    function paint(keys) {
+      currentKeys = keys;
       App.ui.clear(box);
       box.hidden = !keys.length;
       if (!keys.length) return;
-      box.appendChild(countLine(keys));
-      box.appendChild(
-        h(
-          "button",
-          {
-            type: "button",
-            class: "btn btn-quiet",
-            name: "extend-keys",
-            onclick: function (e) {
-              A.busy(e.currentTarget, function () {
-                return A.extendKeys(form, { done: load });
-              });
-            },
+      box.append(
+        countLine(keys),
+        extendButton(
+          form,
+          function () {
+            return currentKeys;
           },
-          App.ui.icon("calendar", A.ICON_SIZE.LINE),
-          "Extend keys",
+          function (updated) {
+            if (Array.isArray(updated)) paint(updated);
+            else void load();
+          },
         ),
       );
     }
 
-    void load();
+    /** Reads the keys once from the server and draws the line. */
+    async function load() {
+      try {
+        paint((await A.call("admin.keys.list", { slug: form.slug })).keys);
+      } catch {
+        loaded = false;
+      }
+    }
+
+    /** Loads the keys on demand the first time the panel opens. */
+    box.ensureLoaded = function () {
+      if (loaded) return;
+      loaded = true;
+      void load();
+    };
     return box;
   };
 })(window.App);

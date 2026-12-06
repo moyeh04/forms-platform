@@ -10,6 +10,9 @@
   /** How long a toast stays, in milliseconds. */
   var TOAST_MS = 3600;
 
+  /** Counter for unique modal dialog title element ids. */
+  var dialogSeq = 0;
+
   /**
    * Finds the box the toasts go in, and makes it the first time.
    *
@@ -43,7 +46,8 @@
   }
 
   /**
-   * Makes the two buttons of a confirmation.
+   * Makes the two buttons of a confirmation, putting `autofocus` on the safe
+   * cancel button.
    *
    * @param {!Object} o The dialog, as confirmDialog takes it.
    * @param {function(boolean)} done Closes the dialog with the answer.
@@ -67,6 +71,7 @@
       {
         type: "button",
         class: "btn btn-quiet",
+        autofocus: true,
         onclick: function () {
           done(false);
         },
@@ -77,23 +82,57 @@
   }
 
   /**
-   * Makes the box of a confirmation: its title, text, questions and
-   * buttons.
+   * Checks whether a pointer event landed outside the dialog's box.
+   *
+   * @param {!HTMLDialogElement} dialog The modal dialog element.
+   * @param {!PointerEvent} e The pointer event.
+   * @return {boolean} True when coordinates fall outside the dialog rect.
+   */
+  function isOutside(dialog, e) {
+    var r = dialog.getBoundingClientRect();
+    return e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom;
+  }
+
+  /**
+   * Adds coordinate-based backdrop light-dismiss only when the browser lacks
+   * native `closedby="any"` support.
+   *
+   * @param {!HTMLDialogElement} dialog The modal dialog element.
+   * @param {function()} dismiss Dismisses the dialog.
+   */
+  function addBackdropFallback(dialog, dismiss) {
+    if ("HTMLDialogElement" in window && "closedBy" in window.HTMLDialogElement.prototype) return;
+    var downOutside = false;
+    dialog.addEventListener("pointerdown", function (e) {
+      downOutside = e.button === 0 && e.target === dialog && isOutside(dialog, e);
+    });
+    dialog.addEventListener("pointerup", function (e) {
+      var shouldClose = downOutside && e.target === dialog && isOutside(dialog, e);
+      downOutside = false;
+      if (shouldClose) dismiss();
+    });
+    dialog.addEventListener("pointercancel", function () {
+      downOutside = false;
+    });
+  }
+
+  /**
+   * Builds a native `<dialog>` element for confirmation prompts.
    *
    * @param {!Object} o The dialog, as confirmDialog takes it.
    * @param {{yes: !Element, no: !Element}} buttons Its buttons.
-   * @return {!Element} The box.
+   * @return {!HTMLDialogElement} The dialog element.
    */
   function dialogBox(o, buttons) {
+    var titleId = "dialog-title-" + ++dialogSeq;
     return h(
-      "div",
+      "dialog",
       {
         class: "dialog",
-        role: "dialog",
-        "aria-modal": "true",
-        "aria-label": o.title,
+        closedby: "any",
+        "aria-labelledby": titleId,
       },
-      h("h2", { class: "dialog-title" }, o.title),
+      h("h2", { id: titleId, class: "dialog-title" }, o.title),
       o.body ? h("p", null, o.body) : null,
       o.content || null,
       h("div", { class: "dialog-actions" }, buttons.no, buttons.yes),
@@ -101,49 +140,80 @@
   }
 
   /**
-   * Shows a confirmation and gives the answer once. Escape, a click
-   * outside the box, or the cancel button answer no.
+   * Opens a dialog modally when supported, or falls back to `open` plus an
+   * Escape key listener and returns a cleanup callback.
+   *
+   * @param {!HTMLDialogElement} dialog The dialog element.
+   * @param {function()} dismiss Dismisses the dialog.
+   * @return {?function()} Cleanup function removing fallback listeners, or null.
+   */
+  function showDialog(dialog, dismiss) {
+    if (typeof dialog.showModal === "function") {
+      dialog.showModal();
+      return null;
+    }
+    dialog.setAttribute("open", "");
+    /**
+     * Dismisses the fallback dialog on Escape.
+     *
+     * @param {!KeyboardEvent} e The key event.
+     */
+    function onEscape(e) {
+      if (e.key === "Escape") dismiss();
+    }
+    document.addEventListener("keydown", onEscape);
+    return function () {
+      document.removeEventListener("keydown", onEscape);
+    };
+  }
+
+  /**
+   * Shows a native modal confirmation and resolves once with the answer.
+   * Escape, backdrop light-dismiss, or Cancel resolve false.
    *
    * @param {!Object} o The dialog, as confirmDialog takes it.
    * @param {function(boolean)} resolve Gets the answer.
    */
   function openDialog(o, resolve) {
-    var overlay;
+    var settled = false;
+    var dialog;
+    var unlisten = null;
 
     /**
-     * Closes the dialog with an answer.
+     * Finalizes the dialog cleanup and resolves the promise once.
      *
      * @param {boolean} answer True when confirmed.
      */
-    function done(answer) {
-      document.removeEventListener("keydown", onKey);
-      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
+    function finish(answer) {
+      if (settled) return;
+      settled = true;
+      if (unlisten) unlisten();
+      if (dialog.parentNode) dialog.parentNode.removeChild(dialog);
       resolve(answer);
     }
 
     /**
-     * Answers no on Escape.
+     * Closes the native dialog with the chosen answer.
      *
-     * @param {!KeyboardEvent} e The key pressed.
+     * @param {boolean} answer True when confirmed.
      */
-    function onKey(e) {
-      if (e.key === "Escape") done(false);
+    function done(answer) {
+      var val = answer ? "yes" : "no";
+      if (dialog.open && typeof dialog.close === "function") dialog.close(val);
+      else finish(answer);
     }
 
     var buttons = dialogButtons(o, done);
-    overlay = h(
-      "div",
-      {
-        class: "overlay",
-        onclick: function (e) {
-          if (e.target === overlay) done(false);
-        },
-      },
-      dialogBox(o, buttons),
-    );
-    document.body.appendChild(overlay);
-    document.addEventListener("keydown", onKey);
-    buttons.no.focus();
+    dialog = dialogBox(o, buttons);
+    dialog.addEventListener("close", function () {
+      var accepted = dialog.returnValue === "yes";
+      dialog.returnValue = "";
+      finish(accepted);
+    });
+    addBackdropFallback(dialog, done.bind(null, false));
+    document.body.appendChild(dialog);
+    unlisten = showDialog(dialog, done.bind(null, false));
+    if (document.activeElement !== buttons.no && buttons.no.focus) buttons.no.focus();
   }
 
   /**

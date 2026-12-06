@@ -75,8 +75,9 @@
    * Takes in the form the server sent and picks the view for its state.
    *
    * @param {!Object} res The answer of getForm.
+   * @param {boolean=} keepData True to preserve already-typed answers.
    */
-  function takeForm(res) {
+  function takeForm(res, keepData) {
     S.form = res.form;
     S.state = res.state;
     S.taken = res.taken || {};
@@ -84,22 +85,119 @@
     App.i18n.set(pageLang(S.form));
     if (S.state === "open" || S.state === "closed") P.buildSteps();
     if (S.state === "open") {
-      P.restoreDraft();
+      if (keepData) S.stepIndex = Math.min(S.stepIndex, Math.max(0, S.steps.length - 1));
+      else P.restoreDraft();
       S.view = "form";
     } else S.view = "closed";
   }
 
   /**
-   * Loads the form and draws it, or the reason it cannot be opened.
+   * Clears a restored draft slot in `"new"` mode when live availability shows
+   * zero remaining room or the slot no longer exists on the timetable.
    *
-   * @return {!Promise<void>} Settles when the page is drawn.
+   * @return {boolean} True when a stale draft slot was cleared.
+   */
+  function dropUnavailableSlot() {
+    if (S.mode !== "new") return false;
+    var sf = P.slotField();
+    if (!sf) return false;
+    var picked = P.getVal(sf.id);
+    if (!picked?.day || !picked?.time) return false;
+    var days = S.form.slots?.days || [];
+    var day = days.find(function (d) {
+      return d.id === picked.day;
+    });
+    var exists = !!day && (day.times || []).indexOf(picked.time) !== -1;
+    var key = Rules.slotKey(picked.day, picked.time);
+    if (exists && Rules.slotRoom(S.form, S.taken, key) > 0) return false;
+    P.setVal(sf.id, { day: "", time: "" });
+    P.saveDraft();
+    return true;
+  }
+
+  /**
+   * Applies the live `getForm` answer after an instant cached render.
+   *
+   * @param {!Object} res The live `getForm` response.
+   */
+  function applyLiveForm(res) {
+    var wasLoading = S.slotsLoading;
+    S.slotsLoading = false;
+    S.taken = res.taken || {};
+    if (S.mode !== "new" || (S.view !== "form" && S.view !== "closed")) return;
+    var same = res.state === S.state && JSON.stringify(res.form) === JSON.stringify(S.form);
+    if (!same) {
+      takeForm(res, true);
+      dropUnavailableSlot();
+      render();
+      return;
+    }
+    var dropped = dropUnavailableSlot();
+    if (P.repaintSlots) P.repaintSlots();
+    if (dropped && S.steps[S.stepIndex]?.review) {
+      render();
+      return;
+    }
+    if (wasLoading) {
+      var btn = root.querySelector('form button[type="submit"]');
+      if (btn) btn.disabled = S.busy;
+    }
+  }
+
+  /**
+   * Attempts to paint a cached public form immediately, evicting corrupt cache
+   * entries and falling back to loading on any render error.
+   *
+   * @param {?Object} cached The cached `getForm` snapshot, or null.
+   * @return {boolean} True when painted from cache.
+   */
+  function paintCached(cached) {
+    if (!cached) return false;
+    try {
+      S.slotsLoading = cached.form.type === FormType.RESERVATION;
+      takeForm(cached);
+      render();
+      return true;
+    } catch {
+      if (App.readCache) App.readCache.removePublicForm(S.slug);
+      S.form = null;
+      return false;
+    }
+  }
+
+  /**
+   * Loads the form, painting immediately from public SWR cache when present
+   * while refreshing live state and slot availability in the background.
+   *
+   * @return {!Promise<void>} Settles when the live form is applied.
    */
   async function load() {
-    S.view = "loading";
-    render();
+    var cached = App.readCache?.readPublicForm(S.slug);
+    var painted = paintCached(cached);
+    if (!painted) {
+      S.slotsLoading = false;
+      S.view = "loading";
+      render();
+    }
     try {
-      takeForm(await App.api.call({ action: "getForm", slug: S.slug }));
+      var live = await App.api.call(
+        { action: "getForm", slug: S.slug },
+        painted ? { force: true, useBoot: true } : undefined,
+      );
+      if (App.readCache) App.readCache.writePublicForm(S.slug, live);
+      if (painted) {
+        applyLiveForm(live);
+        return;
+      }
+      S.slotsLoading = false;
+      takeForm(live);
     } catch (e) {
+      if (e?.code === "form_not_found" && App.readCache) {
+        App.readCache.removePublicForm(S.slug);
+      }
+      var transient = e?.code === "network" || e?.code === "timeout";
+      if (painted && transient && S.form?.type !== FormType.RESERVATION) return;
+      S.slotsLoading = false;
       S.loadError =
         e.code === "form_not_found" ? t("notFound") : App.i18n.err({ error: e.code }) || e.message;
       S.view = "error";
@@ -116,8 +214,9 @@
   async function refreshAvailability() {
     var res;
     try {
-      res = await App.api.call({ action: "getForm", slug: S.slug });
+      res = await App.api.call({ action: "getForm", slug: S.slug }, { force: true });
       S.taken = res.taken || {};
+      if (App.readCache) App.readCache.writePublicForm(S.slug, res);
     } catch {
       /* keep what we have */
     }

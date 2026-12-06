@@ -1,9 +1,8 @@
 /**
  * Admin responses. Every team, day, or registration is its own block with a
- * tint and a heavy border, matching the Google Sheet, so names line up with
- * their project, task, or slot at a glance. The parts of the page share one
- * object, `p`: the form, its submissions and transfers, the filters, and
- * what draws the page again.
+ * tint and a heavy border, matching the Google Sheet. Search filtering updates
+ * only the list container while keeping stats, cached needs-attention warnings,
+ * and WhatsApp matching state intact.
  */
 (function (App) {
   "use strict";
@@ -16,7 +15,6 @@
 
   /**
    * Draws one number of the stats line.
-   *
    * @param {number} n The number.
    * @param {string} label What it counts.
    * @param {!Object=} attrs More attributes.
@@ -27,14 +25,13 @@
   }
 
   /**
-   * Draws the stats line: the total, the people, and each status in use.
-   *
+   * Draws the stats line: total, people, and each status in use.
    * @param {!Object} p The page.
    */
   function paintStats(p) {
     ui.clear(p.stats);
-    p.stats.appendChild(stat(p.all.length, "Total"));
-    p.stats.appendChild(
+    p.stats.append(
+      stat(p.all.length, "Total"),
       stat(Rules.countPeople(p.form, p.all), "People", {
         title: "Leaders and members. A student code is counted once.",
         dataset: { stat: "people" },
@@ -49,77 +46,11 @@
   }
 
   /**
-   * Draws the small teams the form warns about.
-   *
-   * @param {!Object} p The page.
-   * @return {?Element} The warning, or null when there is none.
-   */
-  function warned(p) {
-    var alerts = Rules.sizeAlerts(p.form);
-    return App.sizeAlerts.summary(
-      Rules.sizeAlertLevels(alerts),
-      p.all.map(function (s) {
-        return {
-          label: "Team " + s.number,
-          alert: Rules.sizeAlertOf(alerts, Rules.membersOf(p.form, s.data).length),
-        };
-      }),
-    );
-  }
-
-  /**
-   * Draws the line of the teams under the minimum size.
-   *
-   * @param {!Array<!Object>} small The teams under the minimum.
-   * @param {number} min The minimum.
-   * @return {!Element} The line.
-   */
-  function underMinLine(small, min) {
-    return h(
-      "p",
-      { class: "request-warn", name: "under-min" },
-      (small.length === 1 ? "One team is" : small.length + " teams are") +
-        " under the minimum of " +
-        min +
-        ": " +
-        small
-          .map(function (s) {
-            return s.ref;
-          })
-          .join(", ") +
-        ".",
-    );
-  }
-
-  /**
-   * Draws what waits for the admin: members asked for by another team,
-   * teams under the minimum size, and the small teams the form warns
-   * about.
-   *
-   * @param {!Object} p The page.
-   * @return {?Element} The section, or null when nothing waits.
-   */
-  function needsYou(p) {
-    var sizeField = Rules.fieldByRole(p.form, "team_size");
-    var small = R.underMin(p.form, p.all, sizeField);
-    var warning = sizeField ? warned(p) : null;
-    if (!p.transfers.length && !small.length && !warning) return null;
-    return h(
-      "section",
-      { class: "requests", "aria-label": "Needs you" },
-      R.transferRows(p),
-      small.length ? underMinLine(small, Rules.teamSizeRange(p.form).min) : null,
-      warning,
-    );
-  }
-
-  /**
    * Draws a tab of a form with WhatsApp matching.
-   *
    * @param {!Object} p The page.
    * @param {string} tab matching or list.
-   * @param {string} text What it says.
-   * @return {!Element} The tab.
+   * @param {string} text Label text.
+   * @return {!Element} The tab button.
    */
   function tabButton(p, tab, text) {
     var on = p.state.tab === tab;
@@ -133,7 +64,7 @@
         name: "tab-" + tab,
         onclick: function () {
           p.state.tab = tab;
-          p.paint();
+          paintTabs(p);
         },
       },
       text,
@@ -141,11 +72,9 @@
   }
 
   /**
-   * Draws the progress board of the teams shown. The admin marks every
-   * team.
-   *
+   * Draws the progress board of the teams shown.
    * @param {!Object} p The page.
-   * @param {!Array<!Object>} rows The teams shown.
+   * @param {!Array<!Object>} rows Teams shown.
    * @return {!Element} The board.
    */
   function progressBoard(p, rows) {
@@ -157,18 +86,8 @@
       canMark: true,
       view: p.boardView,
       save: function (team, id, change, baseAt) {
-        return A.call(
-          "admin.progress.mark",
-          Object.assign(
-            {
-              slug: p.form.slug,
-              submissionId: team.id,
-              milestone: id,
-              baseAt: baseAt,
-            },
-            change,
-          ),
-        ).then(function (out) {
+        var req = { slug: p.form.slug, submissionId: team.id, milestone: id, baseAt: baseAt };
+        return A.call("admin.progress.mark", Object.assign(req, change)).then(function (out) {
           return out.progress;
         });
       },
@@ -176,109 +95,201 @@
   }
 
   /**
-   * Draws the submissions shown, the way the form type lists them.
-   *
+   * Draws the filtered submissions for the form's type.
    * @param {!Object} p The page.
-   * @return {!Element} The list, or why it is empty.
+   * @return {!Element} The list or empty state.
    */
   function list(p) {
     var rows = p.filtered();
     if (!rows.length) {
-      return h(
-        "div",
-        { class: "empty" },
-        p.all.length
-          ? "Nothing matches that search."
-          : "No submissions yet. Share the form link to start collecting.",
-      );
+      var msg = p.all.length
+        ? "Nothing matches that search."
+        : "No submissions yet. Share the form link to start collecting.";
+      return h("div", { class: "empty" }, msg);
     }
-    if (p.form.type === FormType.RESERVATION) {
-      return R.bookings(p.form, rows, p.reload);
-    }
-    if (p.form.type === FormType.WHATSAPP_REGISTRATION) {
-      return R.registrations(p.form, rows, p.reload);
-    }
-    if (p.state.view === "progress" && Rules.progressOn(p.form)) {
-      return progressBoard(p, rows);
-    }
-    return R.teams(p.form, rows, p.reload);
+    if (p.form.type === FormType.RESERVATION) return R.bookings(p.form, rows, p);
+    if (p.form.type === FormType.WHATSAPP_REGISTRATION) return R.registrations(p.form, rows, p);
+    if (p.state.view === "progress" && Rules.progressOn(p.form)) return progressBoard(p, rows);
+    return R.teams(p.form, rows, p);
   }
 
   /**
-   * Draws the content again: the matching tab, or what needs the admin
-   * and the list.
-   *
+   * Redraws only the filtered list without rebuilding needs-you warnings.
    * @param {!Object} p The page.
-   * @return {*} Nothing that is used.
    */
-  function paint(p) {
-    var content = p.content;
-    ui.clear(content);
-    if (R.hasMatching(p.form)) {
-      content.appendChild(
-        h(
-          "div",
-          {
-            class: "actions",
-            style: { marginBottom: "14px" },
-            role: "tablist",
-          },
-          tabButton(p, "matching", "Match WhatsApp requests"),
-          tabButton(p, "list", "All registrations"),
-        ),
-      );
-      if (p.state.tab === "matching") {
-        p.stats.hidden = true;
-        return R.matching(p.form, content);
-      }
-    }
-    p.stats.hidden = false;
-    var needs = needsYou(p);
-    if (needs) content.appendChild(needs);
-    content.appendChild(list(p));
-  }
-
-  /** Loads the page again. */
-  function reload() {
-    A.render();
+  function paintList(p) {
+    if (R.hasMatching(p.form) && p.state.tab === "matching") return;
+    ui.clear(p.listBox);
+    p.listBox.appendChild(list(p));
   }
 
   /**
-   * Draws the Responses page of a form.
-   *
+   * Switches between cached WhatsApp matching and the registrations list.
+   * @param {!Object} p The page.
+   */
+  function paintTabs(p) {
+    if (!R.hasMatching(p.form)) {
+      p.stats.hidden = p.needsBox.hidden = p.listBox.hidden = false;
+      paintList(p);
+      return;
+    }
+    ui.clear(p.tabsBox);
+    p.tabsBox.appendChild(
+      h(
+        "div",
+        { class: "actions", style: { marginBottom: "14px" }, role: "tablist" },
+        tabButton(p, "matching", "Match WhatsApp requests"),
+        tabButton(p, "list", "All registrations"),
+      ),
+    );
+    var isMatch = p.state.tab === "matching";
+    p.stats.hidden = p.needsBox.hidden = p.listBox.hidden = isMatch;
+    p.matchBox.hidden = !isMatch;
+    if (isMatch) void R.matching(p.form, p.matchBox, p);
+    else paintList(p);
+  }
+
+  /**
+   * Updates stats, warnings, and toolbar after a list count or content change.
+   * @param {!Object} p The page.
+   * @param {boolean} wasEmpty Whether `p.all` was empty before the update.
+   */
+  function repaintAllMeta(p, wasEmpty) {
+    if (wasEmpty !== (p.all.length === 0) && p.toolbar?.isConnected) {
+      p.toolbar.replaceWith(R.toolbar(p));
+    }
+    paintStats(p);
+    R.paintNeeds(p);
+  }
+
+  /**
+   * Invalidates cached WhatsApp matching state after an edit in All registrations.
+   * @param {!Object} p The page.
+   */
+  function invalidateMatching(p) {
+    p.matchState = null;
+    ui.clear(p.matchBox);
+  }
+
+  /**
+   * Updates stats and filtered rows in place after a status change.
+   * @param {!Object} p The page.
+   */
+  function onStatusChange(p) {
+    if (p.matchState) invalidateMatching(p);
+    paintStats(p);
+    if (p.state.status !== "all") paintList(p);
+  }
+
+  /**
+   * Syncs fresh submissions loaded by WhatsApp matching back into `p.all`.
+   * @param {!Object} p The page.
+   * @param {!Array<!Object>} subs Updated submission rows.
+   */
+  function syncSubmissions(p, subs) {
+    if (!Array.isArray(subs)) return;
+    var wasEmpty = p.all.length === 0;
+    p.all = subs;
+    R.indexAll(p.form, p.all);
+    repaintAllMeta(p, wasEmpty);
+    if (p.state.tab !== "matching") paintList(p);
+  }
+
+  /**
+   * Removes a deleted submission in place without a full reload.
+   * @param {!Object} p The page.
+   * @param {!Object} s The deleted submission.
+   */
+  function onDelete(p, s) {
+    var wasEmpty = p.all.length === 0;
+    p.all = p.all.filter(function (x) {
+      return x.id !== s.id;
+    });
+    p.transfers = p.transfers.filter(function (t) {
+      return t.from !== s.ref && t.to !== s.ref;
+    });
+    invalidateMatching(p);
+    repaintAllMeta(p, wasEmpty);
+    paintList(p);
+  }
+
+  /**
+   * Reloads submissions in place using `admin.submissions`.
+   * @param {!Object} p The page.
+   * @return {!Promise} Settles once repainted.
+   */
+  async function reloadInPlace(p) {
+    var wasEmpty = p.all.length === 0;
+    var subRes;
+    try {
+      subRes = await A.call("admin.submissions", { slug: p.form.slug }, { force: true });
+    } catch (e) {
+      A.fail(e);
+      return;
+    }
+    if (subRes.form) p.form = subRes.form;
+    p.all = subRes.submissions || [];
+    p.transfers = subRes.transfers || [];
+    invalidateMatching(p);
+    R.indexAll(p.form, p.all);
+    repaintAllMeta(p, wasEmpty);
+    paintTabs(p);
+  }
+
+  /**
+   * Returns the filtered submissions for page `p`.
+   * @param {!Object} p The page.
+   * @return {!Array<!Object>} Filtered submissions.
+   */
+  function filteredOf(p) {
+    return R.filtered(p.form, p.all, p.state);
+  }
+
+  /**
+   * Draws the Responses page, using `res.form` from `admin.submissions` and
+   * falling back to `admin.forms.get` only when absent.
    * @param {!Element} mount Where the page goes.
    * @param {string} slug The form.
-   * @return {!Promise} Settles once it is drawn.
+   * @return {!Promise} Settles once drawn.
    */
   A.views.responses = async function (mount, slug) {
-    var both = await Promise.all([
-      A.call("admin.forms.get", { id: slug }),
-      A.call("admin.submissions", { slug: slug }),
-    ]);
+    var subRes = await A.call("admin.submissions", { slug: slug });
+    var form = subRes.form || (await A.call("admin.forms.get", { id: slug })).form;
     var p = {
-      form: both[0].form,
-      all: both[1].submissions,
-      transfers: both[1].transfers || [],
-      content: h("div"),
+      form,
+      all: subRes.submissions || [],
+      transfers: subRes.transfers || [],
+      tabsBox: h("div"),
+      needsBox: h("div"),
+      listBox: h("div"),
+      matchBox: h("div"),
       stats: h("div", { class: "stats" }),
       boardView: {},
-      reload: reload,
+      matchState: null,
     };
+    p.content = h("div", null, p.tabsBox, p.needsBox, p.listBox, p.matchBox);
     p.state = {
       q: "",
       status: "all",
       tab: R.hasMatching(p.form) ? "matching" : "list",
       view: App.progress.savedView(p.form.slug),
     };
-    p.paint = paint.bind(null, p);
-    p.filtered = R.filtered.bind(null, p.form, p.all, p.state);
+    Object.assign(p, {
+      paint: paintList.bind(null, p),
+      refreshNeeds: R.paintNeeds.bind(null, p),
+      onStatusChange: onStatusChange.bind(null, p),
+      onReviewChange: invalidateMatching.bind(null, p),
+      syncSubmissions: syncSubmissions.bind(null, p),
+      onDelete: onDelete.bind(null, p),
+      reload: reloadInPlace.bind(null, p),
+      filtered: filteredOf.bind(null, p),
+    });
+    R.indexAll(p.form, p.all);
     ui.clear(mount);
-    mount.appendChild(A.formHead(p.form));
-    mount.appendChild(A.formTabs(p.form, "responses"));
+    var head = [A.formHead(p.form), A.formTabs(p.form, "responses"), p.stats, R.toolbar(p)];
+    mount.append(...head, p.content);
     paintStats(p);
-    mount.appendChild(p.stats);
-    mount.appendChild(R.toolbar(p));
-    mount.appendChild(p.content);
-    p.paint();
+    R.paintNeeds(p);
+    paintTabs(p);
   };
 })(window.App);

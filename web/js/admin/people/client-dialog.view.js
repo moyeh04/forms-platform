@@ -250,7 +250,7 @@
     };
     var r;
     if (client) {
-      await A.call("admin.clients.update", { id: client.id, patch: settings });
+      r = await A.call("admin.clients.update", { id: client.id, patch: settings });
       toast("Saved", "ok");
     } else {
       r = await A.call(
@@ -262,7 +262,7 @@
       );
       A.revealAccess("Link for " + r.client.name, r.token, r.accessKey);
     }
-    A.render();
+    A.applyClient(r.client);
   }
 
   /**

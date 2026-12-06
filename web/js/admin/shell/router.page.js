@@ -13,6 +13,9 @@
   /** The address drawn now, put back when the admin stays on a page. */
   var shown = "";
 
+  /** Tracks whether the current admin page has unsaved edits. */
+  var isUnsaved = false;
+
   /** The pages that belong to the Forms section of the bar. */
   var FORM_PAGES = ["responses", "settings", "create"];
 
@@ -92,6 +95,18 @@
     );
   }
 
+  /** Closes any open confirmation dialogs so none linger over the login screen. */
+  function closeDialogs() {
+    document.querySelectorAll("dialog.dialog[open]").forEach(function (d) {
+      if (typeof d.close === "function") {
+        d.close("no");
+      } else {
+        d.removeAttribute("open");
+        d.dispatchEvent(new window.Event("close"));
+      }
+    });
+  }
+
   /**
    * Draws the page the address names, or the PIN screen when this window
    * is signed out. A page that cannot load says why; a wrong PIN signs the
@@ -103,7 +118,10 @@
     var root = document.getElementById("app");
     A.unsaved = false;
     App.ui.clear(root);
-    if (!App.api.getPin()) return A.loginView(root);
+    if (!App.api.getPin()) {
+      closeDialogs();
+      return A.loginView(root);
+    }
     var r = route();
     var mount = h("main", { id: "main" }, h("div", { class: "loading" }, "Loading..."));
     var group = FORM_PAGES.indexOf(r.name) === -1 ? r.name : "forms";
@@ -153,11 +171,40 @@
    * @param {!BeforeUnloadEvent} e The event.
    */
   function onBeforeUnload(e) {
-    if (A.unsaved) {
+    if (isUnsaved) {
       e.preventDefault();
       e.returnValue = "";
     }
   }
+
+  /**
+   * Reads whether the active dashboard page has unsaved edits.
+   *
+   * @return {boolean} True while unsaved changes are present.
+   */
+  function getUnsaved() {
+    return isUnsaved;
+  }
+
+  /**
+   * Sets unsaved state and attaches or removes `beforeunload` dynamically so
+   * clean pages remain eligible for bfcache.
+   *
+   * @param {*} v Truthy when the page has unsaved changes.
+   */
+  function setUnsaved(v) {
+    var next = !!v;
+    if (next === isUnsaved) return;
+    isUnsaved = next;
+    if (next) window.addEventListener("beforeunload", onBeforeUnload);
+    else window.removeEventListener("beforeunload", onBeforeUnload);
+  }
+
+  Object.defineProperty(A, "unsaved", {
+    enumerable: true,
+    get: getUnsaved,
+    set: setUnsaved,
+  });
 
   /**
    * Closes every open More menu the click was not in.
@@ -191,7 +238,6 @@
       started = true;
       shown = window.location.hash;
       window.addEventListener("hashchange", onHashChange);
-      window.addEventListener("beforeunload", onBeforeUnload);
       document.addEventListener("click", closeMenus);
     }
     return render();

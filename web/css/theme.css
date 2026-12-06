@@ -178,6 +178,7 @@ body {
   color: var(--ink);
   font-family: var(--font-body);
   font-size: var(--fs-body);
+  font-size-adjust: from-font;
   line-height: var(--lh-body);
   font-weight: 400;
 }
@@ -186,13 +187,16 @@ h2,
 h3,
 h4 {
   font-family: var(--font-title);
+  font-size-adjust: from-font;
   font-weight: 400;
   margin: 0;
   line-height: 1.2;
 }
 :lang(ar) h1,
 :lang(ar) h2,
-:lang(ar) h3 {
+:lang(ar) h3,
+:lang(ar) h4 {
+  font-size-adjust: none;
   line-height: 1.5;
 }
 p {

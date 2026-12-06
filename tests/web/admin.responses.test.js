@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { settle } = require("../harness/dom.js");
+const { openPage, helpers, settle } = require("../harness/dom.js");
 const { ID, boot, openAdmin, person, member, submit } = require("../harness/admin-page.js");
 
 test(
@@ -498,3 +498,182 @@ test("Responses: Download all is not offered before anyone registers", async () 
   const p = await openAdmin(w, "#/f/" + f.slug + "/responses");
   assert.equal(p.$('[name="download-all"]'), null);
 });
+
+test(
+  "Responses: uses form from admin.submissions without calling admin.forms.get " +
+    "and caches matching tab toggles",
+  async () => {
+    const w = boot();
+    const f = w.make("whatsapp_registration", "Groups");
+    const dom = await openPage("admin.html", w, { hash: `#/f/${f.slug}` });
+    const actions = [];
+    dom.window.fetch = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      actions.push(body.action);
+      const res = w.api(body);
+      if (body.action === "admin.submissions") {
+        res.form = w.admin({ action: "admin.forms.get", id: body.slug }).form;
+      }
+      return { json: async () => res };
+    };
+    dom.window.App.api.setPin("4321");
+    await dom.window.App.admin.start();
+    await settle(10);
+    const p = helpers(dom.window);
+    assert.equal(actions.includes("admin.forms.get"), false, "no separate admin.forms.get call");
+    assert.equal(
+      actions.filter((a) => a === "admin.matching.list").length,
+      1,
+      "matching loads once on open",
+    );
+    p.click('[name="tab-list"]');
+    await settle(4);
+    p.click('[name="tab-matching"]');
+    await settle(4);
+    assert.equal(
+      actions.filter((a) => a === "admin.matching.list").length,
+      1,
+      "toggling back to Matching reuses cached matching data",
+    );
+    dom.window.close();
+  },
+);
+
+test("Download all: batches remaining refs when backend returns remaining", async () => {
+  const w = boot();
+  const f = w.make("task_submission", "Tasks");
+  submit(
+    w,
+    f,
+    person({
+      leader_code: "4230001",
+      title: "Task 1",
+      link: `https://drive.google.com/file/d/${ID("a")}/view`,
+      members: [],
+    }),
+  );
+  submit(
+    w,
+    f,
+    person({
+      leader_code: "4230002",
+      title: "Task 2",
+      link: `https://drive.google.com/file/d/${ID("b")}/view`,
+      members: [],
+    }),
+  );
+  const p = await openAdmin(w, `#/f/${f.slug}`);
+  const teamReqs = [];
+  const baseFetch = p.win.fetch;
+  p.win.fetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    if (body.action === "admin.download.team") {
+      teamReqs.push(body);
+      for (const ref of body.refs || [body.ref]) {
+        w.api({ ...body, ref });
+      }
+      return {
+        json: async () => ({
+          ok: true,
+          done: true,
+          saved: (body.refs || [body.ref]).length,
+          completed: body.refs || [body.ref],
+          remaining: [],
+        }),
+      };
+    }
+    return baseFetch(url, opts);
+  };
+  p.click('[name="download-all"]');
+  await settle(2);
+  p.click('[name="download-start"]');
+  await settle(20);
+  assert.equal(teamReqs.length, 1, "all teams processed in one batched admin.download.team call");
+  assert.equal(teamReqs[0].refs.length, 2, "sent all remaining refs in one batch");
+});
+
+test(
+  "Responses: syncs Matching and All registrations in both directions " +
+    "and refreshes toolbar and errors on reload",
+  async () => {
+    const w = boot();
+    const f = w.make("whatsapp_registration", "Groups");
+    w.api({
+      action: "submit",
+      slug: f.slug,
+      data: {
+        email: "a@b.com",
+        name: "أحمد محمد محمود أحمد",
+        phone: "01012345678",
+        code: "4230999",
+        level: "صفر / الأولى",
+        major: "حاسبات",
+        group: "A",
+        section: "21",
+        schedule: `https://drive.google.com/file/d/${ID("s")}/view`,
+      },
+    });
+    const p = await openAdmin(w, `#/f/${f.slug}`);
+    p.type('[name="paste"]', "Student A 01012345678");
+    p.click('[name="import"]');
+    await settle(10);
+    p.click(p.$(".req"));
+    await settle(2);
+
+    // Edit review step 1 in Matching detail, then switch to All registrations: stays synced.
+    const matchSel = p.$('.detail select[aria-label^="Timetable check"]');
+    matchSel.value = "approved";
+    p.fire(matchSel, "change");
+    await settle(8);
+    p.click('[name="tab-list"]');
+    await settle(4);
+    assert.equal(
+      p.$('tbody select[aria-label^="Timetable check"]').value,
+      "approved",
+      "Matching review edit synced into All registrations",
+    );
+
+    // Edit review step 1 inside All registrations: must invalidate Matching cache.
+    let matchingListCalls = 0;
+    const baseFetch = p.win.fetch;
+    p.win.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.action === "admin.matching.list") matchingListCalls++;
+      return baseFetch(url, opts);
+    };
+    const listSel = p.$('tbody select[aria-label^="Timetable check"]');
+    listSel.value = "rejected";
+    p.fire(listSel, "change");
+    await settle(8);
+    p.click('[name="tab-matching"]');
+    await settle(8);
+    assert.equal(matchingListCalls, 1, "All registrations review edit invalidated Matching cache");
+
+    // Refresh error shows toast via A.fail cleanly without unhandled rejection.
+    p.win.fetch = async () => ({
+      json: async () => ({ ok: false, error: { code: "server_error", message: "Refresh failed" } }),
+    });
+    p.clickText("Refresh");
+    await settle(8);
+    assert.ok(p.$(".toast-err"), "failed Refresh surfaces toast error");
+    assert.ok(p.$(".toast-err").textContent.includes("Refresh failed"));
+
+    // Toolbar refreshes Download all visibility when empty state flips across delete and Refresh.
+    const teamForm = w.make("team_registration", "Projects");
+    submit(w, teamForm, person({ title: "Project 1", members: [] }));
+    const tp = await openAdmin(w, `#/f/${teamForm.slug}`);
+    assert.ok(tp.$('[name="download-all"]'), "Download all shown with 1 team");
+    tp.click('[name="details"]');
+    await settle(2);
+    tp.clickText("Delete", tp.$(".dialog"));
+    await settle(2);
+    tp.click("dialog[open] .btn-danger");
+    await settle(10);
+    assert.equal(tp.$('[name="download-all"]'), null, "Download all hidden once last team deleted");
+
+    submit(w, teamForm, person({ leader_code: "4230005", title: "Project 2", members: [] }));
+    tp.clickText("Refresh");
+    await settle(10);
+    assert.ok(tp.$('[name="download-all"]'), "Download all reappears after Refresh loads a team");
+  },
+);

@@ -119,7 +119,7 @@
       "",
       r.accessKey,
     );
-    A.render();
+    A.applyClient(r.client);
   }
 
   /**
@@ -136,9 +136,9 @@
       danger: true,
     });
     if (!ok) return;
-    await A.call("admin.clients.key", { id: c.id, on: false });
+    var r = await A.call("admin.clients.key", { id: c.id, on: false });
     toast("The link no longer asks for a key.", "ok");
-    A.render();
+    A.applyClient(r.client);
   }
 
   /**
@@ -173,7 +173,7 @@
     if (!ok) return;
     var r = await A.call("admin.clients.regenerate", { id: c.id });
     A.revealAccess("New link for " + c.name, r.token, "");
-    A.render();
+    A.applyClient(r.client);
   }
 
   /**
@@ -183,12 +183,12 @@
    * @return {!Promise} Settles once it is saved.
    */
   async function toggle(c) {
-    await A.call("admin.clients.update", {
+    var r = await A.call("admin.clients.update", {
       id: c.id,
       patch: { active: !c.active },
     });
     toast(c.active ? "Link turned off" : "Link turned on", "ok");
-    A.render();
+    A.applyClient(r.client);
   }
 
   /**
@@ -207,7 +207,7 @@
     if (!ok) return;
     await A.call("admin.clients.remove", { id: c.id });
     toast("Deleted", "ok");
-    A.render();
+    A.removeClient(c.id);
   }
 
   /**

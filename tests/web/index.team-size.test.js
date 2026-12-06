@@ -226,3 +226,33 @@ test(
     assert.equal(p.$(".size-notice"), null, "no note for 5");
   },
 );
+
+test(
+  "In-place DOM updates: step errors and member changes " + "keep the route trail intact",
+  async () => {
+    const w = boot();
+    const p = await open(w);
+    await fillAbout(p);
+    p.submitForm();
+    await settle();
+    await fillStudy(p);
+    p.submitForm();
+    await settle();
+    const trail = p.$(".trail-sea");
+    p.submitForm();
+    await settle();
+    assert.equal(p.$(".trail-sea"), trail, "validation errors keep the same trail node");
+    assert.ok(p.$(".banner").textContent.includes("Fix the highlighted"));
+    p.pick("team_size", "2");
+    await settle();
+    assert.equal(p.$(".trail-sea"), trail, "picking team size keeps the same trail node");
+    p.click('[name="add-member"]');
+    await settle();
+    assert.equal(p.$(".trail-sea"), trail, "adding a member keeps the same trail node");
+    assert.equal(p.$$(".member").length, 2);
+    p.click('[name="remove-member-0"]');
+    await settle();
+    assert.equal(p.$(".trail-sea"), trail, "removing a member keeps the same trail node");
+    assert.ok(p.$('[name="undo-remove"]'));
+  },
+);

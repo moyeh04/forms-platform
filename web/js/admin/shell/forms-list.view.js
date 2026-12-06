@@ -105,18 +105,15 @@
     );
   }
 
+  var current = null;
+
   /**
-   * Draws the forms list: grouped by status, and inside a status the
-   * newest form first. A booking opened with the keys of a form is listed
-   * under that form, not as a card of its own.
+   * Renders the forms list into `mount` from the in-memory `forms` array.
    *
-   * @param {!Element} mount Where the page is drawn.
+   * @param {!Element} mount Where the list is drawn.
+   * @param {!Array<!Object>} forms The sorted forms.
    */
-  A.views.forms = async function (mount) {
-    var res = await A.call("admin.forms.list");
-    var forms = res.forms.slice().sort(function (a, b) {
-      return String(b.createdAt).localeCompare(String(a.createdAt));
-    });
+  function paintForms(mount, forms) {
     App.ui.clear(mount);
     mount.appendChild(listHead());
     if (!forms.length) {
@@ -161,5 +158,37 @@
         }),
       );
     });
+  }
+
+  /**
+   * Removes a deleted form from the mounted Forms list in place without a
+   * full `A.render()` reload.
+   *
+   * @param {string} id The deleted form id.
+   * @return {boolean} True when patched in place.
+   */
+  A.removeListedForm = function (id) {
+    if (!current || !current.mount.isConnected) return false;
+    current.forms = current.forms.filter(function (f) {
+      return f.id !== id;
+    });
+    paintForms(current.mount, current.forms);
+    return true;
+  };
+
+  /**
+   * Draws the forms list: grouped by status, and inside a status the
+   * newest form first. A booking opened with the keys of a form is listed
+   * under that form, not as a card of its own.
+   *
+   * @param {!Element} mount Where the page is drawn.
+   */
+  A.views.forms = async function (mount) {
+    var res = await A.call("admin.forms.list");
+    var forms = res.forms.slice().sort(function (a, b) {
+      return String(b.createdAt).localeCompare(String(a.createdAt));
+    });
+    current = { mount: mount, forms: forms };
+    paintForms(mount, forms);
   };
 })(window.App);

@@ -42,22 +42,35 @@
   }
 
   /**
+   * Applies open/closed state to a panel and notifies toggle listeners.
+   *
+   * @param {!Object} parts Panel elements from `frame`.
+   * @param {!Array<function(boolean)>} toggles Registered toggle listeners.
+   * @param {boolean} open True to unfold it.
+   */
+  function applyOpen(parts, toggles, open) {
+    var on = !!open;
+    parts.content.hidden = !on;
+    parts.head.setAttribute("aria-expanded", on ? "true" : "false");
+    parts.node.classList.toggle("open", on);
+    toggles.forEach(function (fn) {
+      fn(on);
+    });
+    if (parts.node.onToggle) parts.node.onToggle(on);
+  }
+
+  /**
    * Draws a folded section.
    *
    * @param {string} title Its name.
    * @param {*} help The help under the name, or null.
    * @param {...*} body What it holds.
-   * @return {!Element} The section. `summary` is a function, set by the
-   *     caller, that returns the folded line; `setOpen(open)` unfolds it;
-   *     `paintSummary()` draws the line again; `pin()` keeps it open;
-   *     `onToggle(open)`, when set, is told each fold.
+   * @return {!Element} The section.
    */
   A.panel = function (title, help, ...body) {
     var parts = frame(title, help, body);
-    var content = parts.content;
-    var sum = parts.sum;
-    var head = parts.head;
     var node = parts.node;
+    var toggles = [];
 
     /**
      * Tells whether the section is unfolded.
@@ -65,40 +78,29 @@
      * @return {boolean} True when it is.
      */
     function isOpen() {
-      return !content.hidden;
-    }
-
-    /**
-     * Folds or unfolds the section.
-     *
-     * @param {boolean} open True to unfold it.
-     */
-    function setOpen(open) {
-      content.hidden = !open;
-      head.setAttribute("aria-expanded", open ? "true" : "false");
-      node.classList.toggle("open", !!open);
-      if (node.onToggle) node.onToggle(!!open);
+      return !parts.content.hidden;
     }
 
     /** Draws the folded line again. */
     function paintSummary() {
-      sum.textContent = node.summary ? node.summary() : "";
+      parts.sum.textContent = node.summary ? node.summary() : "";
     }
 
     /** Keeps the section open: a work area has nothing to fold to. */
     function pin() {
       node.pinned = true;
       node.classList.add("pinned");
-      head.disabled = true;
-      setOpen(true);
+      parts.head.disabled = true;
+      node.setOpen(true);
     }
 
     node.isOpen = isOpen;
-    node.setOpen = setOpen;
+    node.setOpen = applyOpen.bind(null, parts, toggles);
+    node.addToggle = toggles.push.bind(toggles);
     node.paintSummary = paintSummary;
     node.pin = pin;
-    head.addEventListener("click", function () {
-      node.setOpen(content.hidden);
+    parts.head.addEventListener("click", function () {
+      node.setOpen(parts.content.hidden);
     });
     return node;
   };

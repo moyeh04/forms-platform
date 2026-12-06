@@ -70,6 +70,13 @@
   box-shadow: 0 1px 2px var(--shadow);
   overflow: hidden;
   margin-bottom: 14px;
+  content-visibility: auto;
+  contain-intrinsic-size: auto none auto 180px;
+}
+@supports not (content-visibility: auto) {
+  .block {
+    contain: layout style paint;
+  }
 }
 .team-list > .block {
   margin-bottom: 0;

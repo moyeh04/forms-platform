@@ -80,6 +80,8 @@
    * @return {!Promise<void>} Settles when the page is drawn.
    */
   async function submit() {
+    if (S.slotsLoading) return;
+    P.flushPending();
     if (P.keyMode() && !S.team) return P.go(0);
     var v = P.validateAll();
     if (!v.ok) return P.showErrorsAndJump(v.errors);

@@ -143,18 +143,18 @@
     var left = c.roomOf(day);
     var picked = c.cur.day === day.id;
     var past = c.isPast(day);
-    var note = left ? t("slotsLeft", { n: left }) : t("slotFull");
-    var said = past ? t("slotDayPast") : note;
-    if (past) note = t("slotPassed");
+    var note = c.loading ? "…" : left ? t("slotsLeft", { n: left }) : t("slotFull");
+    var said = c.loading ? t("loading") : past ? t("slotDayPast") : note;
+    if (!c.loading && past) note = t("slotPassed");
     var shut = "";
-    if (!(left || picked)) shut = past ? " is-past" : " is-full";
+    if (!c.loading && !(left || picked)) shut = past ? " is-past" : " is-full";
     return h(
       "button",
       {
         type: "button",
         class: "cal-date is-day" + shut,
         name: "day-" + day.id,
-        disabled: !(left || picked),
+        disabled: !!c.loading || !(left || picked),
         "aria-pressed": picked ? "true" : "false",
         "aria-label": day.label + ", " + said,
         title: day.label,

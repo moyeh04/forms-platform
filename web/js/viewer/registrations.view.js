@@ -31,6 +31,7 @@
     })
       .then(function () {
         r.review[st.id] = v;
+        V.reindex(r);
         toast(st.label.en + ": " + v, "ok");
       })
       .catch(function (e) {

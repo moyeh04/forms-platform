@@ -14,7 +14,7 @@
   var KB = 1024;
   var MB = KB * KB;
   /** How long the address of a saved part is kept before it is freed. */
-  var KEEP_URL_MS = 60000;
+  var KEEP_URL_MS = 10000;
 
   /**
    * Writes a size in KB, or in MB from one megabyte up.
@@ -29,16 +29,16 @@
   };
 
   /**
-   * Turns a base64 piece into bytes.
+   * Turns a base64 piece into bytes, preferring native `Uint8Array.fromBase64`.
    *
    * @param {string} data The piece, in base64.
    * @return {!Uint8Array} The bytes.
    */
   function bytesOf(data) {
+    if (typeof Uint8Array.fromBase64 === "function") return Uint8Array.fromBase64(data);
     var bin = atob(data);
     var bytes = new Uint8Array(bin.length);
-    var i;
-    for (i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+    for (var i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
     return bytes;
   }
 
@@ -92,35 +92,45 @@
   };
 
   /**
-   * Has the backend save every file of the teams, one team at a time and
-   * as many calls as each team needs.
+   * Has the backend save every team's files, batching `refs` when supported
+   * and falling back to one `ref` per request when `remaining` is absent.
    *
    * @param {!Object} d The download: form, open and progress.
    * @param {!Object} start What the job started with: job and teams.
    * @return {!Promise<boolean>} False when the window was closed.
    */
   async function saveTeams(d, start) {
+    var teams = start.teams;
+    var byRef = {};
+    teams.forEach(function (t) {
+      byRef[t.ref] = t;
+    });
+    var remaining = teams.map(function (t) {
+      return t.ref;
+    });
     var files = 0;
-    var n = start.teams.length;
-    var t;
-    var r;
-    var done;
-    var i;
-    for (i = 0; i < n; i++) {
-      t = start.teams[i];
-      d.progress.team(t, n, files);
-      for (done = false; !done;) {
-        if (!d.open()) return false;
-        // oxlint-disable-next-line no-await-in-loop -- one team at a time, so cancel acts between
-        r = await A.call("admin.download.team", {
-          slug: d.form.slug,
-          job: start.job,
-          ref: t.ref,
-        });
-        files += r.saved;
-        done = r.done;
+    var completed = 0;
+    var batched = true;
+    while (remaining.length) {
+      if (!d.open()) return false;
+      d.progress.team(byRef[remaining[0]], teams.length, files);
+      var req = { slug: d.form.slug, job: start.job, ref: remaining[0] };
+      if (batched) req.refs = remaining;
+      // oxlint-disable-next-line no-await-in-loop -- sequential batches keep cancel responsive
+      var r = await A.call("admin.download.team", req);
+      files += r.saved || 0;
+      if (Array.isArray(r.remaining)) {
+        remaining = r.remaining;
+        completed = teams.length - remaining.length;
+        d.progress.step(completed);
+      } else {
+        batched = false;
+        if (r.done) {
+          remaining.shift();
+          completed += 1;
+          d.progress.step(completed);
+        }
       }
-      d.progress.step(i + 1);
     }
     return true;
   }

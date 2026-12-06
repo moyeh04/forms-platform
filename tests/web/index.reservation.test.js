@@ -228,3 +228,175 @@ test(
     assert.equal(p.$(".members-wrap .size-notice"), null, "and none for two");
   },
 );
+
+test(
+  "Reservation SWR: disables Next/Submit while slotsLoading, clears stale full draft slot, " +
+    "and does not clobber keyEntry",
+  async (t) => {
+    const w = boot("reservation", {
+      slots: {
+        days: [
+          {
+            id: "sun",
+            label: "Sunday",
+            date: "2027-11-14",
+            times: ["12:30 - 12:50", "12:55 - 1:15"],
+          },
+        ],
+        capacity: 1,
+      },
+    });
+    const { openPage, helpers } = require("../harness/dom.js");
+    const dom = await openPage("index.html", w, { query: `?f=${w.form.slug}` });
+    t.after(() => dom.window.close());
+    const p = helpers(dom.window);
+    const livePayload = w.api({ action: "getForm", slug: w.form.slug });
+    dom.window.App.readCache.writePublicForm(w.form.slug, livePayload);
+
+    // Pre-populate a draft on the review step pointing at a slot that is now full live.
+    const draftData = {
+      email: "student1@example.com",
+      leader_name: AR_NAME,
+      leader_code: "4230001",
+      phone: "01012345678",
+      major: "حاسبات",
+      level: "صفر / الأولى",
+      section: "4C-TH1",
+      curriculum: "2020",
+      title: "Project 1",
+      slot: { day: "sun", time: "12:30 - 12:50" },
+    };
+    dom.window.sessionStorage.setItem(
+      `fp_draft_${w.form.slug}`,
+      JSON.stringify({ data: draftData, step: 99 }),
+    );
+
+    let releaseLive;
+    const gate = new Promise((r) => {
+      releaseLive = r;
+    });
+    let submitCalls = 0;
+    dom.window.fetch = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.action === "submit") submitCalls++;
+      if (body.action === "getForm") {
+        await gate;
+        return { json: async () => ({ ...livePayload, taken: { "sun|12:30 - 12:50": 1 } }) };
+      }
+      return { json: async () => w.api(body) };
+    };
+
+    const initDone = dom.window.App.form.init();
+    const S = dom.window.App.form._state;
+    const P = dom.window.App.formPage;
+    assert.equal(S.slotsLoading, true);
+    assert.equal(S.steps[S.stepIndex].review, true, "draft restored onto review step");
+    assert.equal(p.$('button[type="submit"]').disabled, true, "submit disabled while slotsLoading");
+    await P.submit();
+    P.next();
+    assert.equal(submitCalls, 0, "P.submit and P.next refuse submission while slotsLoading");
+
+    // Jump to slot step: forwardButton disabled and P.next blocked there too.
+    const slotStep = S.steps.findIndex((st) => st.fields.some((fd) => fd.type === "slot"));
+    P.go(slotStep);
+    assert.equal(p.$('button[type="submit"]').disabled, true, "Next disabled on slot step");
+    P.next();
+    assert.equal(S.stepIndex, slotStep, "P.next stays on slot step while slotsLoading");
+
+    // Once live taken arrives, full draft slot is cleared and forwardButton re-enables.
+    releaseLive();
+    await initDone;
+    await settle();
+    assert.equal(S.slotsLoading, false);
+    assert.deepEqual({ ...S.data.slot }, { day: "", time: "" }, "full draft slot cleared");
+    assert.equal(p.$('button[type="submit"]').disabled, false, "forwardButton re-enabled");
+
+    // Switching to keyEntry while live getForm is pending must not be clobbered.
+    let releaseSecond;
+    const gate2 = new Promise((r) => {
+      releaseSecond = r;
+    });
+    dom.window.fetch = async () => {
+      await gate2;
+      return { json: async () => ({ ...livePayload, state: "closed" }) };
+    };
+    const secondInit = dom.window.App.form.init();
+    S.view = "keyEntry";
+    releaseSecond();
+    await secondInit;
+    assert.equal(S.view, "keyEntry", "applyLiveForm does not clobber keyEntry view");
+    assert.equal(S.slotsLoading, false);
+  },
+);
+
+test(
+  "Form SWR: clamps shrinking step count, evicts corrupt cache, " + "and evicts form_not_found",
+  async (t) => {
+    const w = boot("team_registration");
+    const { openPage, helpers } = require("../harness/dom.js");
+    const dom = await openPage("index.html", w, { query: `?f=${w.form.slug}` });
+    t.after(() => dom.window.close());
+    const p = helpers(dom.window);
+    const livePayload = w.api({ action: "getForm", slug: w.form.slug });
+    const rc = dom.window.App.readCache;
+
+    // Live form shrinking to fewer steps clamps S.stepIndex instead of crashing.
+    rc.writePublicForm(w.form.slug, livePayload);
+    dom.window.sessionStorage.setItem(
+      `fp_draft_${w.form.slug}`,
+      JSON.stringify({ data: {}, step: 4 }),
+    );
+    const fewerSteps = {
+      ...livePayload,
+      form: {
+        ...livePayload.form,
+        steps: [{ id: "only", title: { en: "All", ar: "الكل" }, fields: ["email"] }],
+      },
+    };
+    dom.window.fetch = async () => ({ json: async () => fewerSteps });
+    await dom.window.App.form.init();
+    await settle();
+    const S = dom.window.App.form._state;
+    assert.equal(S.view, "form");
+    assert.ok(S.stepIndex < S.steps.length, "stepIndex clamped to live step count");
+
+    // form_not_found evicts cached public form and shows error instead of keeping stale cache.
+    rc.writePublicForm(w.form.slug, livePayload);
+    dom.window.fetch = async () => ({
+      json: async () => ({ ok: false, error: { code: "form_not_found", message: "Missing" } }),
+    });
+    await dom.window.App.form.init();
+    await settle();
+    assert.equal(S.view, "error", "form_not_found displays error view");
+    assert.equal(rc.readPublicForm(w.form.slug), null, "form_not_found evicts localStorage entry");
+
+    // Transient network error keeps cached non-reservation form usable.
+    rc.writePublicForm(w.form.slug, livePayload);
+    dom.window.fetch = async () => {
+      throw new Error("offline");
+    };
+    await dom.window.App.form.init();
+    await settle();
+    assert.equal(S.view, "form", "network error keeps cached non-reservation form");
+
+    // Corrupt cached form that throws during render is evicted and falls back cleanly to live.
+    const prefix = `fp_form_swr:${dom.window.APP_CONFIG.VERSION || "dev"}:`;
+    dom.window.localStorage.setItem(
+      prefix + w.form.slug,
+      JSON.stringify({
+        at: Date.now(),
+        used: Date.now(),
+        data: {
+          ok: true,
+          state: "open",
+          form: { slug: w.form.slug, title: "Broken", fields: [null], steps: [] },
+        },
+      }),
+    );
+    dom.window.fetch = async () => ({ json: async () => livePayload });
+    await dom.window.App.form.init();
+    await settle();
+    assert.equal(S.view, "form", "corrupt cached render recovered via live fetch");
+    assert.equal(p.$("h1").textContent, livePayload.form.title);
+  },
+);

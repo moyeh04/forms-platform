@@ -55,7 +55,7 @@
         S.mode = "auto";
         S.dayId = "";
         S.q = "";
-        V.reload();
+        V.reload("", false);
       },
     );
     sel.setAttribute("aria-label", "Form");
@@ -80,7 +80,8 @@
         onclick: function () {
           S.mode = m[0];
           if (m[0] === "day" && !S.dayId && d.days[0]) S.dayId = d.days[0].id;
-          V.reload();
+          V.applyView();
+          V.render();
         },
       },
       m[1],
@@ -113,7 +114,8 @@
         }),
         function (v) {
           S.dayId = v;
-          V.reload();
+          V.applyView();
+          V.render();
         },
       );
       sel.setAttribute("aria-label", "Day");
@@ -177,7 +179,7 @@
         },
       }),
       toolButton("refresh", "refresh", "Refresh", function () {
-        V.reload("Updated");
+        V.reload("Updated", true);
       }),
       toolButton("print", "printer", "Print or save as PDF", V.print),
     );
