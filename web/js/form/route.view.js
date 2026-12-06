@@ -135,15 +135,17 @@
   function bannerEl() {
     if (!S.banner) return null;
     var info = S.banner.kind === "info";
+    var text = S.banner.key ? t(S.banner.key, S.banner.params) : S.banner.text;
+    var action = typeof S.banner.action === "function" ? S.banner.action() : S.banner.action;
     return h(
       "div",
       {
         class: "banner" + (info ? " info" : ""),
         role: info ? "status" : "alert",
       },
-      S.banner.text,
+      text,
       " ",
-      S.banner.action || null,
+      action || null,
     );
   }
 
