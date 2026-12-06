@@ -11,6 +11,14 @@ const crypto = require("node:crypto");
 const zlib = require("node:zlib");
 const { bundleSource } = require("../../scripts/build/bundle-backend.js");
 
+let cachedBackendScript = null;
+function compiledBackend() {
+  if (!cachedBackendScript) {
+    cachedBackendScript = new vm.Script(bundleSource().code, { filename: "Code.gs" });
+  }
+  return cachedBackendScript;
+}
+
 /* ── Spreadsheet ─────────────────────────────────────────────── */
 
 const RANGE_FORMAT_METHODS = new Set([
@@ -978,8 +986,7 @@ function createWorld(options = {}) {
   sandbox.Math.random = () => (world.random ? world.random() : Math.random());
 
   const ctx = vm.createContext(sandbox);
-  const { code } = bundleSource();
-  vm.runInContext(code, ctx, { filename: "Code.gs" });
+  compiledBackend().runInContext(ctx);
 
   world.ctx = ctx;
   world.setNow = (ms) => {
