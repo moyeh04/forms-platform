@@ -126,11 +126,14 @@ flowchart LR
 The instructor page loads the rules in the same order as the dashboard: it
 checks no answers, but it reads the length of an access key from them.
 
-## Website (static files, no build step)
+## Website (unbundled in preview, bundled on publish)
 
-The site is published at the paths it has always had: the pages at the root,
-`web/js`, `web/css` and `web/img` under `assets/`, and `domain/` as
-`shared/`. `scripts/build/site-map.js` holds that mapping.
+Local preview (`pnpm run dev`) and the DOM tests serve the source files
+directly through `scripts/build/site-map.js`: the pages at the root, `web/js`,
+`web/css` and `web/img` under `assets/`, and `domain/` as `shared/`. Publishing
+(`pnpm run build:site`) bundles and minifies each page's styles and scripts
+into `_site/assets/bundles/`, inlines `window.APP_CONFIG`, and copies static
+images under `_site/assets/img/`.
 
 | File                                               | What it is                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                               |
 | -------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |

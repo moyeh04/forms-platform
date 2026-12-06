@@ -22,8 +22,8 @@ const HREF_ATTR = /\bhref="([^"]+)"/;
 const MEDIA_ATTR = /\bmedia="([^"]+)"/;
 const LOCAL_ASSET = /^(?:assets|shared)\/[^?#]+$/;
 const LOCAL_IMG_HREF = /(<link\b[^>]*\bhref=")(assets\/img\/[^"?#]+)"/g;
-const CSS_URL = /url\(\s*(['"]?)([^'")]+)\1\s*\)/g;
-const EXTERNAL_URL = /^(?:data:|https?:|\/\/|#)/;
+const CSS_COMMENT_OR_URL = /\/\*[\s\S]*?\*\/|url\(\s*(['"]?)([^'")]+)\1\s*\)/gi;
+const EXTERNAL_URL = /^(?:data:|https?:|\/\/|#)/i;
 const URL_PARTS = /^([^?#]*)(.*)$/;
 
 /**
@@ -68,7 +68,8 @@ function collectAssets(html) {
     const { rel, href, media } = parseLink(match[2]);
     if (rel !== "stylesheet" || !LOCAL_ASSET.test(href)) continue;
     if (media === "print") printCss.push(href);
-    else screenCss.push(href);
+    else if (!media || media === "all" || media === "screen") screenCss.push(href);
+    else throw new Error(`Unsupported stylesheet media "${media}" on ${href}.`);
   }
   for (const match of html.matchAll(SCRIPT_LINE)) {
     if (match[2] !== CONFIG_SRC) scripts.push(match[2]);
@@ -87,7 +88,8 @@ function collectAssets(html) {
  */
 function rewriteCssUrls(css, opts) {
   const cssDir = path.posix.dirname(opts.cssPath);
-  return css.replace(CSS_URL, (whole, _quote, rawUrl) => {
+  return css.replace(CSS_COMMENT_OR_URL, (whole, _quote, rawUrl) => {
+    if (rawUrl === undefined) return whole;
     const trimmed = rawUrl.trim();
     if (!trimmed || EXTERNAL_URL.test(trimmed)) return whole;
     const [, assetPart, suffix] = URL_PARTS.exec(trimmed);
@@ -96,7 +98,7 @@ function rewriteCssUrls(css, opts) {
       throw new Error(`${opts.cssPath}: url(${rawUrl}) leaves the site root.`);
     }
     const target = path.join(opts.output, resolved);
-    if (!fs.existsSync(target)) {
+    if (!fs.statSync(target, { throwIfNoEntry: false })?.isFile()) {
       throw new Error(`${opts.cssPath}: missing asset ${resolved} for url(${rawUrl}).`);
     }
     const hashIndex = suffix.indexOf("#");
@@ -138,7 +140,7 @@ function buildCssBundle(files, opts) {
  */
 function buildJsBundle(files, opts) {
   if (!files.length) return null;
-  const joined = files.map(readSource).join(";\n");
+  const joined = files.map(readSource).join("\n;\n");
   const { code } = esbuild.transformSync(joined, {
     loader: "js",
     minify: true,

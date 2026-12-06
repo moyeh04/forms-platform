@@ -235,8 +235,3 @@
     display: none;
   }
 }
-
-.step-title {
-  font-size: var(--fs-step);
-  margin-bottom: 4px;
-}
