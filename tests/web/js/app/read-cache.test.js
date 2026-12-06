@@ -326,16 +326,18 @@ test(
     dom.window.setTimeout = (fn, ms) => realSetTimeout(fn, ms >= 1000 ? 15 : ms);
     dom.window.clearTimeout = (id) => realClearTimeout(id);
 
+    const makeAbortErr = () =>
+      new dom.window.DOMException("The operation was aborted.", "AbortError");
     let fetchCalls = 0;
     dom.window.fetch = (_url, opts) => {
       fetchCalls++;
       return new Promise((_resolve, reject) => {
-        opts?.signal?.addEventListener("abort", () => reject(new Error("aborted")));
+        opts?.signal?.addEventListener("abort", () => reject(makeAbortErr()));
       });
     };
     await assert.rejects(
       () => dom.window.App.api.call({ action: "getForm", slug: form.slug }),
-      (e) => e.code === "timeout",
+      (e) => e.code === "timeout" && /took too long/i.test(e.message),
     );
     assert.equal(fetchCalls, 1, "timed-out read never retries");
 
@@ -352,10 +354,27 @@ test(
     ];
     await assert.rejects(
       () => dom.window.App.api.call({ action: "getForm", slug: form.slug }),
-      (e) => e.code === "timeout",
+      (e) => e.code === "timeout" && /took too long/i.test(e.message),
     );
     assert.equal(fetchCalls, 1, "hung boot prefetch did not trigger extra fetch");
     assert.equal(bootAborted, 1, "hung boot prefetch was aborted on timeout");
+
+    // Boot entry that self-aborts with DOMException (code === 20) still maps to 'timeout'.
+    dom.window.__FP_BOOT__ = [
+      {
+        action: "getForm",
+        slug: form.slug,
+        at: Date.now(),
+        timedOut: true,
+        abort: () => {},
+        promise: Promise.reject(makeAbortErr()),
+      },
+    ];
+    await assert.rejects(
+      () => dom.window.App.api.call({ action: "getForm", slug: form.slug }),
+      (e) => e.code === "timeout" && /took too long/i.test(e.message),
+    );
+    assert.equal(fetchCalls, 1, "self-timed-out boot entry never retries");
   },
 );
 

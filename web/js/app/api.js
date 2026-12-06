@@ -147,13 +147,13 @@
         new Promise(function (_resolve, reject) {
           timer = window.setTimeout(function () {
             timedOut = true;
-            abort?.();
             reject(apiError("timeout", TIMEOUT_MSG));
+            abort?.();
           }, ms);
         }),
       ]);
     } catch (e) {
-      if (e?.code) throw e;
+      if (e?.code === "not_configured" || e?.code === "timeout") throw e;
       var hitTimeout = timedOut || boot?.timedOut;
       throw apiError(hitTimeout ? "timeout" : "network", hitTimeout ? TIMEOUT_MSG : NETWORK_MSG);
     } finally {
