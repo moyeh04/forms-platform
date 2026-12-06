@@ -1,7 +1,7 @@
 /**
- * Bundles and minifies one HTML page's local CSS and JS into
- * `_site/assets/bundles/`, fingerprints CSS `url(...)` assets, inlines
- * `APP_CONFIG` plus a T=0 boot prefetcher in `<head>`, and stamps static links.
+ * Bundles and minifies each page's local CSS and JS into `_site/assets/bundles/`,
+ * fingerprints CSS `url(...)` and static links, inlines `APP_CONFIG` plus a T=0
+ * boot prefetcher, and minifies the final HTML without touching script/style blocks.
  */
 const fs = require("node:fs");
 const path = require("node:path");
@@ -15,41 +15,44 @@ const CONFIG_SRC = "assets/js/config.js";
 const JS_TARGET = ["es2020"];
 const BOOT_TIMEOUT_MS = 30000;
 
-const LINK_LINE = /([ \t]*)(<link\b[^>]*>)(\r?\n?)/g;
-const SCRIPT_LINE =
-  /([ \t]*)<script\b[^>]*\bsrc="((?:assets|shared)\/[^"?#]+)"[^>]*><\/script>(\r?\n?)/g;
-const HEAD_CLOSE = /([ \t]*)<\/head>/i;
-const REL_ATTR = /\brel="([^"]+)"/;
-const HREF_ATTR = /\bhref="([^"]+)"/;
-const MEDIA_ATTR = /\bmedia="([^"]+)"/;
+const LINK_TAG = /<link\b[^>]*>/g;
+const SCRIPT_TAG = /<script\b[^>]*\bsrc="((?:assets|shared)\/[^"?#]+)"[^>]*><\/script>/g;
 const LOCAL_ASSET = /^(?:assets|shared)\/[^?#]+$/;
 const LOCAL_IMG_HREF = /(<link\b[^>]*\bhref=")(assets\/img\/[^"?#]+)"/g;
 const CSS_COMMENT_OR_URL = /\/\*[\s\S]*?\*\/|url\(\s*(['"]?)([^'")]+)\1\s*\)/gi;
 const EXTERNAL_URL = /^(?:data:|https?:|\/\/|#)/i;
-const URL_PARTS = /^([^?#]*)(.*)$/;
-const UNSAFE_INLINE_SCRIPT = /<\/script|<!--/i;
+const INLINE_ESC = { "<": "\\u003c", "\u2028": "\\u2028", "\u2029": "\\u2029" };
+const TAG_BODY = `(?:"[^"]*"|'[^']*'|[^>"'])*`;
+const HTML_TOKEN = new RegExp(
+  `<(script|style|pre|textarea)(?=[\\s>])${TAG_BODY}>[\\s\\S]*?</\\1\\s*>|` +
+    `<!--[\\s\\S]*?-->|<[!/?a-zA-Z]${TAG_BODY}>`,
+  "gi",
+);
+const TAG_ATTR_OR_WS = /("[^"]*"|'[^']*')|\s+/g;
+const STRUCT_TAG = new RegExp(
+  "^<\\/?(?:!doctype|html|head|body|meta|link|title|script|style|noscript|main|div|footer|" +
+    "header|nav|section|article|aside|p|ul|ol|li|table|t(?:head|body|foot|r|d|h)|form|" +
+    "fieldset|h[1-6]|br|hr|pre|blockquote)(?=[\\s/>])",
+  "i",
+);
 
 const BOOT_PREFETCH_BY_PAGE = {
   "index.html":
-    "var q=new URLSearchParams(window.location.search);" +
-    'var s=(q.get("f")||window.location.hash.replace("#","")||"").trim();' +
-    'if(s)send("getForm",{slug:s},{action:"getForm",slug:s});',
+    'var q=new URLSearchParams(window.location.search),s=(q.get("f")||window.location.hash' +
+    '.replace("#","")||"").trim();if(s)send("getForm",{slug:s},{action:"getForm",slug:s});',
   "admin.html":
-    'var pin=window.sessionStorage.getItem("fp_admin_pin")||"";if(!pin)return;' +
-    'var dev="";try{dev=window.localStorage.getItem("fp_admin_device")||"";}catch{}' +
-    "var adm={pin:pin,device:dev};" +
-    'var h=(window.location.hash||"").replace(/^#\\/?/,"").split("/").filter(Boolean);' +
-    'if(!h.length||h[0]==="clients"||h[0]==="lists")' +
-    'send("admin.forms.list",{pin:pin,device:dev},{action:"admin.forms.list",admin:adm});' +
-    'else if(h[0]==="f"&&h[1]&&h[2]!=="settings"&&h[2]!=="questions"&&h[2]!=="timetable"){' +
-    "var slug=decodeURIComponent(h[1]);" +
-    'send("admin.submissions",{slug:slug,pin:pin,device:dev},' +
-    '{action:"admin.submissions",slug:slug,admin:adm});}',
+    'var pin=window.sessionStorage.getItem("fp_admin_pin")||"";if(!pin)return;var dev="";' +
+    'try{dev=window.localStorage.getItem("fp_admin_device")||"";}catch{}var adm={pin:pin,' +
+    'device:dev},h=(window.location.hash||"").replace(/^#\\/?/,"").split("/").filter(Boolean);' +
+    'if(!h.length||h[0]==="clients"||h[0]==="lists")send("admin.forms.list",{pin:pin,device:dev}' +
+    ',{action:"admin.forms.list",admin:adm});else if(h[0]==="f"&&h[1]&&h[2]!=="settings"&&' +
+    'h[2]!=="questions"&&h[2]!=="timetable"){var slug=decodeURIComponent(h[1]);send(' +
+    '"admin.submissions",{slug:slug,pin:pin,device:dev},{action:"admin.submissions",slug:slug,' +
+    "admin:adm});}",
   "viewer.html":
-    'var q=new URLSearchParams(window.location.search);var t=q.get("t")||"";if(!t)return;' +
-    'var f=q.get("f")||"";var k="";' +
-    'try{k=window.sessionStorage.getItem("fp_viewer_key_"+t)||"";}catch{}' +
-    'var body={action:"viewer.open",token:t};if(f)body.slug=f;if(k)body.accessKey=k;' +
+    'var q=new URLSearchParams(window.location.search),t=q.get("t")||"";if(!t)return;' +
+    'var f=q.get("f")||"",k="";try{k=window.sessionStorage.getItem("fp_viewer_key_"+t)||"";}' +
+    'catch{}var body={action:"viewer.open",token:t};if(f)body.slug=f;if(k)body.accessKey=k;' +
     'send("viewer.open",{token:t,slug:f,key:k},body);',
 };
 
@@ -71,31 +74,28 @@ function readSource(publishedPath) {
  */
 function parseLink(tag) {
   return {
-    rel: REL_ATTR.exec(tag)?.[1] || "",
-    href: HREF_ATTR.exec(tag)?.[1] || "",
-    media: MEDIA_ATTR.exec(tag)?.[1] || "",
+    rel: /\brel="([^"]+)"/.exec(tag)?.[1] || "",
+    href: /\bhref="([^"]+)"/.exec(tag)?.[1] || "",
+    media: /\bmedia="([^"]+)"/.exec(tag)?.[1] || "",
   };
 }
 
 /**
  * Collects a page's local stylesheets and scripts in document order.
  * @param {string} html Source page HTML.
- * @return {{screenCss: !Array<string>, printCss: !Array<string>,
- *     scripts: !Array<string>}} Asset paths to bundle.
+ * @return {{screenCss: !Array<string>, printCss: !Array<string>, scripts: !Array<string>}} Assets.
  */
 function collectAssets(html) {
-  const screenCss = [];
-  const printCss = [];
-  const scripts = [];
-  for (const match of html.matchAll(LINK_LINE)) {
-    const { rel, href, media } = parseLink(match[2]);
+  const [screenCss, printCss, scripts] = [[], [], []];
+  for (const match of html.matchAll(LINK_TAG)) {
+    const { rel, href, media } = parseLink(match[0]);
     if (rel !== "stylesheet" || !LOCAL_ASSET.test(href)) continue;
     if (media === "print") printCss.push(href);
     else if (!media || media === "all" || media === "screen") screenCss.push(href);
     else throw new Error(`Unsupported stylesheet media "${media}" on ${href}.`);
   }
-  for (const match of html.matchAll(SCRIPT_LINE)) {
-    if (match[2] !== CONFIG_SRC) scripts.push(match[2]);
+  for (const match of html.matchAll(SCRIPT_TAG)) {
+    if (match[1] !== CONFIG_SRC) scripts.push(match[1]);
   }
   return { screenCss, printCss, scripts };
 }
@@ -103,8 +103,7 @@ function collectAssets(html) {
 /**
  * Rewrites local `url(...)` paths in CSS to fingerprinted bundle-relative paths.
  * @param {string} css Stylesheet text.
- * @param {{cssPath: string, output: string,
- *     hash: function(...(string|!Buffer)): string}} opts Rewriting context.
+ * @param {{cssPath: string, output: string, hash: !Function}} opts Rewriting context.
  * @return {string} Rewritten CSS.
  */
 function rewriteCssUrls(css, opts) {
@@ -113,7 +112,7 @@ function rewriteCssUrls(css, opts) {
     if (rawUrl === undefined) return whole;
     const trimmed = rawUrl.trim();
     if (!trimmed || EXTERNAL_URL.test(trimmed)) return whole;
-    const [, assetPart, suffix] = URL_PARTS.exec(trimmed);
+    const [, assetPart, suffix] = /^([^?#]*)(.*)$/.exec(trimmed);
     const resolved = path.posix.normalize(path.posix.join(cssDir, assetPart));
     if (resolved.startsWith("..")) {
       throw new Error(`${opts.cssPath}: url(${rawUrl}) leaves the site root.`);
@@ -122,8 +121,7 @@ function rewriteCssUrls(css, opts) {
     if (!fs.statSync(target, { throwIfNoEntry: false })?.isFile()) {
       throw new Error(`${opts.cssPath}: missing asset ${resolved} for url(${rawUrl}).`);
     }
-    const hashIndex = suffix.indexOf("#");
-    const fragment = hashIndex === -1 ? "" : suffix.slice(hashIndex);
+    const fragment = suffix.includes("#") ? suffix.slice(suffix.indexOf("#")) : "";
     const rel = path.posix.relative(BUNDLES_DIR, resolved);
     return `url("${rel}?v=${opts.hash(fs.readFileSync(target))}${fragment}")`;
   });
@@ -132,8 +130,7 @@ function rewriteCssUrls(css, opts) {
 /**
  * Concatenates, minifies, and writes one CSS or JS bundle.
  * @param {!Array<string>} files Published asset paths in order.
- * @param {{output: string, name: string, loader: string,
- *     hash: function(...(string|!Buffer)): string}} opts Bundle options.
+ * @param {{output: string, name: string, loader: string, hash: !Function}} opts Bundle options.
  * @return {?{published: string, stamp: string}} Bundle metadata, or null.
  */
 function buildBundle(files, opts) {
@@ -156,10 +153,7 @@ function buildBundle(files, opts) {
  * @return {string} The inline `<script>` tag.
  */
 function inlineConfigTag(config) {
-  const json = JSON.stringify(config)
-    .replace(/</g, "\\u003c")
-    .replace(/\u2028/g, "\\u2028")
-    .replace(/\u2029/g, "\\u2029");
+  const json = JSON.stringify(config).replace(/[<\u2028\u2029]/g, (ch) => INLINE_ESC[ch]);
   return `<script>window.APP_CONFIG=${json};window.App=window.App||{};</script>`;
 }
 
@@ -172,48 +166,40 @@ function bootPrefetchTag(page) {
   const body = BOOT_PREFETCH_BY_PAGE[page];
   if (!body) return "";
   const src =
-    "(function(){try{" +
-    'var c=window.APP_CONFIG,u=c&&c.API_URL;if(!u||typeof fetch!=="function"||!window.location)' +
-    "return;var b=(window.__FP_BOOT__=[]);" +
-    "var send=function(action,meta,payload){" +
-    'var o={method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},' +
-    'body:JSON.stringify(payload),redirect:"follow"};' +
-    'var ac=typeof AbortController==="function"?new AbortController():null;' +
-    "var entry=Object.assign({action:action,at:Date.now(),timedOut:false},meta);" +
-    "if(ac){o.signal=ac.signal;entry.abort=function(){ac.abort();};}" +
-    'var tm=ac&&typeof setTimeout==="function"?setTimeout(function(){' +
-    `entry.timedOut=true;ac.abort();},${BOOT_TIMEOUT_MS}):0;` +
-    'var done=function(){if(tm&&typeof clearTimeout==="function")clearTimeout(tm);};' +
-    "var req=fetch(u,o);req.then(done,done);entry.promise=req;b.push(entry);};" +
-    body +
-    "}catch{}})();";
+    '(function(){try{var c=window.APP_CONFIG,u=c&&c.API_URL;if(!u||typeof fetch!=="function"||' +
+    "!window.location)return;var b=(window.__FP_BOOT__=[]);var send=function(action,meta,payload)" +
+    '{var o={method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},' +
+    'body:JSON.stringify(payload),redirect:"follow"};var ac=typeof AbortController==="function"' +
+    "?new AbortController():null;var entry=Object.assign({action:action,at:Date.now()," +
+    "timedOut:false},meta);if(ac){o.signal=ac.signal;entry.abort=function(){ac.abort();};}" +
+    `var tm=ac&&typeof setTimeout==="function"?setTimeout(function(){entry.timedOut=true;` +
+    `ac.abort();},${BOOT_TIMEOUT_MS}):0;var done=function(){if(tm&&typeof clearTimeout===` +
+    '"function")clearTimeout(tm);};var req=fetch(u,o);req.then(done,done);entry.promise=req;' +
+    `b.push(entry);};${body}}catch{}})();`;
   const { code } = esbuild.transformSync(src, { loader: "js", minify: true, target: JS_TARGET });
   const out = code.trim();
-  if (UNSAFE_INLINE_SCRIPT.test(out)) throw new Error(`Unsafe inline boot script for ${page}.`);
+  if (/<\/script|<!--/i.test(out)) throw new Error(`Unsafe inline boot script for ${page}.`);
   return `<script>${out}</script>`;
 }
 
 /**
  * Replaces a page's local stylesheet `<link>` tags with its bundled links.
  * @param {string} html Page HTML.
- * @param {{screen: ?{published: string, stamp: string},
- *     print: ?{published: string, stamp: string}}} bundles Built CSS bundles.
+ * @param {{screen: ?Object, print: ?Object}} bundles Built CSS bundles.
  * @return {string} Updated HTML.
  */
 function rewriteLinks(html, bundles) {
-  let placedScreen = false;
-  let placedPrint = false;
-  return html.replace(LINK_LINE, (whole, indent, tag, eol) => {
+  let [placedScreen, placedPrint] = [false, false];
+  return html.replace(LINK_TAG, (tag) => {
     const { rel, href, media } = parseLink(tag);
-    if (rel !== "stylesheet" || !LOCAL_ASSET.test(href)) return whole;
+    if (rel !== "stylesheet" || !LOCAL_ASSET.test(href)) return tag;
     const isPrint = media === "print";
     const target = isPrint ? bundles.print : bundles.screen;
     if ((isPrint ? placedPrint : placedScreen) || !target) return "";
     if (isPrint) placedPrint = true;
     else placedScreen = true;
-    const addr = `${target.published}?v=${target.stamp}`;
     const mediaAttr = isPrint ? ' media="print"' : "";
-    return `${indent}<link rel="stylesheet" href="${addr}"${mediaAttr} />${eol}`;
+    return `<link rel="stylesheet" href="${target.published}?v=${target.stamp}"${mediaAttr} />`;
   });
 }
 
@@ -221,48 +207,56 @@ function rewriteLinks(html, bundles) {
  * Injects inline `APP_CONFIG` and the boot prefetcher into `<head>`, drops
  * `config.js`, and collapses all other local scripts into one deferred bundle.
  * @param {string} html Page HTML.
- * @param {{page: string, js: ?{published: string, stamp: string}}} bundles Built JS bundle.
+ * @param {{page: string, js: ?Object}} bundles Built JS bundle.
  * @param {{API_URL: string, VERSION: string}} config Page configuration.
  * @return {string} Updated HTML.
  */
 function rewriteScripts(html, bundles, config) {
   let placedJs = false;
-  const boot = bootPrefetchTag(bundles.page);
-  const headInject = `${inlineConfigTag(config)}${boot ? "\n    " + boot : ""}`;
-  const withHead = html.replace(HEAD_CLOSE, (_m, indent) => {
-    return `${indent}  ${headInject}\n${indent}</head>`;
-  });
-  return withHead.replace(SCRIPT_LINE, (_whole, indent, src, eol) => {
+  const headInject = `${inlineConfigTag(config)}${bootPrefetchTag(bundles.page)}`;
+  const withHead = html.replace(/<\/head>/i, () => `${headInject}</head>`);
+  return withHead.replace(SCRIPT_TAG, (_whole, src) => {
     if (src === CONFIG_SRC || placedJs || !bundles.js) return "";
     placedJs = true;
-    const srcUrl = `${bundles.js.published}?v=${bundles.js.stamp}`;
-    return `${indent}<script defer src="${srcUrl}"></script>${eol}`;
+    return `<script defer src="${bundles.js.published}?v=${bundles.js.stamp}"></script>`;
   });
 }
 
 /**
- * Stamps local static image and manifest `<link>` hrefs with `?v=`.
- * @param {string} html Page HTML.
- * @param {string} output Package folder.
- * @param {function(...(string|!Buffer)): string} hash Content fingerprinter.
- * @return {string} Updated HTML.
+ * Strips HTML comments and collapses redundant whitespace while keeping
+ * `<script>`, `<style>`, `<pre>`, and `<textarea>` blocks verbatim.
+ * @param {string} html Built HTML text.
+ * @return {string} Minified HTML text.
  */
-function stampStaticLinks(html, output, hash) {
-  return html.replace(LOCAL_IMG_HREF, (_whole, prefix, file) => {
-    return `${prefix}${file}?v=${hash(fs.readFileSync(path.join(output, file)))}"`;
-  });
+function minifyHtml(html) {
+  const parts = [];
+  let [text, pos, prevStruct] = ["", 0, true];
+  for (const m of html.matchAll(HTML_TOKEN)) {
+    text += html.slice(pos, m.index);
+    pos = m.index + m[0].length;
+    if (m[0].startsWith("<!--")) continue;
+    const curStruct = STRUCT_TAG.test(m[0]);
+    const ws = /^\s+$/.test(text);
+    if (text && (!ws || (parts.length && (!/[\r\n]/.test(text) || (!prevStruct && !curStruct))))) {
+      const collapsed = text.replace(/\s+/g, " ");
+      parts.push(parts.length ? collapsed : collapsed.trimStart());
+    }
+    [text, prevStruct] = ["", curStruct];
+    parts.push(m[1] ? m[0] : m[0].replace(TAG_ATTR_OR_WS, (w, q) => q || " ").replace(/ >$/, ">"));
+  }
+  text += html.slice(pos);
+  if (text && !/^\s+$/.test(text)) parts.push(text.replace(/\s+/g, " "));
+  return parts.join("");
 }
 
 /**
  * Builds and writes the CSS and JS bundles for one page.
  * @param {string} page Page file name such as `index.html`.
- * @param {{output: string, hash: function(...(string|!Buffer)): string}} opts Build options.
- * @return {{page: string, html: string, screen: ?Object, print: ?Object,
- *     js: ?Object}} Source page and bundle metadata.
+ * @param {{output: string, hash: !Function}} opts Build options.
+ * @return {{page: string, html: string, screen: ?Object, print: ?Object, js: ?Object}} Bundles.
  */
 function bundlePageAssets(page, opts) {
-  const html = readSource(page);
-  const name = path.basename(page, ".html");
+  const [html, name] = [readSource(page), path.basename(page, ".html")];
   const assets = collectAssets(html);
   fs.mkdirSync(path.join(opts.output, BUNDLES_DIR), { recursive: true });
   return {
@@ -275,17 +269,19 @@ function bundlePageAssets(page, opts) {
 }
 
 /**
- * Renders the final built HTML for one bundled page.
- * @param {{page: string, html: string, screen: ?Object, print: ?Object,
- *     js: ?Object}} bundled Result of `bundlePageAssets`.
- * @param {{output: string, config: {API_URL: string, VERSION: string},
- *     hash: function(...(string|!Buffer)): string}} opts Render options.
+ * Renders the final minified HTML for one bundled page.
+ * @param {!Object} bundled Result of `bundlePageAssets`.
+ * @param {{output: string, config: !Object, hash: !Function}} opts Render options.
  * @return {string} Built HTML for `_site/`.
  */
 function renderPage(bundled, opts) {
-  const withLinks = rewriteLinks(bundled.html, bundled);
-  const withScripts = rewriteScripts(withLinks, bundled, opts.config);
-  return stampStaticLinks(withScripts, opts.output, opts.hash);
+  const withScripts = rewriteScripts(rewriteLinks(bundled.html, bundled), bundled, opts.config);
+  const stamped = withScripts.replace(
+    LOCAL_IMG_HREF,
+    (_w, prefix, file) =>
+      `${prefix}${file}?v=${opts.hash(fs.readFileSync(path.join(opts.output, file)))}"`,
+  );
+  return minifyHtml(stamped);
 }
 
 module.exports = {
@@ -293,6 +289,7 @@ module.exports = {
   bootPrefetchTag,
   bundlePageAssets,
   inlineConfigTag,
+  minifyHtml,
   renderPage,
   rewriteCssUrls,
 };
