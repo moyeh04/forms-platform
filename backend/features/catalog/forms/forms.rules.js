@@ -85,6 +85,8 @@ var FormsRules = (function () {
   function normalizeRules_(current, next) {
     var merged = Object.assign({}, current || {}, next || {});
     cleanLists_(merged);
+    if (merged.uniqueBy !== undefined) merged.uniqueBy = String(merged.uniqueBy || "").trim();
+    if (merged.uniqueLink !== undefined) merged.uniqueLink = !!merged.uniqueLink;
     if (merged.teamSize !== undefined) cleanTeamSize_(merged, current, next);
     if (merged.sizeAlerts !== undefined) cleanSizeAlerts_(merged);
     return merged;

@@ -378,3 +378,178 @@ test("Admin: admin.submissions includes the form alongside submissions and trans
   assert.equal(reply.submissions.length, 1);
   assert.deepEqual(reply.transfers, []);
 });
+
+test("Submit: clearing uniqueBy lets the same leader submit multiple tasks", () => {
+  const w = boot("task_submission", {
+    rules: {
+      uniqueBy: "",
+      uniqueAcrossForm: true,
+      transfers: true,
+    },
+  });
+  const linkA = `https://docs.google.com/presentation/d/${ID("a")}/edit`;
+  const linkB = `https://docs.google.com/presentation/d/${ID("b")}/edit`;
+  const linkC = `https://docs.google.com/presentation/d/${ID("c")}/edit`;
+  const first = w.submit(team({ title: "Task 1", link: linkA }));
+  const second = w.submit(team({ title: "Task 2", link: linkB }));
+  const sharedMember = w.submit(team({ leader_code: "4231001", title: "Task 3", link: linkC }));
+  assert.equal(first.ok, true);
+  assert.equal(second.ok, true);
+  assert.equal(
+    sharedMember.ok,
+    true,
+    "uniqueAcrossForm and transfers stay off while uniqueBy is empty",
+  );
+  assert.notEqual(first.ref, second.ref);
+  assert.notEqual(first.key, second.key);
+  assert.equal(w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions.length, 3);
+});
+
+test(
+  "Submit: uniqueLink refuses the same Drive file across URL formats, allows " +
+    "own edits and blank optional links, and frees cancelled links",
+  () => {
+    const w = boot("task_submission", {
+      rules: { uniqueBy: "", uniqueLink: true },
+    });
+    const fileA = ID("a");
+    const fileB = ID("b");
+    const first = w.submit(
+      team({
+        title: "Task 1",
+        link: `https://docs.google.com/presentation/d/${fileA}/edit?usp=sharing`,
+      }),
+    );
+    assert.equal(first.ok, true);
+
+    // Same Drive file via /file/d/ and /open?id= must collide with the first submission.
+    const dupSlides = w.submit(
+      team({
+        leader_code: "4231001",
+        members: [],
+        title: "Task 1 Copy",
+        link: `https://drive.google.com/file/d/${fileA}/view?usp=drive_link`,
+      }),
+    );
+    assert.equal(dupSlides.error.code, "duplicate_link");
+    assert.equal(dupSlides.error.details.field, "link");
+
+    const dupOpen = w.submit(
+      team({
+        leader_code: "4231002",
+        members: [],
+        title: "Task 1 Open",
+        link: `https://drive.google.com/open?id=${fileA}`,
+      }),
+    );
+    assert.equal(dupOpen.error.code, "duplicate_link");
+
+    // Different Drive file and different-case Drive ID succeed for the same leader.
+    const second = w.submit(
+      team({
+        title: "Task 2",
+        link: `https://docs.google.com/presentation/d/${fileB}/edit`,
+      }),
+    );
+    assert.equal(second.ok, true);
+
+    const upperCaseId = w.submit(
+      team({
+        title: "Task 2 Upper",
+        link: `https://docs.google.com/presentation/d/${ID("A")}/edit`,
+      }),
+    );
+    assert.equal(upperCaseId.ok, true, "Google Drive IDs are case-sensitive");
+
+    // Editing the first submission keeps its own link, but refuses the second's link.
+    const editOwn = w.api({
+      action: "update",
+      slug: w.form.slug,
+      key: first.key,
+      data: team({
+        title: "Task 1 Revised",
+        link: `https://docs.google.com/presentation/d/${fileA}/view`,
+      }),
+    });
+    assert.equal(editOwn.ok, true);
+
+    const editClash = w.api({
+      action: "update",
+      slug: w.form.slug,
+      key: first.key,
+      data: team({
+        title: "Task 1 Clashing",
+        link: `https://docs.google.com/presentation/d/${fileB}/edit`,
+      }),
+    });
+    assert.equal(editClash.error.code, "duplicate_link");
+
+    const rows = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions;
+    const adminClash = w.admin({
+      action: "admin.submission.update",
+      slug: w.form.slug,
+      submissionId: rows[0].id,
+      patch: {
+        data: team({
+          title: "Task 1 Admin Clash",
+          link: `https://drive.google.com/file/d/${fileB}/view`,
+        }),
+      },
+    });
+    assert.equal(adminClash.error.code, "duplicate_link");
+
+    // Cancelling releases the Drive link so it can be submitted again.
+    assert.equal(w.api({ action: "remove", slug: w.form.slug, key: first.key }).ok, true);
+    const reused = w.submit(
+      team({
+        title: "Task 1 Again",
+        link: `https://docs.google.com/presentation/d/${fileA}/edit`,
+      }),
+    );
+    assert.equal(reused.ok, true);
+
+    // Optional Drive links left empty never collide with each other.
+    const teams = boot("team_registration", {
+      rules: { uniqueBy: "", uniqueLink: true },
+    });
+    assert.equal(teams.submit(team({ title: "Project 1", members: [] })).ok, true);
+    assert.equal(teams.submit(team({ title: "Project 2", members: [] })).ok, true);
+  },
+);
+
+test("Forms: a key-booking reservation keeps uniqueBy on the code field", () => {
+  const w = boot("team_registration");
+  const res = w.admin({
+    action: "admin.forms.create",
+    type: "reservation",
+    title: "Booking 1",
+    term: "Fall 2027",
+  }).form;
+  w.admin({
+    action: "admin.forms.update",
+    id: res.id,
+    patch: { rules: { uniqueBy: "" } },
+  });
+  assert.equal(w.admin({ action: "admin.forms.get", id: res.id }).form.rules.uniqueBy, "");
+
+  const enabled = w.admin({
+    action: "admin.forms.update",
+    id: res.id,
+    patch: { keyBooking: { enabled: true, source: w.form.id } },
+  }).form;
+  assert.equal(enabled.rules.uniqueBy, "leader_code");
+
+  const kept = w.admin({
+    action: "admin.forms.update",
+    id: res.id,
+    patch: { rules: { uniqueBy: "" } },
+  }).form;
+  assert.equal(kept.rules.uniqueBy, "leader_code");
+
+  const nonCode = w.admin({
+    action: "admin.forms.update",
+    id: res.id,
+    patch: { rules: { uniqueBy: "title" } },
+  }).form;
+  assert.equal(nonCode.rules.uniqueBy, "leader_code");
+});

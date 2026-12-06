@@ -77,6 +77,44 @@ var ResponsesRules = (function () {
   }
 
   /**
+   * Gives the canonical key of a Google Drive link: its Drive file or folder
+   * id when parsed, or the trimmed link text.
+   *
+   * @param {*} raw The link value.
+   * @return {string} The canonical key, or an empty string when absent.
+   */
+  function driveLinkKey_(raw) {
+    var trimmed = String(raw == null ? "" : raw).trim();
+    if (!trimmed) return "";
+    var parsed = Rules.parseDriveLink(trimmed);
+    return parsed.ok ? parsed.id : trimmed;
+  }
+
+  /**
+   * Refuses a Drive link whose file or folder id another live submission
+   * already used in the same question.
+   *
+   * @param {!Object} form The form.
+   * @param {!Object} data The answers.
+   * @param {!Array<!Object>} others The other submissions.
+   * @throws {ApiError} `duplicate_link`, with the `field` that clashed.
+   */
+  function checkUniqueLinks_(form, data, others) {
+    (form.fields || []).forEach(function (f) {
+      if (f.type !== "drive_link" || f.enabled === false) return;
+      var wanted = driveLinkKey_(data[f.id]);
+      if (!wanted) return;
+      others.forEach(function (r) {
+        if (driveLinkKey_(r.data[f.id]) === wanted) {
+          ApiError.fail("duplicate_link", "This Google Drive link is already submitted.", {
+            field: f.id,
+          });
+        }
+      });
+    });
+  }
+
+  /**
    * Refuses a slot whose day is over or whose time has started, unless it
    * is the slot the booking already holds, so an old booking can still be
    * edited.
@@ -125,7 +163,8 @@ var ResponsesRules = (function () {
 
   /**
    * Checks a submission against the limits of its form: how many, unique
-   * values, members in one team only, and room in its slot.
+   * values, members in one team only, unique Drive links, and room in its
+   * slot.
    *
    * @param {!Object} form The form.
    * @param {!Object} data The answers.
@@ -140,7 +179,8 @@ var ResponsesRules = (function () {
     var rules = form.rules || {};
     checkFull_(rules, others, selfId);
     checkUnique_(rules, data, others);
-    if (rules.uniqueAcrossForm) checkMembers_(form, data, others);
+    if (rules.uniqueBy && rules.uniqueAcrossForm) checkMembers_(form, data, others);
+    if (rules.uniqueLink) checkUniqueLinks_(form, data, others);
     var self = rows.find(function (r) {
       return r.id === selfId;
     });
