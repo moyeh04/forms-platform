@@ -6,8 +6,9 @@ const path = require("node:path");
 const vm = require("node:vm");
 const { spawnSync } = require("node:child_process");
 const crypto = require("node:crypto");
+const { JSDOM } = require("jsdom");
 const { apiUrl, buildSite } = require("../../../scripts/build/build-site.js");
-const { inlineConfigTag } = require("../../../scripts/build/bundle-page.js");
+const { inlineConfigTag, minifyHtml } = require("../../../scripts/build/bundle-page.js");
 
 const root = path.resolve(__dirname, "..", "..", "..");
 
@@ -305,6 +306,45 @@ test(
     assert.equal(escaped.includes("\u2028"), false, "U+2028 is escaped in inline config");
     assert.equal(escaped.includes("\u2029"), false, "U+2029 is escaped in inline config");
     assert.ok(escaped.includes("\\u2028\\u2029"));
+
+    const rawHtml = [
+      "<!-- leading comment -->",
+      "<!doctype html>",
+      '<html lang="en">',
+      "  <head>",
+      "    <!-- head\n comment -->",
+      '    <link rel="preload" as="style" href="https://example.com" onload="a = 1;\n b = 2;" />',
+      "    <style>",
+      "      /* <!-- keep css comment --> */",
+      '      a { content: "  x  "; }',
+      "    </style>",
+      "    <script>",
+      "      // <!-- keep js comment -->",
+      '      const s = "<div>  keep  </div>";',
+      "    </script>",
+      "  </head>",
+      "  <body>",
+      '    <p title="  keep  ">Built with <span>hi</span> by',
+      '      <a href="/x"',
+      "        >Name</a",
+      "      ></p>",
+      "    <span>a</span> <span>b</span>",
+      "    <pre>  keep\n  indent  </pre>",
+      "  </body>",
+      "</html>",
+      "",
+    ].join("\n");
+    const minHtml = minifyHtml(rawHtml);
+    assert.equal(minHtml.includes("leading comment"), false, "strips leading HTML comment");
+    assert.equal(minHtml.includes("head\n comment"), false, "strips multi-line HTML comment");
+    assert.ok(minHtml.includes("/* <!-- keep css comment --> */"), "preserves style block");
+    assert.ok(minHtml.includes('const s = "<div>  keep  </div>";'), "preserves script strings");
+    assert.ok(minHtml.includes("// <!-- keep js comment -->"), "preserves comments inside script");
+    assert.ok(minHtml.includes('title="  keep  "'), "preserves quoted attribute whitespace");
+    assert.ok(minHtml.includes('onload="a = 1;\n b = 2;"'), "preserves quoted onload handler");
+    assert.ok(minHtml.includes('by <a href="/x">Name</a>'), "preserves inline space and tag close");
+    assert.ok(minHtml.includes("<span>a</span> <span>b</span>"), "preserves inline tag spacing");
+    assert.ok(minHtml.includes("<pre>  keep\n  indent  </pre>"), "preserves pre block verbatim");
   },
 );
 
@@ -422,6 +462,59 @@ test(
           }
         }
       });
+    }
+
+    const pageUrls = {
+      "index.html": "http://localhost/index.html?f=demo-form",
+      "admin.html": "http://localhost/admin.html#/",
+      "viewer.html": "http://localhost/viewer.html?t=tok-1",
+    };
+    for (const [page, url] of Object.entries(pageUrls)) {
+      const html = fs.readFileSync(path.join(output, page), "utf8");
+      assert.equal(html.includes("<!--"), false, `${page} strips HTML comments`);
+      const dom = new JSDOM(html, { url, runScripts: "outside-only" });
+      t.after(() => dom.window.close());
+      const { window } = dom;
+      const { document } = window;
+      assert.equal(document.doctype?.name, "html", `${page} parses html5 doctype`);
+      assert.ok(document.querySelector("#app"), `${page} parses #app root`);
+      assert.equal(
+        document.querySelector("footer")?.textContent.replace(/\s+/g, " ").trim(),
+        "Built with ❤️ by Mohamed Yehia",
+        `${page} preserves footer text spacing`,
+      );
+      const fontLink = document.querySelector('link[rel="preload"][as="style"]');
+      assert.ok(fontLink, `${page} parses preload font link`);
+      vm.runInNewContext(`(function(){${fontLink.getAttribute("onload")}})`).call(fontLink);
+      assert.equal(fontLink.rel, "stylesheet", `${page} font onload flips rel to stylesheet`);
+      assert.equal(fontLink.onload, null, `${page} font onload clears handler`);
+
+      window.localStorage.setItem("fp_theme", "dark");
+      if (page === "admin.html") window.sessionStorage.setItem("fp_admin_pin", "4321");
+      const sent = [];
+      window.fetch = async (_u, o) => {
+        sent.push(JSON.parse(o.body));
+        return { ok: true, json: async () => ({ ok: true }) };
+      };
+      let started = 0;
+      window.App = {
+        admin: { start: () => started++ },
+        viewer: { start: () => started++ },
+      };
+      const inlineScripts = [...document.querySelectorAll("script:not([src])")];
+      assert.ok(inlineScripts.length >= 3, `${page} has inline head/body scripts`);
+      for (const s of inlineScripts) window.eval(s.textContent);
+      assert.equal(
+        document.documentElement.getAttribute("data-theme"),
+        "dark",
+        `${page} inline theme script applies fp_theme`,
+      );
+      assert.equal(window.APP_CONFIG.API_URL, env.API_URL, `${page} inline APP_CONFIG runs`);
+      assert.equal(sent.length, 1, `${page} inline boot prefetcher fires in JSDOM`);
+      if (page !== "index.html") {
+        document.dispatchEvent(new window.Event("DOMContentLoaded"));
+        assert.equal(started, 1, `${page} inline DOMContentLoaded startup runs cleanly`);
+      }
     }
   },
 );
