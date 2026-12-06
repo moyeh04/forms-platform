@@ -250,23 +250,20 @@ test(
     };
     w.admin({ action: "admin.forms.update", id: form.id, patch: { status: "open", slots } });
     const cacheKey = "sc:slots:" + form.id;
+    const bookingData = (code, time) => ({
+      email: `student${code}@example.com`,
+      leader_name: "أحمد محمد محمود أحمد",
+      leader_code: code,
+      phone: "01012345678",
+      major: "حاسبات",
+      level: "صفر / الأولى",
+      section: "4C-TH1",
+      curriculum: "2020",
+      title: "Secret Project " + code,
+      slot: { day: "week-1-sunday", time },
+    });
     const book = (code, time) =>
-      w.api({
-        action: "submit",
-        slug: form.slug,
-        data: {
-          email: `student${code}@example.com`,
-          leader_name: "أحمد محمد محمود أحمد",
-          leader_code: code,
-          phone: "01012345678",
-          major: "حاسبات",
-          level: "صفر / الأولى",
-          section: "4C-TH1",
-          curriculum: "2020",
-          title: "Secret Project " + code,
-          slot: { day: "week-1-sunday", time },
-        },
-      });
+      w.api({ action: "submit", slug: form.slug, data: bookingData(code, time) });
 
     const first = book("4230001", "10:00 - 10:30");
     assert.equal(first.ok, true);
@@ -346,6 +343,26 @@ test(
       "week-1-sunday|10:00 - 10:30": 1,
     });
 
+    // Admin slot move invalidates sc:slots:<formId> immediately.
+    assert.equal(w.cache.has(cacheKey), true);
+    assert.equal(
+      w.admin({
+        action: "admin.submission.update",
+        slug: form.slug,
+        submissionId: second.id,
+        patch: { data: bookingData("4230002", "11:00 - 11:30") },
+      }).ok,
+      true,
+    );
+    assert.equal(
+      w.cache.has(cacheKey),
+      false,
+      "admin slot move immediately invalidates sc:slots:<formId>",
+    );
+    assert.deepEqual(w.api({ action: "getForm", slug: form.slug }).taken, {
+      "week-1-sunday|11:00 - 11:30": 1,
+    });
+
     // Admin deletion of a booking invalidates sc:slots:<formId> immediately.
     assert.equal(w.cache.has(cacheKey), true);
     assert.equal(
@@ -360,10 +377,22 @@ test(
     );
     assert.deepEqual(w.api({ action: "getForm", slug: form.slug }).taken, {});
 
-    // onEdit bumps REV_SLOTS so cached slot counts miss on next read.
+    // onEdit and busy-lock onChange bump REV_SLOTS so cached slot counts miss.
     const revBeforeEdit = w.props.get("REV_SLOTS");
     w.call("onEdit");
     assert.notEqual(w.props.get("REV_SLOTS"), revBeforeEdit, "onEdit bumps REV_SLOTS");
+    const revBeforeBusy = w.props.get("REV_SLOTS");
+    w.lock.busy = true;
+    try {
+      w.call("onChange");
+    } finally {
+      w.lock.busy = false;
+    }
+    assert.notEqual(
+      w.props.get("REV_SLOTS"),
+      revBeforeBusy,
+      "busy-lock onChange fallback still bumps REV_SLOTS",
+    );
 
     // Deleting the reservation form removes sc:slots:<formId> and bumps REV_SLOTS.
     w.api({ action: "getForm", slug: form.slug });

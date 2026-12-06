@@ -27,8 +27,9 @@ var Properties = (function () {
    * @param {string} v Its value.
    */
   function setProp(k, v) {
-    PropertiesService.getScriptProperties().setProperty(k, v);
-    RequestMemo.setProp(k, v);
+    var s = String(v);
+    PropertiesService.getScriptProperties().setProperty(k, s);
+    RequestMemo.setProp(k, s);
   }
 
   /**
