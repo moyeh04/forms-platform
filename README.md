@@ -48,16 +48,16 @@ one link per form.
 
 ## Tech stack
 
-| Layer   | Technology                                                                         | Why                                                                    |
-| ------- | ---------------------------------------------------------------------------------- | ---------------------------------------------------------------------- |
-| Pages   | HTML, CSS and plain JavaScript, no framework and no build step                     | Small and fast on a phone; the files are served as they are written    |
-| Rules   | `domain/rules/`, loaded by the browser, the backend and the tests                  | One copy of every check, so the page and the server can never disagree |
-| Backend | Google Apps Script web app, bundled into one `Code.gs` by a Node script            | Runs as the owner, free, with Sheets, Drive, Mail and a cache built in |
-| Data    | Google Sheets (a registry plus one spreadsheet per form) and Google Drive          | The owner can open, sort and print the data without the platform       |
-| Excel   | Office Open XML written by hand in `backend/platform/xlsx/`                        | Real `.xlsx` files with merged cells, tints and links, with no library |
-| Hosting | GitHub Pages, deployed by GitHub Actions; the backend is pushed with `clasp`       | A push to `master` tests and deploys both halves                       |
-| Tests   | `node:test`, jsdom and an in-memory copy of the Apps Script services; `actionlint` | The tests run the real backend and pages with no Google account        |
-| Look    | IM Fell English, Amiri and Special Elite, a paper palette in light and dark        | Readable in both languages, meeting WCAG 2.1 AA contrast               |
+| Layer   | Technology                                                                                                                                  | Why                                                                                                                      |
+| ------- | ------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| Pages   | HTML, CSS and plain JavaScript, no framework; unbundled in `pnpm run dev`, per-page `esbuild` bundles in `_site/assets/bundles/` on publish | Fast on a phone with one minified CSS and one deferred JS bundle per page, while local preview runs straight from source |
+| Rules   | `domain/rules/`, loaded by the browser, the backend and the tests                                                                           | One copy of every check, so the page and the server can never disagree                                                   |
+| Backend | Google Apps Script web app, bundled into one `Code.gs` by a Node script                                                                     | Runs as the owner, free, with Sheets, Drive, Mail and a cache built in                                                   |
+| Data    | Google Sheets (a registry plus one spreadsheet per form) and Google Drive                                                                   | The owner can open, sort and print the data without the platform                                                         |
+| Excel   | Office Open XML written by hand in `backend/platform/xlsx/`                                                                                 | Real `.xlsx` files with merged cells, tints and links, with no library                                                   |
+| Hosting | GitHub Pages, deployed by GitHub Actions; the backend is pushed with `clasp`                                                                | A push to `master` tests and deploys both halves                                                                         |
+| Tests   | `node:test`, jsdom and an in-memory copy of the Apps Script services; `actionlint`                                                          | The tests run the real backend and pages with no Google account                                                          |
+| Look    | IM Fell English, Amiri and Special Elite, a paper palette in light and dark                                                                 | Readable in both languages, meeting WCAG 2.1 AA contrast                                                                 |
 
 ## How it fits together
 
@@ -142,6 +142,7 @@ Every file is described in [docs/architecture/FILE-STRUCTURE.md](docs/architectu
 | [ARCHITECTURE.md](docs/architecture/ARCHITECTURE.md)      | What runs where, how requests travel, every module                   |
 | [WORKAROUNDS.md](docs/architecture/WORKAROUNDS.md)        | The 24 solutions that make free hosting enough, and their trade-offs |
 | [DEPLOY.md](docs/operations/DEPLOY.md)                    | Click-by-click setup and the first-run checklist                     |
+| [PERFORMANCE.md](docs/operations/PERFORMANCE.md)          | Platform ceilings, bundling, caching, locks, quotas and budgets      |
 | [COMMIT_CONVENTION.md](docs/process/COMMIT_CONVENTION.md) | How commits and branches are written                                 |
 
 Generated files (`dist/`, `_site/`, `node_modules/`) are not committed.

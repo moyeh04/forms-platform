@@ -11,20 +11,22 @@ GitHub Pages. When the student presses Send, the page posts a small piece of
 JSON to a Google Apps Script web app. That script checks the answers with the
 same rules the page used, writes a row into a Google Sheet, and answers with a
 reference number and an edit key. There is no server to rent, no database to
-run, no login for students, and no build step for the website. Everything an
-admin changes (forms, questions, team sizes, time slots) is data stored in a
-sheet, not code.
+run, and no login for students. Local preview (`pnpm run dev`) serves the source
+files directly with no build step, while publishing runs `pnpm run build:site`
+to bundle and minify each page's CSS and JavaScript into `_site/assets/bundles/`.
+Everything an admin changes (forms, questions, team sizes, time slots) is data
+stored in a sheet, not code.
 
 ## Design principles
 
-| Principle                         | What it means here                                                                                                                                  |
-| --------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **No server, no bill**            | GitHub Pages serves files; Apps Script runs the logic; Sheets and Drive store the data. All free for classroom scale.                               |
-| **Visitors never log in**         | The script runs as the owner. Students get an edit key; instructors get a private link; the admin gets a PIN. Each is its own small, hashed secret. |
-| **One source of truth for rules** | `domain/rules/` is used by the browser, the backend, and the tests. They cannot disagree.                                                           |
-| **Forms are data**                | A form is a JSON definition in one cell. New questions and new form types need no code.                                                             |
-| **Boring technology**             | Plain JavaScript, no framework, no bundler for the website, one concatenation script for the backend. Easy to read, easy to fix later.              |
-| **Testable without Google**       | An in-memory copy of Google's services runs the real backend code, so the tests cover it without touching a real account.                           |
+| Principle                         | What it means here                                                                                                                                                                                               |
+| --------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **No server, no bill**            | GitHub Pages serves files; Apps Script runs the logic; Sheets and Drive store the data. All free for classroom scale.                                                                                            |
+| **Visitors never log in**         | The script runs as the owner. Students get an edit key; instructors get a private link; the admin gets a PIN. Each is its own small, hashed secret.                                                              |
+| **One source of truth for rules** | `domain/rules/` is used by the browser, the backend, and the tests. They cannot disagree.                                                                                                                        |
+| **Forms are data**                | A form is a JSON definition in one cell. New questions and new form types need no code.                                                                                                                          |
+| **Boring technology**             | Plain JavaScript, no framework, unbundled source in `pnpm run dev` with thin per-page `esbuild` bundles in `_site/assets/bundles/` on publish, and one bundler for the backend. Easy to read, easy to fix later. |
+| **Testable without Google**       | An in-memory copy of Google's services runs the real backend code, so the tests cover it without touching a real account.                                                                                        |
 
 ## System context
 
@@ -761,8 +763,8 @@ single `App` object. Loading order is set by the script tags in each HTML file.
 }}%%
 flowchart LR
     subgraph shared["Shared"]
-        cfg["config.js<br/>API address generated from Actions API_URL"]
-        fr["fresh.js<br/>reloads a page older than the site"]
+        cfg["APP_CONFIG<br/>inline from Actions API_URL (config.js in dev)"]
+        fr["app/fresh.js<br/>reloads a page older than the site"]
         rl["domain/rules/"]
         th["theme.js<br/>light, dark, device"]
         api["api.js<br/>POST text/plain JSON"]
@@ -1270,13 +1272,14 @@ labels of the current tables.
 
 ## Documents
 
-| File                                      | Read it for                                              |
-| ----------------------------------------- | -------------------------------------------------------- |
-| [WORKAROUNDS.md](WORKAROUNDS.md)          | The clever solutions to each hosting constraint, and why |
-| [BUILD-PIPELINE.md](BUILD-PIPELINE.md)    | What produces `dist/`, step by step                      |
-| [HOSTING.md](HOSTING.md)                  | What GitHub does, what Google does, and how they fit     |
-| [DATA-MODEL.md](../backend/DATA-MODEL.md) | Every sheet, column, and stored property                 |
-| [SECURITY.md](../backend/SECURITY.md)     | The secrets, who holds them, and what a leak would mean  |
-| [TESTING.md](../process/TESTING.md)       | How the tests run without Google                         |
-| [DEPLOY.md](../operations/DEPLOY.md)      | Click-by-click setup                                     |
-| [FILE-STRUCTURE.md](FILE-STRUCTURE.md)    | Where every file lives and what it does                  |
+| File                                           | Read it for                                                     |
+| ---------------------------------------------- | --------------------------------------------------------------- |
+| [WORKAROUNDS.md](WORKAROUNDS.md)               | The clever solutions to each hosting constraint, and why        |
+| [BUILD-PIPELINE.md](BUILD-PIPELINE.md)         | What produces `dist/` and `_site/`, step by step                |
+| [HOSTING.md](HOSTING.md)                       | What GitHub does, what Google does, and how they fit            |
+| [DATA-MODEL.md](../backend/DATA-MODEL.md)      | Every sheet, column, and stored property                        |
+| [SECURITY.md](../backend/SECURITY.md)          | The secrets, who holds them, and what a leak would mean         |
+| [PERFORMANCE.md](../operations/PERFORMANCE.md) | Platform ceilings, bundling, caching, locks, quotas and budgets |
+| [TESTING.md](../process/TESTING.md)            | How the tests run without Google                                |
+| [DEPLOY.md](../operations/DEPLOY.md)           | Click-by-click setup                                            |
+| [FILE-STRUCTURE.md](FILE-STRUCTURE.md)         | Where every file lives and what it does                         |
