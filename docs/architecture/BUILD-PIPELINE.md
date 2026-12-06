@@ -27,8 +27,9 @@ first deploy.
 ## What compiles `dist`
 
 Only one program: `scripts/build/bundle-backend.js`. Nothing else, not GitHub, not
-Google, not a hidden service. It is about 50 lines of plain Node and uses only
-Node's built-in modules (`fs`, `path`, `vm`).
+Google, not a hidden service. It joins the source files in dependency order,
+minifies the bundle to ES2019 with `esbuild` (preserving all top-level Apps
+Script entry points and module globals), and compiles it with Node's `vm.Script`.
 
 ```mermaid
 %%{init: {
@@ -94,16 +95,16 @@ flowchart TD
    under `backend/` follows: `platform/` first, then `features/`, each in
    alphabetical order of its path, then `routes.js`, `entry-points.js` and
    `main.js` (`rankOf` in the bundler).
-2. **Read and label.** Each file is trimmed and prefixed with a comment such as
-   `// ===== backend/features/access/auth/auth.service.js =====`, so when you read the deployed code in the
-   Apps Script editor you can still see where every part came from.
-3. **Join.** All parts become one string.
-4. **Check it compiles.** `new vm.Script(code, { filename: 'Code.gs' })` makes
+2. **Read, join and minify.** All source files are joined in order and minified
+   to ES2019 with `esbuild` (`minify: true`, `target: "es2019"`), keeping every
+   top-level Apps Script entry point and module global intact while cutting cold-start
+   parse size.
+3. **Check it compiles.** `new vm.Script(code, { filename: 'Code.gs' })` makes
    Node parse the whole bundle. If anything is wrong (a missing bracket, a stray
    character) the build stops with the exact line. You find out on your laptop,
    not after deploying.
-5. **Write** `dist/Code.gs`.
-6. **Copy the manifest** to `dist/appsscript.json`. It carries three things
+4. **Write** `dist/Code.gs`.
+5. **Copy the manifest** to `dist/appsscript.json`. It carries three things
    Apps Script needs: the time zone (`Africa/Cairo`), the permission scopes
    (Sheets, Drive, mail, external requests, triggers, menu UI), and the web app
    defaults (execute as the deploying user, open to anyone).
@@ -111,10 +112,8 @@ flowchart TD
 Typical output:
 
 ```
-Bundled 74 files into dist/Code.gs (278807 chars).
+Bundled 114 files into dist/Code.gs (184000 chars).
 ```
-
-74 = the three domain files + 71 backend files.
 
 ## Why joining files is safe
 
@@ -308,10 +307,13 @@ and `scripts/build/bundle-page.js`) packages public files into `_site/`:
 - Computes a deterministic `siteVersion` from `API_URL`, the source pages, the
   copied images, and the minified bundles, then writes `_site/version.json`.
 - Rewrites each page into `_site/` with an inline `window.APP_CONFIG` script
-  (`API_URL` and `VERSION`, `<` escaped as `\u003c`) and a tiny inline T=0 boot
-  prefetcher (`window.__FP_BOOT__`) in `<head>`, one screen CSS bundle
-  link, one optional `media="print"` CSS bundle link, one deferred JS bundle
-  script, and `?v=`-stamped static image/manifest `<link>` tags. The pages in
+  (`API_URL` and `VERSION`, `<`, U+2028, and U+2029 escaped) and a tiny inline
+  T=0 boot prefetcher (`window.__FP_BOOT__`) in `<head>`, one screen CSS bundle
+  link, one optional `media="print"` CSS bundle link, non-blocking Google Fonts
+  (`rel="preload" as="style"` + `onload` + `<noscript>`), one deferred JS bundle
+  script, and `?v=`-stamped static image/manifest `<link>` tags, then minifies
+  the emitted HTML while keeping `<script>`, `<style>`, `<pre>`, and `<textarea>`
+  blocks verbatim. The pages in
   the repository stay unstamped and unbundled for `pnpm run dev` and the DOM
   tests. Invalid `API_URL` configuration fails before any artifact is uploaded.
   `web/js/app/fresh.js` compares `APP_CONFIG.VERSION` with `version.json` to

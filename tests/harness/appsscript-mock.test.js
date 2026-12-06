@@ -176,3 +176,43 @@ test("Harness: world.metrics tracks RPC counters, lockHoldOps and resets cleanly
   assert.equal(w.metrics.openById, 0);
   assert.equal(w.metrics.lockHoldOps, 0);
 });
+
+test("Harness: getRangeList batches setBorder into one formatOps RPC and parses A1 ranges", () => {
+  const w = createWorld();
+  const ss = w.ctx.SpreadsheetApp.create("Borders");
+  const sh = ss.insertSheet("Blocks");
+  w.resetMetrics();
+
+  const list = sh.getRangeList(["A2:D3", "A4:D6", "AA1:AB2", "B5"]);
+  const returned = list.setBorder(
+    true,
+    true,
+    true,
+    true,
+    false,
+    false,
+    "#2F2418",
+    w.ctx.SpreadsheetApp.BorderStyle.SOLID_THICK,
+  );
+  assert.equal(returned, list);
+  assert.equal(w.metrics.formatOps, 1, "one batched formatOps RPC for the whole RangeList");
+  assert.deepEqual(
+    sh.borders.map(({ r, c, nr, nc, color, style }) => ({ r, c, nr, nc, color, style })),
+    [
+      { r: 2, c: 1, nr: 2, nc: 4, color: "#2F2418", style: "SOLID_THICK" },
+      { r: 4, c: 1, nr: 3, nc: 4, color: "#2F2418", style: "SOLID_THICK" },
+      { r: 1, c: 27, nr: 2, nc: 2, color: "#2F2418", style: "SOLID_THICK" },
+      { r: 5, c: 2, nr: 1, nc: 1, color: "#2F2418", style: "SOLID_THICK" },
+    ],
+  );
+  const ranges = list.getRanges();
+  assert.equal(ranges.length, 4);
+  assert.deepEqual(
+    [ranges[2].getRow(), ranges[2].getColumn(), ranges[2].getNumRows(), ranges[2].getNumColumns()],
+    [1, 27, 2, 2],
+  );
+  sh.clear();
+  assert.equal(sh.borders.length, 0);
+  assert.throws(() => sh.getRangeList([]), /empty/);
+  assert.throws(() => sh.getRangeList(["not-a-range"]), /Invalid A1/);
+});

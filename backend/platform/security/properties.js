@@ -27,8 +27,9 @@ var Properties = (function () {
    * @param {string} v Its value.
    */
   function setProp(k, v) {
-    PropertiesService.getScriptProperties().setProperty(k, v);
-    RequestMemo.clearProps();
+    var s = String(v);
+    PropertiesService.getScriptProperties().setProperty(k, s);
+    RequestMemo.setProp(k, s);
   }
 
   /**
@@ -38,7 +39,7 @@ var Properties = (function () {
    */
   function deleteProp(k) {
     PropertiesService.getScriptProperties().deleteProperty(k);
-    RequestMemo.clearProps();
+    RequestMemo.deleteProp(k);
   }
 
   /**

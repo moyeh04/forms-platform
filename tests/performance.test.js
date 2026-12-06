@@ -22,7 +22,7 @@ const SEED_TEAMS = 20;
 
 const ASSET_BUDGETS = {
   maxSiteFiles: 40,
-  maxCodeGsBytes: 350 * KIB,
+  maxCodeGsBytes: 220 * KIB,
   pages: {
     "index.html": { maxCss: 2, maxBlockingCss: 1, maxJs: 1, maxGz: 60 * KIB },
     "admin.html": { maxCss: 1, maxBlockingCss: 1, maxJs: 1, maxGz: 100 * KIB },
@@ -31,15 +31,23 @@ const ASSET_BUDGETS = {
 };
 
 const RPC_BUDGETS = {
-  warmGetFormRes: { openById: 1, getValues: 1, formatOps: 0, lockWait: 0, propsGetAll: 1 },
+  warmGetFormRes: { openById: 0, getValues: 0, formatOps: 0, lockWait: 0, propsGetAll: 1 },
   warmGetFormTeam: { openById: 0, getValues: 0, formatOps: 0, lockWait: 0, propsGetAll: 1 },
-  submit: { openById: 1, getValues: 2, setValues: 1, formatOps: 1, lockWait: 1, tzGet: 1 },
+  submit: {
+    openById: 1,
+    getValues: 2,
+    setValues: 1,
+    formatOps: 1,
+    lockWait: 1,
+    propsGetAll: 2,
+    tzGet: 1,
+  },
   lookup: { openById: 1, getValues: 1, formatOps: 0, lockWait: 1, propsGetAll: 2 },
   warmFormsList: { openById: 0, getValues: 0, formatOps: 0, lockWait: 1, propsGetAll: 1 },
   warmSubmissions: { openById: 1, getValues: 1, formatOps: 0, lockWait: 1, propsGetAll: 1 },
   warmViewerOpen: { openById: 1, getValues: 1, formatOps: 0, lockWait: 1, lockHoldOps: 4 },
   extendKeys: { openById: 1, getValues: 3, setValues: 2, lockHoldOps: 8 },
-  printTeamList: { openById: 1, getValues: 1, setValue: 2, setValues: 3, formatOps: 105 },
+  printTeamList: { openById: 1, getValues: 1, setValue: 2, setValues: 3, formatOps: 85 },
   rebuildViews: { openById: 3, getValues: 4, setValue: 0, setFormula: 0, setFormulas: 1 },
 };
 
@@ -246,6 +254,11 @@ test("Performance: published site bundles and Code.gs stay within asset budgets"
       const localJs = jsTags.filter((m) => !/^https?:\/\//.test(m[1]));
       const blockingJs = localJs.filter((m) => !/\bdefer\b/.test(m[0]));
 
+      const noNoscript = html.replace(/<noscript>[\s\S]*?<\/noscript>/gi, "");
+      const extBlockingCss = [
+        ...noNoscript.matchAll(/<link\b[^>]*rel="stylesheet"[^>]*href="(https?:\/\/[^"]+)"[^>]*>/g),
+      ];
+      assert.equal(extBlockingCss.length, 0, `${page}: zero external render-blocking stylesheets`);
       assert.ok(localCss.length <= limit.maxCss, `${page}: local CSS count`);
       assert.equal(blockingCss.length, limit.maxBlockingCss, `${page}: render-blocking CSS`);
       assert.equal(localJs.length, limit.maxJs, `${page}: local JS count`);
