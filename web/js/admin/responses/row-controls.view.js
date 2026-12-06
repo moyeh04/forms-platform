@@ -72,9 +72,10 @@
    * @param {!Object} form The form.
    * @param {!Object} s The submission.
    * @param {!Object} step The review step.
+   * @param {function(!Object, string, string)=} onChange Optional callback after saving.
    * @return {!Element} The select.
    */
-  R.reviewSelect = function (form, s, step) {
+  R.reviewSelect = function (form, s, step, onChange) {
     var sel = A.select(
       s.review?.[step.id] || "pending",
       A.REVIEW.map(function (x) {
@@ -90,6 +91,7 @@
         })
           .then(function () {
             s.review[step.id] = v;
+            if (onChange) onChange(s, step.id, v);
             toast(step.label.en + ": " + v, "ok");
           })
           .catch(A.fail);

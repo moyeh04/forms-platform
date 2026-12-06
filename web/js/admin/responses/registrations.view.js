@@ -43,7 +43,7 @@
         ),
       ),
       steps.map(function (st) {
-        return L(st.label.en, h("td", null, R.reviewSelect(form, s, st)));
+        return L(st.label.en, h("td", null, R.reviewSelect(form, s, st, page?.onReviewChange)));
       }),
       L("Status", h("td", null, R.statusSelect(form, s, page?.onStatusChange))),
       h("td", null, R.detailsButton(form, s, page)),

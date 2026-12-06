@@ -174,3 +174,86 @@ test(
     assert.equal(p.$('[data-milestone-count="m_a"]').textContent, "1 of 1 discussed");
   },
 );
+
+test(
+  "Progress: shares one matchMedia listener, prints desktop table from narrow viewports, " +
+    "and does not promote unconfirmed note saves",
+  async () => {
+    const w = boot();
+    const key = withList(w);
+    const f = w.make("team_registration", "Projects", {
+      progress: {
+        from: key,
+        milestones: values.map((v) => ({ id: v.value, label: v.label })),
+      },
+    });
+    submit(w, f, person({ title: "Alpha", members: [] }));
+    const p = await openAdmin(w, `#/f/${f.slug}`);
+
+    let listeners = 0;
+    const mq = {
+      matches: true,
+      onChange: null,
+      addEventListener(type, fn) {
+        if (type === "change") {
+          listeners++;
+          this.onChange = fn;
+        }
+      },
+    };
+    p.win.matchMedia = () => mq;
+
+    p.click('[name="view-progress"]');
+    await settle();
+    assert.ok(p.$(".progress-phone"), "narrow viewport starts in phone layout");
+    assert.equal(listeners, 1, "shared MediaQueryList registers one listener");
+
+    // Repeated search rebuilds create new boards without adding extra matchMedia listeners.
+    p.type('[name="search"]', "Alp");
+    p.type('[name="search"]', "Alpha");
+    p.type('[name="search"]', "");
+    assert.equal(listeners, 1, "re-rendering board never leaks extra matchMedia listeners");
+
+    // beforeprint swaps narrow phone view into the desktop table; afterprint restores phone view.
+    p.win.dispatchEvent(new p.win.Event("beforeprint"));
+    assert.ok(p.$(".progress-table"), "beforeprint renders full desktop table on narrow viewport");
+    assert.equal(p.$(".progress-phone"), null);
+    p.win.dispatchEvent(new p.win.Event("afterprint"));
+    assert.ok(p.$(".progress-phone"), "afterprint restores phone layout");
+
+    // Unconfirmed in-flight note save is never promoted into `saved` by a concurrent state click.
+    mq.matches = false;
+    mq.onChange();
+    assert.ok(p.$(".progress-table"), "shared matchMedia change repaints connected board");
+
+    let releaseNote;
+    const origFetch = p.win.fetch;
+    p.win.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.action === "admin.progress.mark" && body.teamNote !== undefined) {
+        await new Promise((r) => {
+          releaseNote = r;
+        });
+        return { json: async () => ({ ok: false, error: { code: "stale", message: "Conflict" } }) };
+      }
+      return origFetch(url, opts);
+    };
+    p.click('[name="cell-1-m_a"]');
+    await settle();
+    const area = p.$('.mark-box [name="teamNote"]');
+    p.type(area, "Unsaved draft note");
+    p.click('.mark-box [name="save-teamNote"]');
+    await settle(2);
+    // Concurrent state chip click while note save is still pending must not hide Save note.
+    p.click('.mark-box [name="state-submitted"]');
+    await settle(2);
+    releaseNote();
+    await settle(10);
+    assert.equal(area.value, "Unsaved draft note", "failed note text stays intact for retry");
+    assert.equal(
+      p.$('.mark-box [name="save-teamNote"]').hidden,
+      false,
+      "Save note remains visible after failed note save",
+    );
+  },
+);

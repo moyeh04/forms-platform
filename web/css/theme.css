@@ -194,7 +194,9 @@ h4 {
 }
 :lang(ar) h1,
 :lang(ar) h2,
-:lang(ar) h3 {
+:lang(ar) h3,
+:lang(ar) h4 {
+  font-size-adjust: none;
   line-height: 1.5;
 }
 p {

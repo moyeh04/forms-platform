@@ -160,7 +160,8 @@
     var key = form.editKey?.enabled ? R.keyRows(form, s) : null;
     if (key) rows.splice(KEY_ROWS_AT, 0, ...key.rows);
     var steps = (form.review?.steps || []).map(function (st) {
-      return h("div", { class: "row" }, A.field(st.label.en, R.reviewSelect(form, s, st)));
+      var cb = typeof page === "object" ? page?.onReviewChange : undefined;
+      return h("div", { class: "row" }, A.field(st.label.en, R.reviewSelect(form, s, st, cb)));
     });
     var body = h("div", { class: "detail" }, h("dl", null, rows), steps);
     A.modal("Registration " + s.ref, body, [

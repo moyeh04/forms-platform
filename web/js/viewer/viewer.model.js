@@ -119,8 +119,18 @@
     }
   };
 
+  /** Clears cached viewer datasets, profile, read cache, and boot entries. */
+  V.clearSession = function () {
+    if (App.readCache) App.readCache.clear();
+    if (App.api?.clearBoot) App.api.clearBoot();
+    S.allData = {};
+    S.data = null;
+    S.me = null;
+  };
+
   /**
-   * Keeps the key for this link in this tab, or forgets it.
+   * Keeps the key for this link in this tab, or forgets it and clears cached
+   * viewer data.
    *
    * @param {string} k The key, or '' to forget it.
    */
@@ -131,6 +141,7 @@
     } catch {
       /* storage off */
     }
+    if (!k) V.clearSession();
   };
 
   /**
@@ -224,11 +235,11 @@
    * @return {!Promise<boolean>} True if this load updated `S.data`.
    */
   V.load = async function (force) {
+    S.loadSeq += 1;
     if (!force && S.allData[S.slug]) {
       V.applyView();
       return true;
     }
-    S.loadSeq += 1;
     var seq = S.loadSeq;
     var slug = S.slug;
     var res = await V.call(

@@ -106,6 +106,7 @@
    */
   function noteField(m, n) {
     var saved = Rules.markOf(m.team.progress, m.id)[n[0]];
+    var saving = 0;
     var save = h(
       "button",
       { type: "button", class: "btn btn-quiet sm", name: "save-" + n[1] },
@@ -127,16 +128,21 @@
       var sent = area.value;
       var change = {};
       change[n[1]] = sent;
+      saving += 1;
+      save.disabled = true;
       P.change(m.b, m.team, m.id, change).then(function (why) {
+        saving -= 1;
+        save.disabled = false;
         if (!why) {
           saved = Rules.markOf(m.team.progress, m.id)[n[0]];
           if (area.value === sent) area.value = saved;
-          save.hidden = area.value.trim() === saved;
         }
+        save.hidden = area.value.trim() === saved;
         m.said(why);
       });
     });
-    m.noteSyncs.push(function (mark) {
+    m.noteSyncs.push(function (mark, confirmed) {
+      if (!confirmed || saving > 0) return;
       var next = mark[n[0]];
       var dirty = area.value.trim() !== saved;
       saved = next;
@@ -165,12 +171,13 @@
   }
 
   /**
-   * Updates state chips, timestamp, and clean note baselines in place
+   * Updates state chips, timestamp, and confirmed note baselines in place
    * without destroying the box DOM or wiping unsaved textareas.
    *
    * @param {!Object} m The box.
+   * @param {boolean=} confirmed True when reflecting a confirmed server update.
    */
-  function syncBox(m) {
+  function syncBox(m, confirmed) {
     var mark = Rules.markOf(m.team.progress, m.id);
     m.states.querySelectorAll('[role="radio"]').forEach(function (btn) {
       btn.setAttribute("aria-checked", btn.name === "state-" + mark.s ? "true" : "false");
@@ -178,39 +185,36 @@
     m.stamp.textContent = mark.at ? P.word(mark.s) + " on " + P.day(mark.at) : "";
     m.stamp.hidden = !mark.at;
     m.noteSyncs.forEach(function (fn) {
-      fn(mark);
+      fn(mark, !!confirmed);
     });
   }
 
   /**
    * Builds the static controls inside the mark box once on open.
-   *
    * @param {!Object} m The box.
    */
   function buildBox(m) {
     m.states = stateGroup(m);
     m.stamp = h("p", { class: "muted-note", hidden: true });
     m.noteSyncs = [];
-    m.body.appendChild(m.states);
-    m.body.appendChild(m.stamp);
+    m.body.append(m.states, m.stamp);
     NOTES.forEach(function (n) {
       var node = m.b.canMark ? noteField(m, n) : noteText(m, n);
       if (node) m.body.appendChild(node);
     });
     m.body.appendChild(m.why);
-    syncBox(m);
+    syncBox(m, true);
   }
 
   /**
    * Shows the reason a save was refused, or clears it, and syncs the box.
-   *
    * @param {!Object} m The box.
    * @param {string} why The reason, or ''.
    */
   function said(m, why) {
     m.why.textContent = why;
     m.why.hidden = !why;
-    if (m.body.isConnected) m.paint();
+    if (m.body.isConnected) syncBox(m, true);
   }
 
   /**
@@ -255,7 +259,7 @@
       body: h("div"),
       why: h("p", { class: "error", role: "alert", hidden: true }),
     };
-    m.paint = syncBox.bind(null, m);
+    m.paint = syncBox.bind(null, m, false);
     m.said = said.bind(null, m);
     var title = "Team " + team.number + " · " + milestone.label.en;
     var overlay;

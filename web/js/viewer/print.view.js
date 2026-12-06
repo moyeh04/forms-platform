@@ -361,6 +361,9 @@
     window.print();
   };
 
+  /** Resets the prepared print state when the active view or filter changes. */
+  V.resetPrint = cleanupPrint;
+
   window.addEventListener("beforeprint", V.preparePrint);
   window.addEventListener("afterprint", cleanupPrint);
 })(window.App);

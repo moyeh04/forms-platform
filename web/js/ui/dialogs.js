@@ -104,12 +104,15 @@
     if ("HTMLDialogElement" in window && "closedBy" in window.HTMLDialogElement.prototype) return;
     var downOutside = false;
     dialog.addEventListener("pointerdown", function (e) {
-      downOutside = isOutside(dialog, e);
+      downOutside = e.button === 0 && e.target === dialog && isOutside(dialog, e);
     });
     dialog.addEventListener("pointerup", function (e) {
-      var shouldClose = downOutside && isOutside(dialog, e);
+      var shouldClose = downOutside && e.target === dialog && isOutside(dialog, e);
       downOutside = false;
       if (shouldClose) dismiss();
+    });
+    dialog.addEventListener("pointercancel", function () {
+      downOutside = false;
     });
   }
 
@@ -137,6 +140,34 @@
   }
 
   /**
+   * Opens a dialog modally when supported, or falls back to `open` plus an
+   * Escape key listener and returns a cleanup callback.
+   *
+   * @param {!HTMLDialogElement} dialog The dialog element.
+   * @param {function()} dismiss Dismisses the dialog.
+   * @return {?function()} Cleanup function removing fallback listeners, or null.
+   */
+  function showDialog(dialog, dismiss) {
+    if (typeof dialog.showModal === "function") {
+      dialog.showModal();
+      return null;
+    }
+    dialog.setAttribute("open", "");
+    /**
+     * Dismisses the fallback dialog on Escape.
+     *
+     * @param {!KeyboardEvent} e The key event.
+     */
+    function onEscape(e) {
+      if (e.key === "Escape") dismiss();
+    }
+    document.addEventListener("keydown", onEscape);
+    return function () {
+      document.removeEventListener("keydown", onEscape);
+    };
+  }
+
+  /**
    * Shows a native modal confirmation and resolves once with the answer.
    * Escape, backdrop light-dismiss, or Cancel resolve false.
    *
@@ -146,6 +177,7 @@
   function openDialog(o, resolve) {
     var settled = false;
     var dialog;
+    var unlisten = null;
 
     /**
      * Finalizes the dialog cleanup and resolves the promise once.
@@ -155,6 +187,7 @@
     function finish(answer) {
       if (settled) return;
       settled = true;
+      if (unlisten) unlisten();
       if (dialog.parentNode) dialog.parentNode.removeChild(dialog);
       resolve(answer);
     }
@@ -179,8 +212,7 @@
     });
     addBackdropFallback(dialog, done.bind(null, false));
     document.body.appendChild(dialog);
-    if (typeof dialog.showModal === "function") dialog.showModal();
-    else dialog.setAttribute("open", "");
+    unlisten = showDialog(dialog, done.bind(null, false));
     if (document.activeElement !== buttons.no && buttons.no.focus) buttons.no.focus();
   }
 

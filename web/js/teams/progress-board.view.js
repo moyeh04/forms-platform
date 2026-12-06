@@ -23,6 +23,68 @@
   /** Viewport media query matching the phone progress layout in progress.css. */
   var PHONE_MEDIA = "(max-width: 940px)";
 
+  var phoneMedia = null;
+  var printListening = false;
+  var printing = false;
+  var activeBoards = [];
+
+  /** Prunes disconnected progress boards from the shared listener registry. */
+  function pruneBoards() {
+    activeBoards = activeBoards.filter(function (entry) {
+      return entry.node.isConnected;
+    });
+  }
+
+  /** Repaints every connected board after a breakpoint or print transition. */
+  function repaintBoards() {
+    pruneBoards();
+    activeBoards.forEach(function (entry) {
+      entry.paint();
+    });
+  }
+
+  /**
+   * Returns the shared phone-breakpoint `MediaQueryList`, wiring one module-
+   * level change listener and shared print listeners on first use.
+   *
+   * @return {?MediaQueryList} The media query list, or null.
+   */
+  function ensureListeners() {
+    if (!phoneMedia && typeof window.matchMedia === "function") {
+      phoneMedia = window.matchMedia(PHONE_MEDIA);
+      if (phoneMedia?.addEventListener) phoneMedia.addEventListener("change", repaintBoards);
+    }
+    if (!printListening && typeof window.addEventListener === "function") {
+      printListening = true;
+      window.addEventListener("beforeprint", function () {
+        printing = true;
+        repaintBoards();
+      });
+      window.addEventListener("afterprint", function () {
+        printing = false;
+        repaintBoards();
+      });
+    }
+    return phoneMedia;
+  }
+
+  /**
+   * Finds the first element matching `selector` whose `dataset[attr]` equals `value`.
+   *
+   * @param {!Element} root Container to search.
+   * @param {string} selector Base CSS selector.
+   * @param {string} attr Dataset key.
+   * @param {string} value Expected dataset string.
+   * @return {?Element} Matching element, or null.
+   */
+  function byData(root, selector, attr, value) {
+    return (
+      Array.from(root.querySelectorAll(selector)).find(function (el) {
+        return el.dataset[attr] === value;
+      }) || null
+    );
+  }
+
   /** The states in order, with their words. */
   P.STATES = [
     [ProgressState.NOT_YET, "Not yet"],
@@ -399,8 +461,8 @@
       return x.id === milestoneId;
     });
     if (!m) return false;
-    var row = node.querySelector('tr[data-team="' + team.number + '"]');
-    var td = row?.querySelector('td[data-milestone="' + milestoneId + '"]');
+    var row = byData(node, "tr[data-team]", "team", String(team.number));
+    var td = row ? byData(row, "td[data-milestone]", "milestone", milestoneId) : null;
     if (!td) return false;
     td.replaceWith(cell(b, team, m));
     var countEl = row.querySelector(".pcount");
@@ -408,7 +470,7 @@
       var c = Rules.progressCount(formOf(b.milestones), team.progress);
       countEl.textContent = c.discussed + " of " + c.total;
     }
-    var head = node.querySelector('[data-milestone-count="' + milestoneId + '"]');
+    var head = byData(node, "[data-milestone-count]", "milestoneCount", milestoneId);
     if (head) {
       head.textContent = discussedBy(b.teams, milestoneId) + " of " + b.teams.length + " discussed";
     }
@@ -430,7 +492,7 @@
       return x.id === milestoneId;
     });
     if (!m) return false;
-    var li = node.querySelector('li[data-team="' + team.number + '"]');
+    var li = byData(node, "li[data-team]", "team", String(team.number));
     if (!li) return false;
     li.replaceWith(phoneLine(b, team, m));
     return true;
@@ -449,7 +511,16 @@
   P.board = function (o) {
     var b = Object.assign({ queue: {}, view: {} }, o);
     var node = h("div", { class: "progress-board" });
-    var mq = window.matchMedia ? window.matchMedia(PHONE_MEDIA) : null;
+    var mq = ensureListeners();
+    pruneBoards();
+    /**
+     * Says whether the phone layout should render right now.
+     *
+     * @return {boolean} True on narrow viewports outside print mode.
+     */
+    function isPhone() {
+      return !printing && !!mq?.matches;
+    }
     /** Draws the active desktop or phone view from current team marks. */
     b.paint = function () {
       ui.clear(node);
@@ -457,7 +528,7 @@
         node.appendChild(h("div", { class: "empty" }, "No teams to show."));
         return;
       }
-      node.appendChild(mq?.matches ? phone(b) : table(b));
+      node.appendChild(isPhone() ? phone(b) : table(b));
     };
     /**
      * Updates one team and milestone in place, falling back to full paint.
@@ -470,14 +541,10 @@
         b.paint();
         return;
       }
-      var ok = (mq?.matches ? patchPhone : patchDesktop)(b, node, team, milestoneId);
+      var ok = (isPhone() ? patchPhone : patchDesktop)(b, node, team, milestoneId);
       if (!ok) b.paint();
     };
-    if (mq?.addEventListener) {
-      mq.addEventListener("change", function () {
-        if (node.isConnected) b.paint();
-      });
-    }
+    activeBoards.push({ node: node, paint: b.paint });
     b.paint();
     return node;
   };

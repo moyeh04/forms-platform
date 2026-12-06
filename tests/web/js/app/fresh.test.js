@@ -270,20 +270,45 @@ test(
     assert.equal(p.$(`#${labelId}`).textContent, "Delete item?");
     assert.equal(dialog.querySelector(".btn-quiet").hasAttribute("autofocus"), true);
 
-    // Coordinate-based fallback light-dismiss ignores drags starting inside.
+    // Coordinate-based fallback light-dismiss ignores drags starting inside,
+    // non-primary buttons, child targets, and pointercancel.
     dialog.getBoundingClientRect = () => ({ left: 100, right: 400, top: 100, bottom: 300 });
-    const firePtr = (type, x, y) => {
+    const firePtr = (type, x, y, button = 0, target = dialog) => {
       const ev = new p.win.Event(type, { bubbles: true });
       ev.clientX = x;
       ev.clientY = y;
-      dialog.dispatchEvent(ev);
+      ev.button = button;
+      target.dispatchEvent(ev);
     };
     firePtr("pointerdown", 150, 150);
     firePtr("pointerup", 10, 10);
     assert.equal(dialog.open, true, "drag from inside to outside does not dismiss");
+    firePtr("pointerdown", 10, 10, 2);
+    firePtr("pointerup", 10, 10, 2);
+    assert.equal(dialog.open, true, "right-click outside does not dismiss");
+    firePtr("pointerdown", 10, 10, 0, dialog.querySelector("h2"));
+    firePtr("pointerup", 10, 10, 0, dialog);
+    assert.equal(dialog.open, true, "pointerdown on child target does not dismiss");
+    firePtr("pointerdown", 10, 10);
+    firePtr("pointercancel", 10, 10);
+    firePtr("pointerup", 10, 10);
+    assert.equal(dialog.open, true, "pointercancel resets outside-press state");
     firePtr("pointerdown", 10, 10);
     firePtr("pointerup", 10, 10);
-    assert.equal(await pending, false, "click outside resolves false");
+    assert.equal(await pending, false, "primary click outside resolves false");
+    assert.equal(p.$("dialog[open]"), null);
+
+    // Fallback when showModal is absent closes on Escape and removes keydown listener.
+    const origShowModal = p.win.HTMLDialogElement.prototype.showModal;
+    p.win.HTMLDialogElement.prototype.showModal = undefined;
+    t.after(() => {
+      p.win.HTMLDialogElement.prototype.showModal = origShowModal;
+    });
+    const fallback = p.win.App.ui.confirm({ title: "Fallback?", body: "Escape closes it." });
+    assert.ok(p.$("dialog[open].dialog"));
+    const esc = new p.win.KeyboardEvent("keydown", { key: "Escape", bubbles: true });
+    p.win.document.dispatchEvent(esc);
+    assert.equal(await fallback, false, "Escape closes fallback confirm dialog");
     assert.equal(p.$("dialog[open]"), null);
   },
 );

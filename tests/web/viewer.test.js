@@ -571,3 +571,131 @@ test("Instructor link: rapid form switches discard stale out-of-order responses"
   await settle(6);
   assert.equal(p.$("h1").textContent, "Alpha Form", "stale response never overwrites newer switch");
 });
+
+test(
+  "Instructor link: cached form switch invalidates pending in-flight switch " +
+    "via loadSeq and reindexes progress notes",
+  async (t) => {
+    const w = boot();
+    const { key } = w.admin({
+      action: "admin.lists.create",
+      name: "Milestones",
+      kind: "milestones",
+    });
+    w.admin({
+      action: "admin.lists.set",
+      key,
+      values: [{ value: "m_1", label: { en: "Task 1", ar: "المهمة 1" } }],
+    });
+    const a = w.make("team_registration", "Alpha Form", {
+      progress: { from: key, milestones: [{ id: "m_1", label: { en: "Task 1" } }] },
+    });
+    const b = w.make("team_registration", "Beta Form");
+    w.api({
+      action: "submit",
+      slug: a.slug,
+      data: person({ team_size: "1", title: "Project 1", members: [] }),
+    });
+    const token = w.client({ progress: "mark" });
+    const dom = await openPage("viewer.html", w, { query: `?t=${token}&f=${a.slug}` });
+    t.after(() => dom.window.close());
+    await dom.window.App.viewer.start();
+    await settle(8);
+    const p = helpers(dom.window);
+    assert.equal(p.$("h1").textContent, "Alpha Form");
+
+    // Keep Alpha cached in S.allData[a.slug], switch to Beta (in-flight), then back to Alpha.
+    let releaseBeta;
+    const betaGate = new Promise((r) => {
+      releaseBeta = r;
+    });
+    const origFetch = dom.window.fetch;
+    dom.window.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.action === "viewer.data" && body.slug === b.slug) await betaGate;
+      return origFetch(url, opts);
+    };
+    const formSel = p.$('select[aria-label="Form"]');
+    formSel.value = b.slug;
+    p.fire(formSel, "change");
+    formSel.value = a.slug;
+    p.fire(formSel, "change");
+    await settle(4);
+    assert.equal(p.$("h1").textContent, "Alpha Form");
+    releaseBeta();
+    await settle(6);
+    assert.equal(
+      p.$("h1").textContent,
+      "Alpha Form",
+      "cache-hit switch back to Alpha increments loadSeq and discards slow Beta response",
+    );
+
+    // Marking a progress note reindexes the team so search matches the new note immediately.
+    p.click('[name="view-progress"]');
+    await settle(4);
+    p.click('[name="cell-1-m_1"]');
+    await settle(2);
+    p.type('.mark-box [name="teamNote"]', "UniqueRemark42");
+    p.click('.mark-box [name="save-teamNote"]');
+    await settle(10);
+    p.click('[name="mark-done"]');
+    p.click('[name="view-teams"]');
+    await settle(4);
+    p.type('[name="search"]', "UniqueRemark42");
+    assert.equal(p.$$(".team-card").length, 1, "reindexed team matches newly saved progress note");
+  },
+);
+
+test(
+  "Instructor link: revocation on reload or background SWR clears session " +
+    "and renders closed view",
+  async (t) => {
+    const w = boot();
+    const f = w.make("team_registration", "Projects");
+    const made = w.admin({
+      action: "admin.clients.create",
+      name: "Instructor 1",
+      forms: [f.slug],
+      withKey: false,
+    });
+    const dom = await openPage("viewer.html", w, { query: `?t=${made.token}&f=${f.slug}` });
+    t.after(() => dom.window.close());
+    await dom.window.App.viewer.start();
+    await settle(8);
+    const p = helpers(dom.window);
+    assert.equal(p.$("h1").textContent, "Projects");
+
+    // Revoking the link and clicking Refresh must evict cached state and render closedView.
+    w.admin({ action: "admin.clients.update", id: made.client.id, patch: { active: false } });
+    p.click('[name="refresh"]');
+    await settle(8);
+    assert.equal(dom.window.App.viewer.state.data, null);
+    assert.equal(dom.window.App.viewer.state.me, null);
+    assert.deepEqual(Object.keys(dom.window.App.viewer.state.allData), []);
+    assert.ok(
+      p.text().includes("turned off"),
+      "revoked reload renders closedView instead of toast",
+    );
+
+    // Background SWR revocation also clears session and renders closedView.
+    w.admin({ action: "admin.clients.update", id: made.client.id, patch: { active: true } });
+    await dom.window.App.viewer.start();
+    await settle(8);
+    assert.equal(p.$("h1").textContent, "Projects");
+
+    // Populate readCache for viewer.data, advance clock into stale window, and revoke.
+    await dom.window.App.viewer.load(true);
+    const rc = dom.window.App.readCache;
+    const baseNow = dom.window.Date.now();
+    const realNow = dom.window.Date.now;
+    dom.window.Date.now = () => baseNow + rc.FRESH_TTL_MS + 1000;
+    t.after(() => {
+      dom.window.Date.now = realNow;
+    });
+    w.admin({ action: "admin.clients.update", id: made.client.id, patch: { active: false } });
+    await dom.window.App.viewer.call("viewer.data", { slug: f.slug, mode: "all" });
+    await settle(8);
+    assert.equal(dom.window.App.viewer.state.data, null, "background SWR revocation clears data");
+    assert.ok(p.text().includes("turned off"), "background SWR revocation renders closedView");
+  },
+);

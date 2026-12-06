@@ -86,6 +86,7 @@
    */
   async function load(m, keepSelection) {
     m.data = await A.call("admin.matching.list", { slug: m.form.slug });
+    if (m.page?.syncSubmissions) m.page.syncSubmissions(m.data.submissions);
     if (
       !keepSelection ||
       !m.data.requests.some(function (r) {
@@ -158,6 +159,7 @@
     ui.clear(host);
     var m = page?.matchState || {
       form: form,
+      page: page || null,
       data: null,
       filter: "all",
       sel: null,
@@ -165,6 +167,7 @@
       left: h("div", { class: "panel" }),
       right: h("div", { class: "panel detail" }),
     };
+    m.page = page || m.page || null;
     m.paint = paint.bind(null, m);
     m.load = load.bind(null, m);
     if (page) page.matchState = m;

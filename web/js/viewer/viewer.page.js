@@ -18,6 +18,10 @@
    * @return {!Promise} Settles once the page is drawn.
    */
   V.start = async function () {
+    V.clearSession();
+    S.error = "";
+    S.askKey = false;
+    S.keyError = "";
     var p = V.params();
     S.token = p.t;
     S.slug = p.f;
@@ -41,18 +45,30 @@
   }
 
   /**
+   * Says whether an error means the link or access key is no longer allowed.
+   *
+   * @param {?Error} e The error.
+   * @return {boolean} True when access was revoked or forbidden.
+   */
+  function isRevocation(e) {
+    return !!e && (App.api.isAuthError(e.code) || e.code === "forbidden");
+  }
+
+  /**
    * Takes a refused open: a link that needs its key, or a right one, asks
    * for it; any other reason shows the link cannot be opened.
    *
    * @param {!Error} e Why it was refused.
    */
   function refused(e) {
+    V.clearSession();
     if (V.KEY_ERRORS.indexOf(e.code) === -1) {
       S.error = e.message;
       return;
     }
     // A stored key that stopped working (a new key was made) is forgotten.
     V.storeKey("");
+    S.key = "";
     S.askKey = true;
     S.keyError = e.code === "key_needed" ? "" : e.message;
   }
@@ -67,7 +83,7 @@
     S.me = me;
     S.askKey = false;
     S.keyError = "";
-    V.storeKey(S.key);
+    if (S.key) V.storeKey(S.key);
     if (slug) S.slug = slug;
     else pickForm();
   }
@@ -126,7 +142,8 @@
       if (!applied) return;
       if (msg) toast(msg, "ok");
     } catch (e) {
-      toast(e.message, "err");
+      if (isRevocation(e)) refused(e);
+      else toast(e.message, "err");
     }
     V.render();
   };
@@ -160,6 +177,7 @@
 
   /** Draws the rows of the open form, by its kind. */
   V.paintBody = function () {
+    if (V.resetPrint) V.resetPrint();
     var body = document.getElementById("body");
     if (!body) return;
     ui.clear(body);
@@ -175,6 +193,7 @@
 
   /** Draws the page: the reason the link cannot open, its key, or a form. */
   V.render = function () {
+    if (V.resetPrint) V.resetPrint();
     var root = document.getElementById("app");
     var el;
     ui.clear(root);
@@ -199,4 +218,12 @@
     page.appendChild(h("div", { id: "body" }));
     V.paintBody();
   };
+
+  if (App.api?.onAuthError) {
+    App.api.onAuthError(function (e, info) {
+      if (!info?.background) return;
+      refused(e);
+      V.render();
+    });
+  }
 })(window.App);

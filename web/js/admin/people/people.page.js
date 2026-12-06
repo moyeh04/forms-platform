@@ -122,7 +122,9 @@
       return;
     }
     current.clients[i] = client;
-    var row = current.host.querySelector('tr[data-client="' + client.id + '"]');
+    var row = Array.from(current.host.querySelectorAll("tr[data-client]")).find(function (tr) {
+      return tr.dataset.client === client.id;
+    });
     if (row) row.replaceWith(A.clientRow(client, current.forms));
     else paintList(current);
   };

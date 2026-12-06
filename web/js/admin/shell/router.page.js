@@ -95,6 +95,18 @@
     );
   }
 
+  /** Closes any open confirmation dialogs so none linger over the login screen. */
+  function closeDialogs() {
+    document.querySelectorAll("dialog.dialog[open]").forEach(function (d) {
+      if (typeof d.close === "function") {
+        d.close("no");
+      } else {
+        d.removeAttribute("open");
+        d.dispatchEvent(new window.Event("close"));
+      }
+    });
+  }
+
   /**
    * Draws the page the address names, or the PIN screen when this window
    * is signed out. A page that cannot load says why; a wrong PIN signs the
@@ -106,7 +118,10 @@
     var root = document.getElementById("app");
     A.unsaved = false;
     App.ui.clear(root);
-    if (!App.api.getPin()) return A.loginView(root);
+    if (!App.api.getPin()) {
+      closeDialogs();
+      return A.loginView(root);
+    }
     var r = route();
     var mount = h("main", { id: "main" }, h("div", { class: "loading" }, "Loading..."));
     var group = FORM_PAGES.indexOf(r.name) === -1 ? r.name : "forms";

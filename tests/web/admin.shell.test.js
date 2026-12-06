@@ -605,3 +605,19 @@ test("Router: beforeunload listener is attached only while A.unsaved is true", a
   p.win.App.admin.unsaved = false;
   assert.equal(removed, 1, "detaches beforeunload immediately when clean");
 });
+
+test("Router: signing out closes any open confirmation dialog over the login screen", async () => {
+  const w = boot();
+  const p = await openAdmin(w);
+  const answer = p.win.App.ui.confirm({
+    title: "Delete form?",
+    body: "This cannot be undone.",
+    danger: true,
+  });
+  assert.ok(p.$("dialog.dialog[open]"), "confirmation dialog is open");
+  p.win.App.api.setPin("");
+  await p.win.App.admin.render();
+  assert.equal(await answer, false, "signing out resolves open confirmation to false");
+  assert.equal(p.$("dialog.dialog[open]"), null, "no confirmation dialog lingers over login");
+  assert.ok(p.$("#pin"), "login screen is rendered");
+});
