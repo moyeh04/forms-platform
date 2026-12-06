@@ -13,11 +13,12 @@
    *
    * @param {string} action The action.
    * @param {!Object=} extra What it is given.
+   * @param {!Object=} opts Optional cache controls.
    * @return {!Promise<!Object>} Its answer.
    */
-  A.call = async function (action, extra) {
+  A.call = async function (action, extra, opts) {
     try {
-      return await App.api.admin(action, extra);
+      return await App.api.admin(action, extra, undefined, opts);
     } catch (e) {
       if (e.code === "bad_pin") {
         App.api.setPin("");

@@ -75,8 +75,9 @@
    * Takes in the form the server sent and picks the view for its state.
    *
    * @param {!Object} res The answer of getForm.
+   * @param {boolean=} keepData True to preserve already-typed answers.
    */
-  function takeForm(res) {
+  function takeForm(res, keepData) {
     S.form = res.form;
     S.state = res.state;
     S.taken = res.taken || {};
@@ -84,22 +85,60 @@
     App.i18n.set(pageLang(S.form));
     if (S.state === "open" || S.state === "closed") P.buildSteps();
     if (S.state === "open") {
-      P.restoreDraft();
+      if (!keepData) P.restoreDraft();
       S.view = "form";
     } else S.view = "closed";
   }
 
   /**
-   * Loads the form and draws it, or the reason it cannot be opened.
+   * Applies the live `getForm` answer after an instant cached render.
    *
-   * @return {!Promise<void>} Settles when the page is drawn.
+   * @param {!Object} res The live `getForm` response.
+   */
+  function applyLiveForm(res) {
+    var same = res.state === S.state && JSON.stringify(res.form) === JSON.stringify(S.form);
+    S.slotsLoading = false;
+    if (!same) {
+      takeForm(res, true);
+      render();
+      return;
+    }
+    S.taken = res.taken || {};
+    if (P.repaintSlots) P.repaintSlots();
+  }
+
+  /**
+   * Loads the form, painting immediately from public SWR cache when present
+   * while refreshing live state and slot availability in the background.
+   *
+   * @return {!Promise<void>} Settles when the live form is applied.
    */
   async function load() {
-    S.view = "loading";
-    render();
+    var cached = App.readCache?.readPublicForm(S.slug);
+    if (cached) {
+      S.slotsLoading = cached.form.type === FormType.RESERVATION;
+      takeForm(cached);
+      render();
+    } else {
+      S.slotsLoading = false;
+      S.view = "loading";
+      render();
+    }
     try {
-      takeForm(await App.api.call({ action: "getForm", slug: S.slug }));
+      var live = await App.api.call(
+        { action: "getForm", slug: S.slug },
+        cached ? { force: true } : undefined,
+      );
+      if (App.readCache) App.readCache.writePublicForm(S.slug, live);
+      if (cached) {
+        applyLiveForm(live);
+        return;
+      }
+      S.slotsLoading = false;
+      takeForm(live);
     } catch (e) {
+      if (cached && S.form?.type !== FormType.RESERVATION) return;
+      S.slotsLoading = false;
       S.loadError =
         e.code === "form_not_found" ? t("notFound") : App.i18n.err({ error: e.code }) || e.message;
       S.view = "error";
@@ -116,8 +155,9 @@
   async function refreshAvailability() {
     var res;
     try {
-      res = await App.api.call({ action: "getForm", slug: S.slug });
+      res = await App.api.call({ action: "getForm", slug: S.slug }, { force: true });
       S.taken = res.taken || {};
+      if (App.readCache) App.readCache.writePublicForm(S.slug, res);
     } catch {
       /* keep what we have */
     }

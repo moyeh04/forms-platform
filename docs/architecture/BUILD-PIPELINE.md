@@ -308,7 +308,8 @@ and `scripts/build/bundle-page.js`) packages public files into `_site/`:
 - Computes a deterministic `siteVersion` from `API_URL`, the source pages, the
   copied images, and the minified bundles, then writes `_site/version.json`.
 - Rewrites each page into `_site/` with an inline `window.APP_CONFIG` script
-  (`API_URL` and `VERSION`, `<` escaped as `\u003c`), one screen CSS bundle
+  (`API_URL` and `VERSION`, `<` escaped as `\u003c`) and a tiny inline T=0 boot
+  prefetcher (`window.__FP_BOOT__`) in `<head>`, one screen CSS bundle
   link, one optional `media="print"` CSS bundle link, one deferred JS bundle
   script, and `?v=`-stamped static image/manifest `<link>` tags. The pages in
   the repository stay unstamped and unbundled for `pnpm run dev` and the DOM

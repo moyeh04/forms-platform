@@ -35,6 +35,7 @@
     form: null,
     state: "",
     taken: {},
+    slotsLoading: false,
     view: "loading",
     loadError: "",
     steps: [],
