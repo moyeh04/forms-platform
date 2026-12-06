@@ -191,16 +191,14 @@ var TransfersService = (function () {
    * @param {!Object} form The form.
    * @param {*} id The id of the request.
    * @param {string} teamId The id of the team that asks to cancel.
-   * @param {string=} keyHash Optional verified key hash to re-check in lock.
+   * @param {string} keyHash Verified key hash to re-check inside the lock.
    * @throws {ApiError} `bad_key` or `transfer_gone`.
    */
   function cancelTransfer_(form, id, teamId, keyHash) {
-    if (keyHash) {
-      var owner = ResponsesRepository.readResponses(form).find(function (r) {
-        return r.id === teamId && r.keyHash === keyHash;
-      });
-      if (!owner) ApiError.fail("bad_key", "That key is not right.");
-    }
+    var owner = ResponsesRepository.readResponses(form).find(function (r) {
+      return r.id === teamId && keyHash && r.keyHash === keyHash;
+    });
+    if (!owner) ApiError.fail("bad_key", "That key is not right.");
     var t = TransfersRepository.readTransfers(form).find(function (x) {
       return x.id === String(id) && x.status === "pending" && x.toId === teamId;
     });

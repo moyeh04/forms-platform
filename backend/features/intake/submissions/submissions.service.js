@@ -202,7 +202,7 @@ var SubmissionsService = (function () {
       var current = live.find(function (r) {
         return r.id === id;
       });
-      if (!current || (change.keyHash && current.keyHash !== change.keyHash)) {
+      if (!current || !change.keyHash || current.keyHash !== change.keyHash) {
         ApiError.fail("bad_key", "That key is not right.");
       }
       var wants = TransfersService.takeOutTransfers(vform, data, live, {
@@ -260,7 +260,7 @@ var SubmissionsService = (function () {
     var r = rows.find(function (x) {
       return x.id === id;
     });
-    if (!r || (keyHash && r.keyHash !== keyHash)) return null;
+    if (!r || (keyHash !== undefined && r.keyHash !== keyHash)) return null;
     TeamNumbers.keepTeamNumbers(form, rows);
     r.deleted = true;
     r.keyHash = "";

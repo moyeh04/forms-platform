@@ -88,9 +88,15 @@ test("Key: a reset key right before lock entry rejects lookup and update", () =>
     w.admin({ action: "admin.submission.resetKey", slug: w.form.slug, submissionId: id });
   assert.equal(w.api({ action: "lookup", slug: w.form.slug, key: r.key }).error?.code, "bad_key");
 
+  // Arm resetKey to fire between lock #1 (findByKey) and lock #2 (editSubmission).
   const r2 = w.admin({ action: "admin.submission.resetKey", slug: w.form.slug, submissionId: id });
-  w.beforeLock = () =>
-    w.admin({ action: "admin.submission.resetKey", slug: w.form.slug, submissionId: id });
+  let lock = 0;
+  w.beforeLock = () => {
+    if (++lock === 1) {
+      w.beforeLock = () =>
+        w.admin({ action: "admin.submission.resetKey", slug: w.form.slug, submissionId: id });
+    }
+  };
   assert.equal(
     w.api({
       action: "update",
@@ -100,6 +106,22 @@ test("Key: a reset key right before lock entry rejects lookup and update", () =>
     }).error?.code,
     "bad_key",
   );
+  assert.equal(
+    w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions[0].title,
+    "Library System",
+  );
+
+  // Arm resetKey to fire between lock #1 (findByKey) and lock #2 (cancelSubmission).
+  const r3 = w.admin({ action: "admin.submission.resetKey", slug: w.form.slug, submissionId: id });
+  let rmLock = 0;
+  w.beforeLock = () => {
+    if (++rmLock === 1) {
+      w.beforeLock = () =>
+        w.admin({ action: "admin.submission.resetKey", slug: w.form.slug, submissionId: id });
+    }
+  };
+  assert.equal(w.api({ action: "remove", slug: w.form.slug, key: r3.key }).error?.code, "bad_key");
+  assert.equal(w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions.length, 1);
 });
 
 test("Key: expires after the configured number of days", () => {
