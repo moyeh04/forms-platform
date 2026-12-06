@@ -21,6 +21,27 @@ var ViewerController = (function () {
   }
 
   /**
+   * Resolves the requested reservation mode, handling `"auto"` by picking
+   * `"today"` when today matches a scheduled day and `"all"` otherwise.
+   *
+   * @param {!Object} req The request body.
+   * @param {string} kind The view kind (`reservation`, `team` or `whatsapp`).
+   * @param {!Array<!Object>} days The days of a reservation form.
+   * @param {string} today Today's date as `yyyy-MM-dd`.
+   * @return {string} One of `today`, `day` or `all`.
+   */
+  function resolveMode_(req, kind, days, today) {
+    if (req.mode === "today" || req.mode === "day") return req.mode;
+    if (req.mode === "auto" && kind === "reservation") {
+      var hasToday = days.some(function (d) {
+        return d.date === today;
+      });
+      return hasToday ? "today" : "all";
+    }
+    return "all";
+  }
+
+  /**
    * Answers the `viewer.data` action.
    *
    * @param {!Object} req The request body.
@@ -30,7 +51,9 @@ var ViewerController = (function () {
   function data(req, client) {
     var form = ViewerService.requireClientForm(client, req.slug);
     var kind = ViewerRules.viewKind(form);
-    var mode = req.mode === "today" || req.mode === "day" ? req.mode : "all";
+    var days = form.slots?.days || [];
+    var today = kind === "reservation" ? Time.todayIso() : "";
+    var mode = resolveMode_(req, kind, days, today);
     var out = {
       form: ViewerRules.viewFormMetadata(form),
       kind: kind,
@@ -39,9 +62,10 @@ var ViewerController = (function () {
       steps: form.review?.steps || [],
       generatedAt: Time.nowIso(),
     };
+    if (req.mode === "auto" || kind === "reservation") out.resolvedMode = mode;
     if (kind === "reservation") {
-      out.today = Time.todayIso();
-      out.days = (form.slots?.days || []).map(function (d) {
+      out.today = today;
+      out.days = days.map(function (d) {
         return { id: d.id, label: d.label, date: d.date };
       });
       out.rows = ViewerService.reservationRows(form, client, mode, String(req.dayId || ""));
@@ -53,6 +77,28 @@ var ViewerController = (function () {
       out.rows = ViewerService.whatsappRows(form, client);
     }
     return out;
+  }
+
+  /**
+   * Answers the `viewer.open` action: combines `viewer.me` with the initial
+   * form's `viewer.data` payload in one request.
+   *
+   * @param {!Object} req The request body, with optional `slug` and `mode`.
+   * @param {!Object} client The private link, checked by the router.
+   * @return {*} The answer, sent back as JSON.
+   */
+  function open(req, client) {
+    var info = me(req, client);
+    var targetSlug = String(req.slug || "") || (info.forms[0] ? info.forms[0].slug : "");
+    var viewData = targetSlug
+      ? data({ slug: targetSlug, mode: req.mode || "all", dayId: req.dayId }, client)
+      : null;
+    return {
+      client: info.client,
+      forms: info.forms,
+      slug: targetSlug,
+      data: viewData,
+    };
   }
 
   /**
@@ -70,5 +116,5 @@ var ViewerController = (function () {
     return { updated: true };
   }
 
-  return { me, data, review };
+  return { me, open, data, review };
 })();

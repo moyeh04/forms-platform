@@ -366,3 +366,15 @@ test("Email: with confirmations off nothing is sent and the answer says so", () 
   const w2 = boot();
   assert.equal(w2.submit(team()).emailed, true);
 });
+
+test("Admin: admin.submissions includes the form alongside submissions and transfers", () => {
+  const w = boot();
+  w.submit(team());
+  const reply = w.admin({ action: "admin.submissions", slug: w.form.slug });
+  assert.equal(reply.ok, true);
+  assert.equal(reply.form.id, w.form.id);
+  assert.equal(reply.form.slug, w.form.slug);
+  assert.equal(reply.form.title, "Database Team Project");
+  assert.equal(reply.submissions.length, 1);
+  assert.deepEqual(reply.transfers, []);
+});

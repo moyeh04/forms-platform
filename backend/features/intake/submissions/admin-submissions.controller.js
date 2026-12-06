@@ -13,6 +13,7 @@ var AdminSubmissionsController = (function () {
   function submissions(req) {
     var form = FormsService.requireForm(req.slug || req.id);
     return {
+      form: form,
       submissions: AdminSubmissionsService.adminRows(form, !!req.includeDeleted),
       transfers: TransfersView.adminTransfers(form),
     };

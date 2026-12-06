@@ -52,6 +52,11 @@ var Routes = Router.create(
       handler: ViewerController.me,
     },
     {
+      action: "viewer.open",
+      access: Access.CLIENT,
+      handler: ViewerController.open,
+    },
+    {
       action: "viewer.data",
       access: Access.CLIENT,
       handler: ViewerController.data,

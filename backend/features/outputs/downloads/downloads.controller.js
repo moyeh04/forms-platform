@@ -35,6 +35,9 @@ var DownloadsController = (function () {
    */
   function downloadTeam(req) {
     var x = DownloadsJobs.load(req);
+    if (Array.isArray(req.refs)) {
+      return DownloadsTeam.saveTeams(x.form, x.job, req.refs);
+    }
     return DownloadsTeam.saveTeam(x.form, x.job, req.ref);
   }
 
