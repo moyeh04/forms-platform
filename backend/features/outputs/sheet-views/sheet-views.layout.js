@@ -22,6 +22,12 @@ var SheetViewsLayout = (function () {
   /** The colour of the note of an empty view. */
   var EMPTY_INK_ = "#6B5535";
 
+  /** Letters in the Latin alphabet, for A1 column notation. */
+  var ALPHABET_LEN_ = 26;
+
+  /** ASCII code of uppercase A, for A1 column notation. */
+  var CHAR_A_ = 65;
+
   /**
    * Opens a view tab empty, making it when it is missing.
    *
@@ -101,7 +107,36 @@ var SheetViewsLayout = (function () {
   }
 
   /**
-   * Draws a thin grid inside the rows and a heavy frame around each block.
+   * Converts a 1-based column number to its A1 column letters.
+   *
+   * @param {number} n The 1-based column index.
+   * @return {string} The A1 column letters, such as `A`, `Z` or `AA`.
+   */
+  function colLetter_(n) {
+    var out = "";
+    var cur = n;
+    while (cur > 0) {
+      var rem = (cur - 1) % ALPHABET_LEN_;
+      out = String.fromCharCode(CHAR_A_ + rem) + out;
+      cur = Math.floor((cur - 1) / ALPHABET_LEN_);
+    }
+    return out;
+  }
+
+  /**
+   * Builds the A1 range covering all columns of one row block.
+   *
+   * @param {{start: number, length: number}} b The block.
+   * @param {number} cols How many columns the table has.
+   * @return {string} The A1 notation, such as `A2:D4`.
+   */
+  function blockRangeA1_(b, cols) {
+    return "A" + b.start + ":" + colLetter_(cols) + (b.start + b.length - 1);
+  }
+
+  /**
+   * Draws a thin grid inside the rows and a heavy frame around each block in
+   * one batched RangeList call.
    *
    * @param {!SpreadsheetApp.Sheet} sh The tab.
    * @param {{cols: number, first: number, last: number}} area How many
@@ -120,18 +155,20 @@ var SheetViewsLayout = (function () {
       SheetStyle.PALETTE.grid,
       SpreadsheetApp.BorderStyle.SOLID,
     );
-    blocks.forEach(function (b) {
-      sh.getRange(b.start, 1, b.length, area.cols).setBorder(
-        true,
-        true,
-        true,
-        true,
-        false,
-        false,
-        SheetStyle.PALETTE.ink,
-        SpreadsheetApp.BorderStyle.SOLID_THICK,
-      );
+    if (!blocks.length) return;
+    var ranges = blocks.map(function (b) {
+      return blockRangeA1_(b, area.cols);
     });
+    sh.getRangeList(ranges).setBorder(
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+      SheetStyle.PALETTE.ink,
+      SpreadsheetApp.BorderStyle.SOLID_THICK,
+    );
   }
 
   /**

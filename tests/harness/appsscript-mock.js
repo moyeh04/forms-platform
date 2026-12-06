@@ -86,6 +86,27 @@ function shiftCellMap(map, startRow, howMany) {
   return next;
 }
 
+function colFromLetters(letters) {
+  let col = 0;
+  for (const ch of letters.toUpperCase()) col = col * 26 + (ch.charCodeAt(0) - 64);
+  return col;
+}
+
+function parseA1Range(a1) {
+  const text = String(a1 || "").trim();
+  const body = text.includes("!") ? text.slice(text.lastIndexOf("!") + 1) : text;
+  const m = /^\$?([A-Za-z]+)\$?(\d+)(?::\$?([A-Za-z]+)\$?(\d+))?$/.exec(body);
+  if (!m) throw new Error(`Invalid A1 range: "${a1}"`);
+  const c1 = colFromLetters(m[1]);
+  const r1 = Number(m[2]);
+  const c2 = m[3] ? colFromLetters(m[3]) : c1;
+  const r2 = m[4] ? Number(m[4]) : r1;
+  if (r1 < 1 || r2 < 1 || c1 < 1 || c2 < 1) throw new Error(`Invalid A1 range: "${a1}"`);
+  const r = Math.min(r1, r2);
+  const c = Math.min(c1, c2);
+  return { r, c, nr: Math.abs(r2 - r1) + 1, nc: Math.abs(c2 - c1) + 1 };
+}
+
 class MockRange {
   constructor(sheet, r, c, nr, nc) {
     this.sheet = sheet;
@@ -186,6 +207,27 @@ class MockRange {
       for (let j = 0; j < this.nc; j++) this.sheet.formats.set(`${this.r + i},${this.c + j}`, f);
     return this.proxy;
   }
+  recordBorder(top, left, bottom, right, vertical, horizontal, color, style) {
+    this.sheet.borders.push({
+      r: this.r,
+      c: this.c,
+      nr: this.nr,
+      nc: this.nc,
+      top,
+      left,
+      bottom,
+      right,
+      vertical,
+      horizontal,
+      color,
+      style,
+    });
+  }
+  setBorder(top, left, bottom, right, vertical, horizontal, color, style) {
+    this.sheet.ss.world.bumpMetric("formatOps");
+    this.recordBorder(top, left, bottom, right, vertical, horizontal, color, style);
+    return this.proxy;
+  }
   clear() {
     return this.clearContent();
   }
@@ -212,6 +254,39 @@ class MockRange {
   }
 }
 
+class MockRangeList {
+  constructor(sheet, a1Notations) {
+    if (!Array.isArray(a1Notations) || !a1Notations.length) {
+      throw new Error("The range list cannot be empty.");
+    }
+    this.sheet = sheet;
+    this.a1Notations = a1Notations.map(String);
+    this.ranges = this.a1Notations.map((a1) => {
+      const { r, c, nr, nc } = parseA1Range(a1);
+      return new MockRange(sheet, r, c, nr, nc);
+    });
+    this.proxy = new Proxy(this, {
+      get: (t, p) => {
+        if (p in t) return typeof t[p] === "function" ? t[p].bind(t) : t[p];
+        return (..._a) => {
+          if (RANGE_FORMAT_METHODS.has(p)) t.sheet.ss.world.bumpMetric("formatOps");
+          return t.proxy;
+        };
+      },
+    });
+  }
+  getRanges() {
+    return this.ranges.map((r) => r.proxy);
+  }
+  setBorder(top, left, bottom, right, vertical, horizontal, color, style) {
+    this.sheet.ss.world.bumpMetric("formatOps");
+    for (const range of this.ranges) {
+      range.recordBorder(top, left, bottom, right, vertical, horizontal, color, style);
+    }
+    return this.proxy;
+  }
+}
+
 class MockSheet {
   constructor(ss, name, id) {
     this.ss = ss;
@@ -223,6 +298,7 @@ class MockSheet {
     this.backgrounds = new Map();
     this.widths = new Map();
     this.bandings = [];
+    this.borders = [];
     this.frozenRows = 0;
     this.proxy = new Proxy(this, {
       get: (t, p) => {
@@ -308,6 +384,9 @@ class MockSheet {
   getRange(r, c, nr, nc) {
     return new MockRange(this, r, c, nr || 1, nc || 1).proxy;
   }
+  getRangeList(a1Notations) {
+    return new MockRangeList(this, a1Notations).proxy;
+  }
   getDataRange() {
     return this.getRange(1, 1, Math.max(1, this.getLastRow()), Math.max(1, this.getLastColumn()));
   }
@@ -341,6 +420,7 @@ class MockSheet {
   clear() {
     this.invalidateRegistryCache();
     this.cells.clear();
+    this.borders = [];
     return this.proxy;
   }
   clearContents() {
