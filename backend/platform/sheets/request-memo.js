@@ -106,6 +106,29 @@ var RequestMemo = (function () {
     return hasOwn_(f.props, key) ? f.props[key] : null;
   }
 
+  /**
+   * Updates one cached script property in place when the active scope has
+   * already loaded its property snapshot, leaving an unloaded snapshot null.
+   *
+   * @param {string} key The property key.
+   * @param {*} val The new value, stored as a string like PropertiesService.
+   */
+  function setProp(key, val) {
+    var f = frame_();
+    if (f && f.props) f.props[key] = String(val);
+  }
+
+  /**
+   * Removes one cached script property in place when the active scope has
+   * already loaded its property snapshot, leaving an unloaded snapshot null.
+   *
+   * @param {string} key The property key.
+   */
+  function deleteProp(key) {
+    var f = frame_();
+    if (f && f.props) delete f.props[key];
+  }
+
   /** Drops the cached script properties in the active scope. */
   function clearProps() {
     var f = frame_();
@@ -218,6 +241,8 @@ var RequestMemo = (function () {
     openById,
     props,
     prop,
+    setProp,
+    deleteProp,
     clearProps,
     getTable,
     tableLength,

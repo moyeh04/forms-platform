@@ -150,7 +150,7 @@ test(
   "RequestMemo: Lock.withLock clears tables and props on entry while keeping " + "handles and tz",
   () => {
     const w = createWorld();
-    const { RequestMemo, Lock } = w.ctx;
+    const { RequestMemo, Properties, Lock } = w.ctx;
     w.props.set("VER", "1");
     w.resetMetrics();
 
@@ -159,6 +159,9 @@ test(
       RequestMemo.openById(w.registry.getId());
       RequestMemo.timeZone();
       assert.equal(RequestMemo.prop("VER"), "1");
+      Properties.setProp("LOCAL", "1");
+      assert.equal(RequestMemo.prop("LOCAL"), "1");
+      assert.equal(w.metrics.propsGetAll, 1);
       assert.deepEqual(
         RequestMemo.getTable("forms", () => [++tableLoads]),
         [1],
@@ -172,6 +175,7 @@ test(
       Lock.withLock(() => {
         // Tables and props were invalidated at the lock boundary.
         assert.equal(RequestMemo.prop("VER"), "2");
+        assert.equal(RequestMemo.prop("LOCAL"), "1");
         assert.deepEqual(
           RequestMemo.getTable("forms", () => [++tableLoads]),
           [2],
@@ -197,18 +201,44 @@ test(
 );
 
 test(
-  "RequestMemo: Properties.setProp and Properties.deleteProp invalidate the " + "cached snapshot",
+  "RequestMemo: Properties.setProp and Properties.deleteProp update the " +
+    "cached snapshot in place",
   () => {
     const w = createWorld();
     const { RequestMemo, Properties } = w.ctx;
     w.props.set("SITE_URL", "https://old.example");
+    w.props.set("OTHER", "keep");
+    w.props.set("STALE", "bye");
+    w.resetMetrics();
 
+    // Outside any scope, setProp and deleteProp are safe no-ops.
+    RequestMemo.setProp("NOOP", "1");
+    RequestMemo.deleteProp("NOOP");
+    assert.equal(w.metrics.propsGetAll, 0);
+
+    // Writing before loading leaves frame.props null so the first read loads all props.
     RequestMemo.withScope(() => {
+      Properties.setProp("EARLY", "yes");
+      Properties.deleteProp("STALE");
+      assert.equal(w.metrics.propsGetAll, 0, "unloaded snapshot stays null until first read");
+      assert.equal(Properties.getProp("OTHER"), "keep");
+      assert.equal(Properties.getProp("EARLY"), "yes");
+      assert.equal(Properties.getProp("STALE"), null);
+      assert.equal(w.metrics.propsGetAll, 1, "first read loads full snapshot once");
+
+      // Subsequent writes and deletes update the loaded snapshot in place with 0 reloads.
       assert.equal(Properties.getProp("SITE_URL"), "https://old.example");
       Properties.setProp("SITE_URL", "https://new.example");
+      Properties.setProp("COUNT", 42);
       assert.equal(Properties.getProp("SITE_URL"), "https://new.example");
+      assert.equal(Properties.getProp("COUNT"), "42");
+      assert.equal(Properties.getAllProps().SITE_URL, "https://new.example");
       Properties.deleteProp("SITE_URL");
       assert.equal(Properties.getProp("SITE_URL"), null);
+      assert.equal("SITE_URL" in Properties.getAllProps(), false);
+      assert.equal(Properties.getProp("OTHER"), "keep");
+      assert.equal(w.metrics.propsGetAll, 1, "in-place setProp/deleteProp trigger 0 reloads");
+      assert.equal(w.metrics.propsGet, 0);
     });
   },
 );
