@@ -24,11 +24,17 @@ const EXTERNAL_URL = /^(?:data:|https?:|\/\/|#)/i;
 const INLINE_ESC = { "<": "\\u003c", "\u2028": "\\u2028", "\u2029": "\\u2029" };
 const TAG_BODY = `(?:"[^"]*"|'[^']*'|[^>"'])*`;
 const HTML_TOKEN = new RegExp(
-  `<(script|style|pre|textarea)\\b${TAG_BODY}>[\\s\\S]*?</\\1\\s*>|` +
+  `<(script|style|pre|textarea)(?=[\\s>])${TAG_BODY}>[\\s\\S]*?</\\1\\s*>|` +
     `<!--[\\s\\S]*?-->|<[!/?a-zA-Z]${TAG_BODY}>`,
   "gi",
 );
 const TAG_ATTR_OR_WS = /("[^"]*"|'[^']*')|\s+/g;
+const STRUCT_TAG = new RegExp(
+  "^<\\/?(?:!doctype|html|head|body|meta|link|title|script|style|noscript|main|div|footer|" +
+    "header|nav|section|article|aside|p|ul|ol|li|table|t(?:head|body|foot|r|d|h)|form|" +
+    "fieldset|h[1-6]|br|hr|pre|blockquote)(?=[\\s/>])",
+  "i",
+);
 
 const BOOT_PREFETCH_BY_PAGE = {
   "index.html":
@@ -217,19 +223,6 @@ function rewriteScripts(html, bundles, config) {
 }
 
 /**
- * Stamps local static image and manifest `<link>` hrefs with `?v=`.
- * @param {string} html Page HTML.
- * @param {string} output Package folder.
- * @param {!Function} hash Content fingerprinter.
- * @return {string} Updated HTML.
- */
-function stampStaticLinks(html, output, hash) {
-  return html.replace(LOCAL_IMG_HREF, (_whole, prefix, file) => {
-    return `${prefix}${file}?v=${hash(fs.readFileSync(path.join(output, file)))}"`;
-  });
-}
-
-/**
  * Strips HTML comments and collapses redundant whitespace while keeping
  * `<script>`, `<style>`, `<pre>`, and `<textarea>` blocks verbatim.
  * @param {string} html Built HTML text.
@@ -237,16 +230,19 @@ function stampStaticLinks(html, output, hash) {
  */
 function minifyHtml(html) {
   const parts = [];
-  let [text, pos] = ["", 0];
+  let [text, pos, prevStruct] = ["", 0, true];
   for (const m of html.matchAll(HTML_TOKEN)) {
     text += html.slice(pos, m.index);
     pos = m.index + m[0].length;
     if (m[0].startsWith("<!--")) continue;
-    if (text && parts.length && (!/^\s+$/.test(text) || !/[\r\n]/.test(text))) {
-      parts.push(text.replace(/\s+/g, " "));
+    const curStruct = STRUCT_TAG.test(m[0]);
+    const ws = /^\s+$/.test(text);
+    if (text && (!ws || (parts.length && (!/[\r\n]/.test(text) || (!prevStruct && !curStruct))))) {
+      const collapsed = text.replace(/\s+/g, " ");
+      parts.push(parts.length ? collapsed : collapsed.trimStart());
     }
-    text = "";
-    parts.push(m[1] ? m[0] : m[0].replace(TAG_ATTR_OR_WS, (w, q) => q || " ").replace(/ >/g, ">"));
+    [text, prevStruct] = ["", curStruct];
+    parts.push(m[1] ? m[0] : m[0].replace(TAG_ATTR_OR_WS, (w, q) => q || " ").replace(/ >$/, ">"));
   }
   text += html.slice(pos);
   if (text && !/^\s+$/.test(text)) parts.push(text.replace(/\s+/g, " "));
@@ -260,8 +256,7 @@ function minifyHtml(html) {
  * @return {{page: string, html: string, screen: ?Object, print: ?Object, js: ?Object}} Bundles.
  */
 function bundlePageAssets(page, opts) {
-  const html = readSource(page);
-  const name = path.basename(page, ".html");
+  const [html, name] = [readSource(page), path.basename(page, ".html")];
   const assets = collectAssets(html);
   fs.mkdirSync(path.join(opts.output, BUNDLES_DIR), { recursive: true });
   return {
@@ -280,9 +275,13 @@ function bundlePageAssets(page, opts) {
  * @return {string} Built HTML for `_site/`.
  */
 function renderPage(bundled, opts) {
-  const withLinks = rewriteLinks(bundled.html, bundled);
-  const withScripts = rewriteScripts(withLinks, bundled, opts.config);
-  return minifyHtml(stampStaticLinks(withScripts, opts.output, opts.hash));
+  const withScripts = rewriteScripts(rewriteLinks(bundled.html, bundled), bundled, opts.config);
+  const stamped = withScripts.replace(
+    LOCAL_IMG_HREF,
+    (_w, prefix, file) =>
+      `${prefix}${file}?v=${opts.hash(fs.readFileSync(path.join(opts.output, file)))}"`,
+  );
+  return minifyHtml(stamped);
 }
 
 module.exports = {

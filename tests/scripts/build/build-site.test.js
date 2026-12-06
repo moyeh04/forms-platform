@@ -345,6 +345,26 @@ test(
     assert.ok(minHtml.includes('by <a href="/x">Name</a>'), "preserves inline space and tag close");
     assert.ok(minHtml.includes("<span>a</span> <span>b</span>"), "preserves inline tag spacing");
     assert.ok(minHtml.includes("<pre>  keep\n  indent  </pre>"), "preserves pre block verbatim");
+    assert.equal(
+      minifyHtml('<div title="a > b" onload="if (a > b) go()">x</div>'),
+      '<div title="a > b" onload="if (a > b) go()">x</div>',
+      "preserves space-gt inside quoted attributes",
+    );
+    assert.equal(
+      minifyHtml('<p>\n  <a href="/a">foo</a>\n  <a href="/b">bar</a>\n</p>'),
+      '<p><a href="/a">foo</a> <a href="/b">bar</a></p>',
+      "preserves space between wrapped inline siblings",
+    );
+    assert.equal(
+      minifyHtml("hello <b>world</b>"),
+      "hello <b>world</b>",
+      "preserves leading non-whitespace text before first tag",
+    );
+    assert.equal(
+      minifyHtml("<pre-wrap>a</pre-wrap><!-- strip --><p>  x  </p><pre>  b  </pre>"),
+      "<pre-wrap>a</pre-wrap><p> x </p><pre>  b  </pre>",
+      "does not confuse hyphenated custom elements with raw pre blocks",
+    );
   },
 );
 
