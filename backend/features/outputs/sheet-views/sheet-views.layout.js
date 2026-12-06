@@ -31,7 +31,7 @@ var SheetViewsLayout = (function () {
    */
   function freshView_(ss, name) {
     var sh = ss.getSheetByName(name) || ss.insertSheet(name);
-    sh.getRange(1, 1, sh.getMaxRows(), sh.getMaxColumns()).breakApart();
+    sh.getDataRange().breakApart();
     sh.clear();
     return sh;
   }
@@ -135,28 +135,33 @@ var SheetViewsLayout = (function () {
   }
 
   /**
-   * Writes a bold label down the side of a block, merged over its rows.
+   * Styles an entire merged-label column once before block merges.
    *
    * @param {!SpreadsheetApp.Sheet} sh The tab.
-   * @param {{row: number, col: number, length: number}} at The first cell
-   *     and how many rows it covers.
-   * @param {{value: *, formula: string, fill: string}} label The text, a
-   *     formula that shows it instead when not empty, and the fill.
+   * @param {{row: number, col: number, rows: number}} area The column range.
+   * @param {string=} color Optional font colour; defaults to `PALETTE.onInk`.
    */
-  function mergedLabel_(sh, at, label) {
-    var r = sh.getRange(at.row, at.col, at.length, 1);
-    if (at.length > 1) r.merge();
-    var anchor = sh.getRange(at.row, at.col);
-    if (label.formula) anchor.setFormula(label.formula);
-    else anchor.setValue(label.value);
-    r.setBackground(label.fill)
-      .setFontColor(SheetStyle.PALETTE.onInk)
+  function styleLabelColumn_(sh, area, color) {
+    sh.getRange(area.row, area.col, area.rows, 1)
+      .setFontColor(color || SheetStyle.PALETTE.onInk)
       .setFontWeight("bold")
       .setFontSize(LABEL_FONT_)
-      .setFontFamily(SheetStyle.PALETTE.font)
       .setHorizontalAlignment("center")
       .setVerticalAlignment("middle")
       .setWrap(true);
+  }
+
+  /**
+   * Merges multi-row blocks down one column; single-row blocks are skipped.
+   *
+   * @param {!SpreadsheetApp.Sheet} sh The tab.
+   * @param {number} col The 1-based column index.
+   * @param {!Array<{start: number, length: number}>} blocks The blocks.
+   */
+  function mergeBlocks_(sh, col, blocks) {
+    blocks.forEach(function (b) {
+      if (b.length > 1) sh.getRange(b.start, col, b.length, 1).merge();
+    });
   }
 
   /**
@@ -193,7 +198,8 @@ var SheetViewsLayout = (function () {
     BODY_FONT,
     styleFormTabs,
     freshView: freshView_,
-    mergedLabel: mergedLabel_,
+    styleLabelColumn: styleLabelColumn_,
+    mergeBlocks: mergeBlocks_,
     hyperlink: hyperlink_,
     frameBlocks: frameBlocks_,
     paintHeader: paintHeader_,

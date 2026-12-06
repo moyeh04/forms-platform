@@ -273,10 +273,11 @@ var KeysService = (function () {
           "submission_not_found",
           "A chosen registration no longer exists. Open the list again.",
         );
-      picked.forEach(function (r) {
-        r.keyExpires = extendedExpiry_(r.keyExpires, span.days, span.until);
-        ResponsesRepository.saveResponse(form, r);
-      });
+      var updates = picked.map((r) => ({
+        _row: r._row,
+        keyExpires: extendedExpiry_(r.keyExpires, span.days, span.until),
+      }));
+      if (updates.length) ResponsesRepository.updateKeyExpiry(form, updates);
       return picked.length;
     });
   }

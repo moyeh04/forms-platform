@@ -114,8 +114,11 @@ var SheetViewsBookings = (function () {
         out.blocks.push(current);
       }
       var tint = current.style.shades[current.length % 2];
+      var dayLabel = current.length === 0 ? current.label : "";
       current.length++;
-      out.values.push(bookingRow_(p, r, withMembers));
+      var vals = bookingRow_(p, r, withMembers);
+      vals[0] = dayLabel;
+      out.values.push(vals);
       var row = Array.from({ length: WIDTHS_.length + (withMembers ? 1 : 0) }, () => tint);
       row[0] = current.style.solid;
       out.shades.push(row);
@@ -137,14 +140,9 @@ var SheetViewsBookings = (function () {
     sh.getRange(first, LEADER_COL_, n, 1).setFontWeight("bold");
     sh.getRange(first, 2, n, 1).setHorizontalAlignment("center");
     sh.getRange(first, CODE_COL_, n, 2).setHorizontalAlignment("center");
+    SheetViewsLayout.styleLabelColumn(sh, { row: first, col: 1, rows: n });
     sh.setRowHeights(first, n, ROW_PX_);
-    rows.blocks.forEach(function (b) {
-      SheetViewsLayout.mergedLabel(
-        sh,
-        { row: b.start, col: 1, length: b.length },
-        { value: b.label, formula: "", fill: b.style.solid },
-      );
-    });
+    SheetViewsLayout.mergeBlocks(sh, 1, rows.blocks);
     SheetViewsLayout.frameBlocks(
       sh,
       { cols: WIDTHS_.length, first: first, last: n + 1 },

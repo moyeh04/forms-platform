@@ -518,3 +518,66 @@ test(
     assert.equal("alert" in kept.groups[0], false);
   },
 );
+
+test("Viewer: viewer.open combines link metadata with default or chosen form data", () => {
+  const w = boot();
+  const all = w.client({ name: "All Forms", forms: ["*"] });
+  const first = w.api({ action: "viewer.open", token: all.token });
+  assert.equal(first.ok, true);
+  assert.equal(first.client.name, "All Forms");
+  assert.equal(first.forms.length, 3);
+  assert.equal(first.slug, first.forms[0].slug);
+  assert.equal(first.data.form.slug, first.slug);
+  assert.equal(first.data.rows.length, 3);
+
+  const chosen = w.api({ action: "viewer.open", token: all.token, slug: w.team.slug });
+  assert.equal(chosen.ok, true);
+  assert.equal(chosen.slug, w.team.slug);
+  assert.equal(chosen.data.kind, "team");
+  assert.equal(chosen.data.groups.length, 1);
+
+  const empty = w.client({ name: "Empty Link", forms: [] });
+  const none = w.api({ action: "viewer.open", token: empty.token });
+  assert.equal(none.ok, true);
+  assert.deepEqual(none.forms, []);
+  assert.equal(none.slug, "");
+  assert.equal(none.data, null);
+
+  assert.equal(
+    w.api({ action: "viewer.open", token: empty.token, slug: w.team.slug }).error.code,
+    "forbidden",
+  );
+  assert.equal(
+    w.api({ action: "viewer.open", token: all.token, slug: "no-such-form" }).error.code,
+    "form_not_found",
+  );
+});
+
+test("Viewer: mode auto selects today on a matching reservation day and all otherwise", () => {
+  const w = boot();
+  const c = w.client({ forms: [w.res.slug, w.team.slug] });
+
+  // Today (2027-11-14) matches Week 11 - Sunday.
+  const onDay = w.data(c.token, w.res.slug, { mode: "auto" });
+  assert.equal(onDay.resolvedMode, "today");
+  assert.deepEqual(
+    onDay.rows.map((r) => r.title),
+    ["First", "Second"],
+  );
+
+  // Move to a day with no scheduled bookings.
+  w.setNow("2027-11-15T09:00:00Z");
+  const offDay = w.data(c.token, w.res.slug, { mode: "auto" });
+  assert.equal(offDay.resolvedMode, "all");
+  assert.deepEqual(
+    offDay.rows.map((r) => r.title),
+    ["First", "Second", "Later"],
+  );
+
+  const openAuto = w.api({ action: "viewer.open", token: c.token, mode: "auto" });
+  assert.equal(openAuto.ok, true);
+  assert.equal(openAuto.data.resolvedMode, "all");
+
+  const teamAuto = w.data(c.token, w.team.slug, { mode: "auto" });
+  assert.equal(teamAuto.resolvedMode, "all");
+});

@@ -200,3 +200,31 @@ test("Remove: deleted requests disappear; other form types have no matching", ()
     "no_matching",
   );
 });
+
+test("Matching: import batches appendManyPlain and remove coalesces contiguous deleteRows", () => {
+  const w = boot();
+  w.import("01012345670");
+  w.resetMetrics();
+  const added = w.import(
+    "01012345671\n01012345672\n01012345673\n01012345674\n01012345675\n01012345676",
+  );
+  assert.equal(added.added, 6);
+  assert.equal(w.metrics.setValues, 1, "all imported rows appended in one setValues call");
+
+  const reqs = w.list().requests;
+  assert.equal(reqs.length, 7);
+  // Delete rows at indices 1,2,3 (contiguous run of 3) and index 5 (single run of 1).
+  w.resetMetrics();
+  const removed = w.admin({
+    action: "admin.matching.remove",
+    slug: w.form.slug,
+    requestIds: [reqs[1].id, reqs[3].id, reqs[2].id, reqs[5].id],
+  });
+  assert.equal(removed.removed, 4);
+  assert.equal(w.metrics.deleteRow, 0, "no row-by-row deleteRow calls");
+  assert.equal(w.metrics.deleteRows, 2, "two contiguous runs -> two deleteRows calls");
+  assert.deepEqual(
+    w.list().requests.map((r) => r.phone),
+    ["01012345670", "01012345674", "01012345676"],
+  );
+});

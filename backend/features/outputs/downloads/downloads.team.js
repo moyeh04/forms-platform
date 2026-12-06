@@ -9,19 +9,18 @@ var DownloadsTeam = (function () {
   var OWN_EXT_ = /\.([A-Za-z0-9]{1,5})$/;
 
   /**
-   * Makes the saver of one request, with no saved files until they are
-   * read.
+   * Makes the saver of one request, with no saved files until read.
    *
    * @param {!Object} job The job.
-   * @param {!Object} team The team.
-   * @return {!Object} The saver: the job and team, the `saved` and
-   *     `failed` paths, and what this request did.
+   * @param {?Object} team The current team.
+   * @return {!Object} The saver state.
    */
   function saver_(job, team) {
     var s = {
       job: job,
       team: team,
       saved: {},
+      savedLoaded: false,
       failed: {},
       started: Date.now(),
       count: 0,
@@ -201,6 +200,38 @@ var DownloadsTeam = (function () {
   }
 
   /**
+   * Saves one team's file or folder into the saver's work folder.
+   *
+   * @param {!Object} s The saver.
+   * @param {!Object} form The form.
+   * @param {!Object} team The team.
+   * @return {boolean} False when the request budget was spent mid-team.
+   */
+  function saveOne_(s, form, team) {
+    var base = DownloadsJobs.teamBase(form, team);
+    s.team = team;
+    var link = team.link ? Rules.parseDriveLink(team.link) : { ok: false };
+    if (!link.ok) {
+      missLink_(s, team, base);
+      s.failed[base] = true;
+      return true;
+    }
+    if (!s.savedLoaded) {
+      s.saved = DownloadsJobs.savedFiles(s.job.folder);
+      s.savedLoaded = true;
+    }
+    try {
+      return link.kind === "folder" ? saveFolder_(s, link.id, base) : saveFile_(s, link.id, base);
+    } catch (e) {
+      if (!s.failed[base]) {
+        miss_(s, base, "The link could not be opened: " + e.message);
+        s.failed[base] = true;
+      }
+      return true;
+    }
+  }
+
+  /**
    * Saves one team's file or folder, as far as one request may.
    *
    * @param {!Object} form The form.
@@ -211,33 +242,46 @@ var DownloadsTeam = (function () {
    * @throws {ApiError} `submission_not_found` when the team is gone.
    */
   function saveTeam(form, job, ref) {
-    var team = TeamsService.teamBlocks(form).find(function (t) {
-      return t.ref === ref;
-    });
-    if (!team) {
-      ApiError.fail("submission_not_found", "That team no longer exists.");
-    }
-    var base = DownloadsJobs.teamBase(form, team);
-    var s = saver_(job, team);
-    var link = team.link ? Rules.parseDriveLink(team.link) : { ok: false };
-    if (!link.ok) {
-      missLink_(s, team, base);
-      DownloadsJobs.save(job);
-      return { done: true, saved: 0 };
-    }
-    s.saved = DownloadsJobs.savedFiles(job.folder);
-    var done;
-    try {
-      done = link.kind === "folder" ? saveFolder_(s, link.id, base) : saveFile_(s, link.id, base);
-    } catch (e) {
-      if (!s.failed[base]) {
-        miss_(s, base, "The link could not be opened: " + e.message);
-      }
-      done = true;
-    }
-    DownloadsJobs.save(job);
-    return { done: done, saved: s.savedNow };
+    var res = saveTeams(form, job, [ref]);
+    return { done: res.done, saved: res.saved };
   }
 
-  return { saveTeam };
+  /**
+   * Saves several teams' files or folders in one request until the file or
+   * time budget is reached.
+   *
+   * @param {!Object} form The form.
+   * @param {!Object} job The job.
+   * @param {!Array<*>} refs The team references, in order.
+   * @return {{done: boolean, saved: number, completed: !Array<*>,
+   *     remaining: !Array<*>}} Batch progress and unfinished refs.
+   * @throws {ApiError} `submission_not_found` when any ref is missing.
+   */
+  function saveTeams(form, job, refs) {
+    var teams = DownloadsJobs.resolveTeams(form, refs);
+    var s = saver_(job, null);
+    var completed = [];
+    var remaining = [];
+    var stopped = false;
+    teams.forEach(function (team) {
+      if (stopped || spent_(s)) {
+        stopped = true;
+        remaining.push(team.ref);
+      } else if (saveOne_(s, form, team)) {
+        completed.push(team.ref);
+      } else {
+        stopped = true;
+        remaining.push(team.ref);
+      }
+    });
+    DownloadsJobs.save(job);
+    return {
+      done: remaining.length === 0,
+      saved: s.savedNow,
+      completed: completed,
+      remaining: remaining,
+    };
+  }
+
+  return { saveTeam, saveTeams };
 })();

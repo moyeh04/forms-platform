@@ -139,13 +139,14 @@ var FormsService = (function () {
     } catch (e) {
       /* nothing to clean */
     }
-    ClientsRepository.readClients().forEach(function (c) {
+    ClientsRepository.readClients(true).forEach(function (c) {
       if (c.forms.indexOf(form.id) === -1) return;
       c.forms = c.forms.filter(function (s) {
         return s !== form.id;
       });
       ClientsRepository.saveClient(c);
     });
+    ClientsRepository.clearCache();
   }
 
   /**

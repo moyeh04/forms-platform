@@ -55,6 +55,45 @@ function onOpen() {
 }
 
 /**
+ * Invalidates all registry script-cache entries and bumps their write
+ * revisions under the script lock so manual spreadsheet edits or row
+ * deletions take effect immediately.
+ */
+function clearRegistryCache_() {
+  try {
+    RequestMemo.withScope(function () {
+      Lock.withLock(function () {
+        SheetCache.invalidate(Constants.CACHE.SC_FORMS, Constants.PROPS.REV_FORMS);
+        SheetCache.invalidate(Constants.CACHE.SC_LISTS, Constants.PROPS.REV_LISTS);
+        SheetCache.invalidate(Constants.CACHE.SC_CLIENTS, Constants.PROPS.REV_CLIENTS);
+      });
+    });
+  } catch (e) {
+    SheetCache.clearAll([
+      Constants.CACHE.SC_FORMS,
+      Constants.CACHE.SC_LISTS,
+      Constants.CACHE.SC_CLIENTS,
+    ]);
+  }
+}
+
+/**
+ * Clears the registry script cache when the owner edits the spreadsheet
+ * directly.
+ */
+function onEdit() {
+  clearRegistryCache_();
+}
+
+/**
+ * Clears the registry script cache on structural spreadsheet changes (such as
+ * deleting rows directly in Sheets) when installed as an onChange trigger.
+ */
+function onChange() {
+  clearRegistryCache_();
+}
+
+/**
  * Menu item: first-time setup.
  *
  * @return {!Object} What setup returned.

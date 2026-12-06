@@ -72,6 +72,26 @@ var Table = (function () {
   }
 
   /**
+   * Adds several rows at the end as plain text in one range write. Call it
+   * inside Lock.withLock.
+   *
+   * @param {!SpreadsheetApp.Sheet} sheet The tab.
+   * @param {!Array<!Array<*>>} rows The rows of cells; all share one width.
+   * @return {number} The first new row number, or 0 when `rows` is empty.
+   */
+  function appendManyPlain_(sheet, rows) {
+    if (!rows.length) return 0;
+    var at = sheet.getLastRow() + 1;
+    var need = at + rows.length - 1;
+    var max = sheet.getMaxRows();
+    if (need > max) {
+      sheet.insertRowsAfter(max, Math.max(GROW_ROWS_, need - max));
+    }
+    sheet.getRange(at, 1, rows.length, rows[0].length).setNumberFormat("@").setValues(rows);
+    return at;
+  }
+
+  /**
    * Builds the per-request memo key for a tab's header row.
    *
    * @param {!SpreadsheetApp.Sheet} sheet The tab.
@@ -131,6 +151,7 @@ var Table = (function () {
     ensureHeaders: ensureHeaders_,
     writeRow,
     appendPlain: appendPlain_,
+    appendManyPlain: appendManyPlain_,
     rowValues,
     ensureTab,
   };

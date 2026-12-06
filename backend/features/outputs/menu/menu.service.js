@@ -157,19 +157,19 @@ var MenuService = (function () {
     return PrintService.printResult(form, printed);
   }
 
-  /** Repaints the registry tabs and rebuilds the views of every form. */
+  /**
+   * Repaints the registry tabs, marks every form dirty, and runs the
+   * budgeted view processor (booking a continuation trigger if time runs out).
+   */
   function menuRebuildViews() {
     var ui = SpreadsheetApp.getUi();
-    var n = 0;
     RegistrySetup.styleRegistryTabs();
-    FormsRepository.readForms().forEach(function (f) {
-      if (SheetViewsScheduler.rebuildViews(f)) n++;
-    });
-    ui.alert(
-      "Views rebuilt",
-      n + " form(s) updated. Every data tab has its header, widths and row tints.",
-      ui.ButtonSet.OK,
-    );
+    SheetViewsScheduler.markAllDirty();
+    var res = SheetViewsScheduler.processDirtyViews();
+    var note = res.more
+      ? res.rebuilt + " form(s) updated; the rest will finish automatically."
+      : res.rebuilt + " form(s) updated. Every data tab has its header, widths and row tints.";
+    ui.alert("Views rebuilt", note, ui.ButtonSet.OK);
   }
 
   return {

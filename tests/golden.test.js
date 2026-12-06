@@ -51,6 +51,8 @@ test("Golden: every function Apps Script calls by name exists in the bundle", ()
     "doGet",
     "doPost",
     "onOpen",
+    "onEdit",
+    "onChange",
     "setup",
     "setAdminPin",
     "unlockAdmin",
