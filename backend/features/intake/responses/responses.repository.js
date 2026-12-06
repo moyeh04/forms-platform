@@ -47,7 +47,7 @@ var ResponsesRepository = (function () {
    * @return {?SpreadsheetApp.Sheet} The tab.
    */
   function responsesSheet(form) {
-    var ss = SpreadsheetApp.openById(form.sheetId);
+    var ss = RequestMemo.openById(form.sheetId);
     return ss.getSheetByName("Responses");
   }
 

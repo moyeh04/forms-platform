@@ -68,7 +68,7 @@ var AuthDevices = (function () {
    */
   function stored_() {
     var prefix = Constants.PROPS.ADMIN_DEVICE_PREFIX;
-    var all = PropertiesService.getScriptProperties().getProperties();
+    var all = Properties.getAllProps();
     var out = {};
     Object.keys(all).forEach(function (k) {
       if (k.indexOf(prefix) === 0) out[k.slice(prefix.length)] = all[k];
@@ -82,9 +82,7 @@ var AuthDevices = (function () {
    * @param {string} hash Its hash.
    */
   function forget_(hash) {
-    PropertiesService.getScriptProperties().deleteProperty(
-      Constants.PROPS.ADMIN_DEVICE_PREFIX + hash,
-    );
+    Properties.deleteProp(Constants.PROPS.ADMIN_DEVICE_PREFIX + hash);
   }
 
   /**

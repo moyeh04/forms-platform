@@ -11,7 +11,7 @@ var MatchingRepository = (function () {
    * @return {!SpreadsheetApp.Sheet} The tab.
    */
   function requestsSheet_(form) {
-    return Table.ensureTab(SpreadsheetApp.openById(form.sheetId), "Requests", REQUEST_COLS_);
+    return Table.ensureTab(RequestMemo.openById(form.sheetId), "Requests", REQUEST_COLS_);
   }
 
   /**

@@ -168,7 +168,7 @@ var PrintReservations = (function () {
       withMembers: withMembers,
       includeEmpty: includeEmpty,
     });
-    var ss = SpreadsheetApp.openById(form.sheetId);
+    var ss = RequestMemo.openById(form.sheetId);
     var sh = SheetViewsLayout.freshView(ss, PrintLayout.sheetName(day.label));
     var headers = ["No.", "Time", "Team leader", "Code", "Project"];
     if (withMembers) headers.push("Teammates");

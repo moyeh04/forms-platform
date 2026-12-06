@@ -124,7 +124,7 @@ var PrintTeamList = (function () {
    */
   function printList(form) {
     var vform = FormsPublic.validationForm(form);
-    var ss = SpreadsheetApp.openById(form.sheetId);
+    var ss = RequestMemo.openById(form.sheetId);
     var sh = SheetViewsLayout.freshView(ss, "Print - Team list");
     var headers = ["Team", "Team member name", "Code"];
     headers.push(TeamsService.teamThing(form));

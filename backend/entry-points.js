@@ -11,7 +11,9 @@
  * @return {boolean} True once it is stored.
  */
 function setAdminPin(pin) {
-  return AuthService.setAdminPin(pin);
+  return RequestMemo.withScope(function () {
+    return AuthService.setAdminPin(pin);
+  });
 }
 
 /**
@@ -20,7 +22,9 @@ function setAdminPin(pin) {
  * @return {boolean} True when the page was locked.
  */
 function unlockAdmin() {
-  return AuthService.unlockAdmin();
+  return RequestMemo.withScope(function () {
+    return AuthService.unlockAdmin();
+  });
 }
 
 /**
@@ -29,14 +33,18 @@ function unlockAdmin() {
  * @return {!Object} The registry address and the id of its folder.
  */
 function setup() {
-  return RegistrySetup.setup();
+  return RequestMemo.withScope(function () {
+    return RegistrySetup.setup();
+  });
 }
 
 /**
  * Time trigger: repaints the sheet views marked as out of date.
  */
 function processDirtyViews() {
-  SheetViewsScheduler.processDirtyViews();
+  RequestMemo.withScope(function () {
+    SheetViewsScheduler.processDirtyViews();
+  });
 }
 
 /**
@@ -52,42 +60,54 @@ function onOpen() {
  * @return {!Object} What setup returned.
  */
 function menuSetup() {
-  return MenuService.menuSetup();
+  return RequestMemo.withScope(function () {
+    return MenuService.menuSetup();
+  });
 }
 
 /**
  * Menu item: asks for a new admin PIN and stores it.
  */
 function menuSetPin() {
-  MenuService.menuSetPin();
+  RequestMemo.withScope(function () {
+    MenuService.menuSetPin();
+  });
 }
 
 /**
  * Menu item: unlocks the admin page after wrong PINs.
  */
 function menuUnlockAdmin() {
-  MenuService.menuUnlockAdmin();
+  RequestMemo.withScope(function () {
+    MenuService.menuUnlockAdmin();
+  });
 }
 
 /**
  * Menu item: asks how many days a trusted device stays trusted.
  */
 function menuSetDeviceDays() {
-  MenuService.menuSetDeviceDays();
+  RequestMemo.withScope(function () {
+    MenuService.menuSetDeviceDays();
+  });
 }
 
 /**
  * Menu item: forgets every trusted device.
  */
 function menuForgetDevices() {
-  MenuService.menuForgetDevices();
+  RequestMemo.withScope(function () {
+    MenuService.menuForgetDevices();
+  });
 }
 
 /**
  * Menu item: opens the dialog that sets what the admin lock answers.
  */
 function menuSetLockMessage() {
-  MenuService.menuSetLockMessage();
+  RequestMemo.withScope(function () {
+    MenuService.menuSetLockMessage();
+  });
 }
 
 /**
@@ -97,28 +117,36 @@ function menuSetLockMessage() {
  * @return {boolean} True when a message of its own is set.
  */
 function saveLockMessage(text) {
-  return AuthService.setLockMessage(text);
+  return RequestMemo.withScope(function () {
+    return AuthService.setLockMessage(text);
+  });
 }
 
 /**
  * Menu item: asks for the website address used in emails.
  */
 function menuSetSiteUrl() {
-  MenuService.menuSetSiteUrl();
+  RequestMemo.withScope(function () {
+    MenuService.menuSetSiteUrl();
+  });
 }
 
 /**
  * Menu item: opens the dialog that prints the bookings of a day.
  */
 function menuPrintReservations() {
-  MenuService.menuPrintReservations();
+  RequestMemo.withScope(function () {
+    MenuService.menuPrintReservations();
+  });
 }
 
 /**
  * Menu item: opens the dialog that prints a team list.
  */
 function menuPrintTeamList() {
-  MenuService.menuPrintTeamList();
+  RequestMemo.withScope(function () {
+    MenuService.menuPrintTeamList();
+  });
 }
 
 /**
@@ -131,14 +159,18 @@ function menuPrintTeamList() {
  * @return {!Object} The printed sheet and its PDF.
  */
 function menuPrint(kind, slug, dayId, includeEmpty) {
-  return MenuService.menuPrint(kind, slug, dayId, includeEmpty);
+  return RequestMemo.withScope(function () {
+    return MenuService.menuPrint(kind, slug, dayId, includeEmpty);
+  });
 }
 
 /**
  * Menu item: rebuilds the sheet views of every form.
  */
 function menuRebuildViews() {
-  MenuService.menuRebuildViews();
+  RequestMemo.withScope(function () {
+    MenuService.menuRebuildViews();
+  });
 }
 
 /**
@@ -148,5 +180,7 @@ function menuRebuildViews() {
  * @return {!Array<!Object>} One entry for each form.
  */
 function menuPrintOptions(kind) {
-  return PrintDialog.menuPrintOptions(kind);
+  return RequestMemo.withScope(function () {
+    return PrintDialog.menuPrintOptions(kind);
+  });
 }

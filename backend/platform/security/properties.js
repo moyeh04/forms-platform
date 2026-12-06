@@ -8,7 +8,16 @@ var Properties = (function () {
    * @return {?string} Its value, or null when it is not set.
    */
   function getProp(k) {
-    return PropertiesService.getScriptProperties().getProperty(k);
+    return RequestMemo.prop(k);
+  }
+
+  /**
+   * Reads every script property.
+   *
+   * @return {!Object<string, string>} Every stored property.
+   */
+  function getAllProps() {
+    return RequestMemo.props();
   }
 
   /**
@@ -19,6 +28,17 @@ var Properties = (function () {
    */
   function setProp(k, v) {
     PropertiesService.getScriptProperties().setProperty(k, v);
+    RequestMemo.clearProps();
+  }
+
+  /**
+   * Deletes a script property.
+   *
+   * @param {string} k Its name, one of `Constants.PROPS`.
+   */
+  function deleteProp(k) {
+    PropertiesService.getScriptProperties().deleteProperty(k);
+    RequestMemo.clearProps();
   }
 
   /**
@@ -36,5 +56,5 @@ var Properties = (function () {
     return p;
   }
 
-  return { pepper, setProp, getProp };
+  return { pepper, setProp, getProp, deleteProp, getAllProps };
 })();

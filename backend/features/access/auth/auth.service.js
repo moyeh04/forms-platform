@@ -41,7 +41,7 @@ var AuthService = (function () {
       .replace(/\r\n?/g, "\n")
       .trim();
     if (!t) {
-      PropertiesService.getScriptProperties().deleteProperty(Constants.PROPS.LOCKED_MESSAGE);
+      Properties.deleteProp(Constants.PROPS.LOCKED_MESSAGE);
       return false;
     }
     Properties.setProp(Constants.PROPS.LOCKED_MESSAGE, t);
