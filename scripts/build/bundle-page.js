@@ -13,6 +13,7 @@ const ROOT = path.resolve(__dirname, "..", "..");
 const BUNDLES_DIR = "assets/bundles";
 const CONFIG_SRC = "assets/js/config.js";
 const JS_TARGET = ["es2020"];
+const BOOT_TIMEOUT_MS = 30000;
 
 const LINK_LINE = /([ \t]*)(<link\b[^>]*>)(\r?\n?)/g;
 const SCRIPT_LINE =
@@ -26,6 +27,7 @@ const LOCAL_IMG_HREF = /(<link\b[^>]*\bhref=")(assets\/img\/[^"?#]+)"/g;
 const CSS_COMMENT_OR_URL = /\/\*[\s\S]*?\*\/|url\(\s*(['"]?)([^'")]+)\1\s*\)/gi;
 const EXTERNAL_URL = /^(?:data:|https?:|\/\/|#)/i;
 const URL_PARTS = /^([^?#]*)(.*)$/;
+const UNSAFE_INLINE_SCRIPT = /<\/script|<!--/i;
 
 const BOOT_PREFETCH_BY_PAGE = {
   "index.html":
@@ -36,11 +38,12 @@ const BOOT_PREFETCH_BY_PAGE = {
     'var pin=window.sessionStorage.getItem("fp_admin_pin")||"";if(!pin)return;' +
     'var dev="";try{dev=window.localStorage.getItem("fp_admin_device")||"";}catch{}' +
     "var adm={pin:pin,device:dev};" +
-    'send("admin.forms.list",{pin:pin},{action:"admin.forms.list",admin:adm});' +
     'var h=(window.location.hash||"").replace(/^#\\/?/,"").split("/").filter(Boolean);' +
-    'if(h[0]==="f"&&h[1]&&h[2]!=="settings"&&h[2]!=="questions"&&h[2]!=="timetable"){' +
+    'if(!h.length||h[0]==="clients"||h[0]==="lists")' +
+    'send("admin.forms.list",{pin:pin,device:dev},{action:"admin.forms.list",admin:adm});' +
+    'else if(h[0]==="f"&&h[1]&&h[2]!=="settings"&&h[2]!=="questions"&&h[2]!=="timetable"){' +
     "var slug=decodeURIComponent(h[1]);" +
-    'send("admin.submissions",{slug:slug,pin:pin},' +
+    'send("admin.submissions",{slug:slug,pin:pin,device:dev},' +
     '{action:"admin.submissions",slug:slug,admin:adm});}',
   "viewer.html":
     'var q=new URLSearchParams(window.location.search);var t=q.get("t")||"";if(!t)return;' +
@@ -52,7 +55,6 @@ const BOOT_PREFETCH_BY_PAGE = {
 
 /**
  * Reads the UTF-8 source text of a published site asset.
- *
  * @param {string} publishedPath Published path such as `assets/css/theme.css`.
  * @return {string} The source text.
  */
@@ -64,7 +66,6 @@ function readSource(publishedPath) {
 
 /**
  * Reads `rel`, `href`, and `media` attributes from a `<link>` tag.
- *
  * @param {string} tag The `<link>` tag text.
  * @return {{rel: string, href: string, media: string}} Parsed attributes.
  */
@@ -78,7 +79,6 @@ function parseLink(tag) {
 
 /**
  * Collects a page's local stylesheets and scripts in document order.
- *
  * @param {string} html Source page HTML.
  * @return {{screenCss: !Array<string>, printCss: !Array<string>,
  *     scripts: !Array<string>}} Asset paths to bundle.
@@ -102,7 +102,6 @@ function collectAssets(html) {
 
 /**
  * Rewrites local `url(...)` paths in CSS to fingerprinted bundle-relative paths.
- *
  * @param {string} css Stylesheet text.
  * @param {{cssPath: string, output: string,
  *     hash: function(...(string|!Buffer)): string}} opts Rewriting context.
@@ -132,7 +131,6 @@ function rewriteCssUrls(css, opts) {
 
 /**
  * Concatenates, minifies, and writes one CSS or JS bundle.
- *
  * @param {!Array<string>} files Published asset paths in order.
  * @param {{output: string, name: string, loader: string,
  *     hash: function(...(string|!Buffer)): string}} opts Bundle options.
@@ -153,19 +151,20 @@ function buildBundle(files, opts) {
 }
 
 /**
- * Builds the inline configuration script tag, escaping `<` for script safety.
- *
+ * Builds the inline config script tag, escaping `<`, U+2028, and U+2029.
  * @param {{API_URL: string, VERSION: string}} config Page configuration.
  * @return {string} The inline `<script>` tag.
  */
 function inlineConfigTag(config) {
-  const json = JSON.stringify(config).replace(/</g, "\\u003c");
+  const json = JSON.stringify(config)
+    .replace(/</g, "\\u003c")
+    .replace(/\u2028/g, "\\u2028")
+    .replace(/\u2029/g, "\\u2029");
   return `<script>window.APP_CONFIG=${json};window.App=window.App||{};</script>`;
 }
 
 /**
  * Builds the inline T=0 boot prefetcher `<script>` for a built page.
- *
  * @param {string} page Page file name such as `index.html`.
  * @return {string} The inline `<script>` tag, or ''.
  */
@@ -177,18 +176,25 @@ function bootPrefetchTag(page) {
     'var c=window.APP_CONFIG,u=c&&c.API_URL;if(!u||typeof fetch!=="function"||!window.location)' +
     "return;var b=(window.__FP_BOOT__=[]);" +
     "var send=function(action,meta,payload){" +
-    'var req=fetch(u,{method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},' +
-    'body:JSON.stringify(payload),redirect:"follow"});req.catch(function(){});' +
-    "b.push(Object.assign({action:action,promise:req},meta));};" +
+    'var o={method:"POST",headers:{"Content-Type":"text/plain;charset=utf-8"},' +
+    'body:JSON.stringify(payload),redirect:"follow"};' +
+    'var ac=typeof AbortController==="function"?new AbortController():null;' +
+    "var entry=Object.assign({action:action,at:Date.now(),timedOut:false},meta);" +
+    "if(ac){o.signal=ac.signal;entry.abort=function(){ac.abort();};}" +
+    'var tm=ac&&typeof setTimeout==="function"?setTimeout(function(){' +
+    `entry.timedOut=true;ac.abort();},${BOOT_TIMEOUT_MS}):0;` +
+    'var done=function(){if(tm&&typeof clearTimeout==="function")clearTimeout(tm);};' +
+    "var req=fetch(u,o);req.then(done,done);entry.promise=req;b.push(entry);};" +
     body +
     "}catch{}})();";
   const { code } = esbuild.transformSync(src, { loader: "js", minify: true, target: JS_TARGET });
-  return `<script>${code.trim().replace(/</g, "\\u003c")}</script>`;
+  const out = code.trim();
+  if (UNSAFE_INLINE_SCRIPT.test(out)) throw new Error(`Unsafe inline boot script for ${page}.`);
+  return `<script>${out}</script>`;
 }
 
 /**
  * Replaces a page's local stylesheet `<link>` tags with its bundled links.
- *
  * @param {string} html Page HTML.
  * @param {{screen: ?{published: string, stamp: string},
  *     print: ?{published: string, stamp: string}}} bundles Built CSS bundles.
@@ -214,7 +220,6 @@ function rewriteLinks(html, bundles) {
 /**
  * Injects inline `APP_CONFIG` and the boot prefetcher into `<head>`, drops
  * `config.js`, and collapses all other local scripts into one deferred bundle.
- *
  * @param {string} html Page HTML.
  * @param {{page: string, js: ?{published: string, stamp: string}}} bundles Built JS bundle.
  * @param {{API_URL: string, VERSION: string}} config Page configuration.
@@ -230,14 +235,13 @@ function rewriteScripts(html, bundles, config) {
   return withHead.replace(SCRIPT_LINE, (_whole, indent, src, eol) => {
     if (src === CONFIG_SRC || placedJs || !bundles.js) return "";
     placedJs = true;
-    const addr = `${bundles.js.published}?v=${bundles.js.stamp}`;
-    return `${indent}<script defer src="${addr}"></script>${eol}`;
+    const srcUrl = `${bundles.js.published}?v=${bundles.js.stamp}`;
+    return `${indent}<script defer src="${srcUrl}"></script>${eol}`;
   });
 }
 
 /**
  * Stamps local static image and manifest `<link>` hrefs with `?v=`.
- *
  * @param {string} html Page HTML.
  * @param {string} output Package folder.
  * @param {function(...(string|!Buffer)): string} hash Content fingerprinter.
@@ -251,7 +255,6 @@ function stampStaticLinks(html, output, hash) {
 
 /**
  * Builds and writes the CSS and JS bundles for one page.
- *
  * @param {string} page Page file name such as `index.html`.
  * @param {{output: string, hash: function(...(string|!Buffer)): string}} opts Build options.
  * @return {{page: string, html: string, screen: ?Object, print: ?Object,
@@ -273,7 +276,6 @@ function bundlePageAssets(page, opts) {
 
 /**
  * Renders the final built HTML for one bundled page.
- *
  * @param {{page: string, html: string, screen: ?Object, print: ?Object,
  *     js: ?Object}} bundled Result of `bundlePageAssets`.
  * @param {{output: string, config: {API_URL: string, VERSION: string},

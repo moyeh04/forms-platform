@@ -200,6 +200,58 @@ test(
 );
 
 test(
+  "Fresh page: tolerates blocked storage, ignores future shared timestamps, " +
+    "and keeps update bar on transient offline checks",
+  async (t) => {
+    const p = await open(t, "viewer.html", boot(), { query: "?t=none" });
+    await p.fresh.start("v1");
+    p.win.document.dispatchEvent(new p.win.Event("input", { bubbles: true }));
+    p.site.version = "v2";
+    await p.fresh.check(true);
+    assert.ok(p.$(".fresh-bar"), "bar shows when newer version is detected on a touched page");
+
+    // Transient offline check (version === "") must not dismiss the existing bar.
+    p.site.version = "";
+    await p.fresh.check(true);
+    assert.ok(p.$(".fresh-bar"), "offline empty check keeps existing update bar");
+
+    // Future cross-tab timestamp must not suppress a non-forced check.
+    const realNow = p.win.Date.now;
+    let clock = realNow();
+    p.win.Date.now = () => clock;
+    t.after(() => {
+      p.win.Date.now = realNow;
+    });
+    let reads = 0;
+    p.fresh.read = async () => {
+      reads++;
+      return "v2";
+    };
+    clock += 60000;
+    p.win.localStorage.setItem("fp_fresh_checked_at", String(clock + 60000));
+    await p.fresh.check();
+    assert.equal(reads, 1, "future fp_fresh_checked_at does not suppress version check");
+
+    // Storage getItem/setItem failures never break checks or reload clicks.
+    const origGet = p.win.Storage.prototype.getItem;
+    const origSet = p.win.Storage.prototype.setItem;
+    p.win.Storage.prototype.getItem = () => {
+      throw new Error("SecurityError");
+    };
+    p.win.Storage.prototype.setItem = () => {
+      throw new Error("QuotaExceededError");
+    };
+    t.after(() => {
+      p.win.Storage.prototype.getItem = origGet;
+      p.win.Storage.prototype.setItem = origSet;
+    });
+    await p.fresh.check(true);
+    p.click('[name="fresh-reload"]');
+    assert.equal(p.site.reloads, 1, "reload button works even when sessionStorage throws");
+  },
+);
+
+test(
   "Confirm dialog: uses native modal <dialog> with closedby, autofocus " +
     "and coordinate light-dismiss",
   async (t) => {

@@ -37,16 +37,32 @@
   var channel = null;
 
   /**
-   * Returns a Web Storage object by window property name, or null if blocked.
+   * Reads a key from Web Storage, or '' when blocked or unavailable.
    *
    * @param {string} name Either 'sessionStorage' or 'localStorage'.
-   * @return {?Storage} The storage, or null.
+   * @param {string} key Storage key.
+   * @return {string} The stored value, or ''.
    */
-  function storage(name) {
+  function getStored(name, key) {
     try {
-      return window[name];
+      return window[name]?.getItem(key) || "";
     } catch {
-      return null;
+      return "";
+    }
+  }
+
+  /**
+   * Writes a key to Web Storage, ignoring storage errors.
+   *
+   * @param {string} name Either 'sessionStorage' or 'localStorage'.
+   * @param {string} key Storage key.
+   * @param {string} value Value to store.
+   */
+  function setStored(name, key, value) {
+    try {
+      window[name]?.setItem(key, value);
+    } catch {
+      /* storage off */
     }
   }
 
@@ -121,8 +137,7 @@
 
   /** Reloads for the published version and marks it tried in sessionStorage. */
   function go() {
-    var s = storage("sessionStorage");
-    if (s) s.setItem(TRIED, published);
+    setStored("sessionStorage", TRIED, published);
     F.reload();
   }
 
@@ -134,19 +149,18 @@
 
   /**
    * Compares a published version against this page's version and either
-   * reloads, shows the bar, or hides it.
+   * reloads, shows the bar, or hides it. Transient empty reads do nothing.
    *
    * @param {string} version The published version, or ''.
    */
   function compare(version) {
-    checking = false;
-    if (!version || version === mine) {
+    if (!version) return;
+    if (version === mine) {
       hide();
       return;
     }
     published = version;
-    var s = storage("sessionStorage");
-    var tried = s && s.getItem(TRIED) === version;
+    var tried = getStored("sessionStorage", TRIED) === version;
     if (tried || inUse()) show();
     else go();
   }
@@ -158,22 +172,15 @@
    */
   function recentlyChecked() {
     var now = Date.now();
-    if (now - last < GAP_MS) return true;
-    var ls = storage("localStorage");
-    var shared = ls ? Number(ls.getItem(CHECKED_AT) || 0) : 0;
-    return shared > 0 && now - shared < GAP_MS;
+    if (now >= last && now - last < GAP_MS) return true;
+    var shared = Number(getStored("localStorage", CHECKED_AT) || 0);
+    return shared > 0 && shared <= now && now - shared < GAP_MS;
   }
 
   /** Records the current check timestamp locally and across tabs. */
   function stampChecked() {
     last = Date.now();
-    var ls = storage("localStorage");
-    if (!ls) return;
-    try {
-      ls.setItem(CHECKED_AT, String(last));
-    } catch {
-      /* storage off */
-    }
+    setStored("localStorage", CHECKED_AT, String(last));
   }
 
   /** Opens the cross-tab BroadcastChannel when available. */
@@ -212,17 +219,21 @@
     if (!mine || checking || (!now && recentlyChecked())) return Promise.resolve();
     checking = true;
     stampChecked();
-    return F.read().then(function (version) {
-      if (version && channel) {
-        try {
-          // oxlint-disable-next-line unicorn/require-post-message-target-origin -- BroadcastChannel
-          channel.postMessage({ version: version });
-        } catch {
-          /* channel closed */
+    return F.read()
+      .then(function (version) {
+        if (version && channel) {
+          try {
+            // oxlint-disable-next-line unicorn/require-post-message-target-origin -- channel
+            channel.postMessage({ version: version });
+          } catch {
+            /* channel closed */
+          }
         }
-      }
-      compare(version);
-    });
+        compare(version);
+      })
+      .finally(function () {
+        checking = false;
+      });
   }
 
   /** Notes that the visitor typed or chose something. */

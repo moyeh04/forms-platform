@@ -23,10 +23,26 @@
       if (e.code === "bad_pin") {
         App.api.setPin("");
         A.start();
+      } else if (e.code === "locked" || e.code === "device_locked") {
+        if (App.readCache) App.readCache.clear();
+        if (App.api.clearBoot) App.api.clearBoot();
       }
       throw e;
     }
   };
+
+  if (App.api?.onAuthError) {
+    App.api.onAuthError(function (e, info) {
+      if (!info?.background) return;
+      if (e.code === "bad_pin" && App.api.getPin()) {
+        App.api.setPin("");
+        A.start();
+      } else if (e.code === "locked" || e.code === "device_locked") {
+        if (App.readCache) App.readCache.clear();
+        A.fail(e);
+      }
+    });
+  }
 
   /**
    * Says what to tell the admin about a failed call.
