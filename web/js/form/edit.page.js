@@ -164,10 +164,15 @@
     S.ownSlot = "";
     P.forgetTeam();
     P.buildSteps();
-    P.refreshAvailability().then(function () {
-      S.view = S.state === "open" ? "form" : "closed";
-      P.render();
-    });
+    if (S.form?.type === FormType.RESERVATION) {
+      P.refreshAvailability().then(function () {
+        S.view = S.state === "open" ? "form" : "closed";
+        P.render();
+      });
+      return;
+    }
+    S.view = S.state === "open" ? "form" : "closed";
+    P.render();
   }
 
   P.readonlyView = readonlyView;

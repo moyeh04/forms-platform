@@ -17,20 +17,32 @@
   /** The zigzag of the torn edges, in page pixels. */
   var TEAR = { TOOTH_PX: 18, DEPTH_PX: 9 };
 
+  /** How long a PNG blob URL is kept before revoking, in milliseconds. */
+  var KEEP_URL_MS = 10000;
+
+  /** In-flight html2canvas script load promise, deduplicated across clicks. */
+  var loading = null;
+
   /**
-   * Loads a script into the page.
+   * Loads a script into the page, deduplicating concurrent calls.
    *
    * @param {string} src Its address.
    * @return {!Promise} Settles when it has loaded or failed.
    */
   function loadScript(src) {
-    return new Promise(function (resolve, reject) {
+    if (loading) return loading;
+    loading = new Promise(function (resolve, reject) {
       var s = document.createElement("script");
       s.src = src;
+      s.crossOrigin = "anonymous";
       s.addEventListener("load", resolve);
-      s.addEventListener("error", reject);
+      s.addEventListener("error", function (err) {
+        loading = null;
+        reject(err);
+      });
       document.head.appendChild(s);
     });
+    return loading;
   }
 
   /**
@@ -63,18 +75,48 @@
   }
 
   /**
-   * Makes the browser download an image.
+   * Triggers a file download for a PNG URL.
    *
-   * @param {!HTMLCanvasElement} canvas The image.
+   * @param {string} href Blob or data URL.
    * @param {string} name The file name, without its extension.
    */
-  function download(canvas, name) {
+  function triggerDownload(href, name) {
     var a = document.createElement("a");
     a.download = name + ".png";
-    a.href = canvas.toDataURL("image/png");
+    a.href = href;
     document.body.appendChild(a);
     a.click();
     document.body.removeChild(a);
+  }
+
+  /**
+   * Makes the browser download a canvas as a PNG using async `toBlob` and an
+   * object URL when available.
+   *
+   * @param {!HTMLCanvasElement} canvas The image.
+   * @param {string} name The file name, without its extension.
+   * @return {!Promise<void>} Settles once the download starts.
+   */
+  function download(canvas, name) {
+    if (typeof canvas.toBlob !== "function") {
+      triggerDownload(canvas.toDataURL("image/png"), name);
+      return Promise.resolve();
+    }
+    return new Promise(function (resolve) {
+      canvas.toBlob(function (blob) {
+        if (!blob) {
+          triggerDownload(canvas.toDataURL("image/png"), name);
+          resolve();
+          return;
+        }
+        var url = URL.createObjectURL(blob);
+        triggerDownload(url, name);
+        setTimeout(function () {
+          URL.revokeObjectURL(url);
+        }, KEEP_URL_MS);
+        resolve();
+      }, "image/png");
+    });
   }
 
   /**
@@ -94,7 +136,7 @@
       onclone: still,
     });
     tearEdges(canvas, IMAGE_SCALE);
-    download(canvas, name || "registration");
+    await download(canvas, name || "registration");
   }
 
   /**

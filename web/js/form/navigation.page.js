@@ -79,7 +79,7 @@
   function go(i) {
     S.stepIndex = Math.max(0, Math.min(i, S.steps.length - 1));
     S.banner = null;
-    P.saveDraft();
+    P.flushDraft();
     P.render();
     try {
       window.scrollTo(0, 0);
@@ -161,7 +161,11 @@
     }
     if (takeStepErrors(step, validateAll().errors)) {
       S.banner = { kind: "err", text: t("fixErrors") };
-      P.render();
+      root.querySelectorAll(".field[data-path]").forEach(function (el) {
+        P.paintError(el.dataset.path);
+      });
+      if (P.paintBanner) P.paintBanner();
+      else P.render();
       focusFirstError();
       return;
     }

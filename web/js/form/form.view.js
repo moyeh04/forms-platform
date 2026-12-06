@@ -281,7 +281,7 @@
       editBanner(),
       hub() ? P.transferNotes() : null,
       hub() ? null : P.trail(),
-      P.bannerEl(),
+      P.bannerSlot(),
       stepForm(step, last),
       cancelLink(last),
       first ? editLink() : null,

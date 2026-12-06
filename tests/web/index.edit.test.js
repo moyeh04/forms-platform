@@ -202,3 +202,50 @@ test(
     );
   },
 );
+
+test("Edit key: Close skips getForm on non-reservations and guards double lookup", async () => {
+  const w = boot("team_registration");
+  const r = w.api({
+    action: "submit",
+    slug: w.form.slug,
+    data: {
+      email: "a@b.com",
+      leader_name: AR_NAME,
+      leader_code: "4230999",
+      phone: "01012345678",
+      major: "حاسبات",
+      level: "صفر / الأولى",
+      section: "4C-TH1",
+      curriculum: "2020",
+      team_size: "1",
+      members: [],
+      title: "Library System",
+    },
+  });
+  const p = await open(w);
+  const actions = [];
+  const origFetch = p.win.fetch;
+  p.win.fetch = async (url, opts) => {
+    const body = JSON.parse(opts.body);
+    actions.push(body.action);
+    return origFetch(url, opts);
+  };
+  p.clickText("Edit or cancel with your key");
+  await settle();
+  p.type("#key-input", r.key);
+  p.submitForm();
+  p.submitForm();
+  await settle(10);
+  assert.deepEqual(
+    actions.filter((a) => a === "lookup"),
+    ["lookup"],
+    "concurrent submit while busy fires only one lookup",
+  );
+  p.click('[name="close-edit"]');
+  await settle(6);
+  assert.equal(
+    actions.filter((a) => a === "getForm").length,
+    0,
+    "closing a non-reservation edit skips getForm refresh",
+  );
+});

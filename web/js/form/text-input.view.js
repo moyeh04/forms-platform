@@ -189,6 +189,9 @@
     if (phone) {
       input.value = phone;
       P.setVal(path, phone);
+      P.flushDraft();
+    } else {
+      P.flushPending();
     }
     if (input.value.trim() !== "" || S.errors[path]) {
       P.validateOne(field, path);

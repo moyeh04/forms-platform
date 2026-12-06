@@ -8,6 +8,13 @@
   var P = App.formPage;
   var S = P.S;
 
+  /** Debounce delay before writing draft answers to session storage. */
+  var DRAFT_DEBOUNCE_MS = 250;
+
+  var timer = null;
+  var dirty = false;
+  var listening = false;
+
   /**
    * Gives the session storage key of this form's draft.
    *
@@ -30,11 +37,48 @@
     }
   }
 
-  /** Keeps the answers and the step of a new registration. */
-  function saveDraft() {
+  /** Cancels any pending debounced draft write. */
+  function cancelTimer() {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+  }
+
+  /** Writes the current draft to session storage right away. */
+  function flushDraft() {
+    cancelTimer();
+    dirty = false;
     var s = sess();
     if (!s || S.mode !== "new") return;
     s.setItem(draftKey(), JSON.stringify({ data: S.data, step: S.stepIndex }));
+  }
+
+  /** Writes a pending debounced draft, if any, without writing a clean form. */
+  function flushPending() {
+    if (dirty) flushDraft();
+  }
+
+  /** Flushes any pending draft when the tab is hidden. */
+  function onVisibility() {
+    if (document.hidden) flushPending();
+  }
+
+  /** Attaches bfcache-safe lifecycle flush listeners once. */
+  function ensureListeners() {
+    if (listening) return;
+    listening = true;
+    window.addEventListener("pagehide", flushPending);
+    document.addEventListener("visibilitychange", onVisibility);
+  }
+
+  /** Schedules a debounced write of the draft answers and step. */
+  function saveDraft() {
+    if (S.mode !== "new") return;
+    ensureListeners();
+    dirty = true;
+    cancelTimer();
+    timer = setTimeout(flushDraft, DRAFT_DEBOUNCE_MS);
   }
 
   /**
@@ -57,13 +101,17 @@
     }
   }
 
-  /** Forgets the draft. */
+  /** Forgets the draft and cancels any pending save. */
   function clearDraft() {
+    cancelTimer();
+    dirty = false;
     var s = sess();
     if (s) s.removeItem(draftKey());
   }
 
   P.restoreDraft = restoreDraft;
   P.saveDraft = saveDraft;
+  P.flushDraft = flushDraft;
+  P.flushPending = flushPending;
   P.clearDraft = clearDraft;
 })(window.App);
