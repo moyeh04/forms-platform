@@ -46,8 +46,10 @@ var AuthDevices = (function () {
     if (!/^\d+$/.test(text) || Number(text) < 1) {
       ApiError.fail("invalid", "Type a whole number of days, 1 or more.");
     }
-    Properties.setProp(Constants.PROPS.ADMIN_DEVICE_DAYS, text);
-    return Number(text);
+    return Lock.withLock(function () {
+      Properties.setProp(Constants.PROPS.ADMIN_DEVICE_DAYS, text);
+      return Number(text);
+    });
   }
 
   /**
@@ -133,9 +135,11 @@ var AuthDevices = (function () {
    * @return {number} How many passes there were.
    */
   function forgetAll() {
-    var all = hashes();
-    all.forEach(forget_);
-    return all.length;
+    return Lock.withLock(function () {
+      var all = hashes();
+      all.forEach(forget_);
+      return all.length;
+    });
   }
 
   return { known, issue, hashes, forgetAll, days, setDays };

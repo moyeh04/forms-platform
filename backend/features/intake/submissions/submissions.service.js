@@ -159,10 +159,7 @@ var SubmissionsService = (function () {
    */
   function addSubmission_(form, vform, data, how) {
     return Lock.withLock(function () {
-      var rows = ResponsesRepository.readResponses(form, true);
-      var live = rows.filter(function (r) {
-        return !r.deleted;
-      });
+      var live = ResponsesRepository.readResponses(form);
       var wants = how.source
         ? []
         : TransfersService.takeOutTransfers(vform, data, live, {
@@ -174,8 +171,8 @@ var SubmissionsService = (function () {
         ? KeysService.bookingKey(vform, live, how.sourceKey)
         : KeysService.issueKey(vform, live);
       var r = newResponse_(form, vform, data, k);
-      rows.push(r);
-      TeamNumbers.keepTeamNumbers(form, rows);
+      live.push(r);
+      TeamNumbers.keepTeamNumbers(form, live);
       ResponsesRepository.saveResponse(form, r);
       return {
         id: r.id,
@@ -193,10 +190,10 @@ var SubmissionsService = (function () {
    * @param {!Object} form The form.
    * @param {!Object} vform The form as it validates.
    * @param {string} id The id of the submission.
-   * @param {{data: !Object, transfer: *}} change The new answers and the
-   *     members asked for from other teams.
+   * @param {{data: !Object, transfer: *, keyHash: (string|undefined)}} change
+   *     The new answers, the members asked for, and the verified key hash.
    * @return {!Array<!Object>} The transfers it asked for.
-   * @throws {ApiError} `bad_key` when the submission is gone.
+   * @throws {ApiError} `bad_key` when the submission or key is gone.
    */
   function editSubmission_(form, vform, id, change) {
     var data = change.data;
@@ -205,7 +202,9 @@ var SubmissionsService = (function () {
       var current = live.find(function (r) {
         return r.id === id;
       });
-      if (!current) ApiError.fail("bad_key", "That key is not right.");
+      if (!current || (change.keyHash && current.keyHash !== change.keyHash)) {
+        ApiError.fail("bad_key", "That key is not right.");
+      }
       var wants = TransfersService.takeOutTransfers(vform, data, live, {
         selfId: current.id,
         asked: change.transfer,
@@ -252,15 +251,16 @@ var SubmissionsService = (function () {
    *
    * @param {!Object} form The form.
    * @param {string} id The id of the registration.
-   * @return {?Object} The row, or null when there is no such live
+   * @param {string=} keyHash Optional verified key hash to re-check in lock.
+   * @return {?Object} The row, or null when there is no matching live
    *     registration.
    */
-  function cancelResponse_(form, id) {
-    var rows = ResponsesRepository.readResponses(form, true);
+  function cancelResponse_(form, id, keyHash) {
+    var rows = ResponsesRepository.readResponses(form);
     var r = rows.find(function (x) {
-      return x.id === id && !x.deleted;
+      return x.id === id;
     });
-    if (!r) return null;
+    if (!r || (keyHash && r.keyHash !== keyHash)) return null;
     TeamNumbers.keepTeamNumbers(form, rows);
     r.deleted = true;
     r.keyHash = "";
@@ -275,11 +275,12 @@ var SubmissionsService = (function () {
    *
    * @param {!Object} form The form.
    * @param {string} id The id of the registration.
+   * @param {string=} keyHash Optional verified key hash to re-check in lock.
    * @return {boolean} True when it cancelled one.
    */
-  function cancelSubmission_(form, id) {
+  function cancelSubmission_(form, id, keyHash) {
     return Lock.withLock(function () {
-      return !!cancelResponse_(form, id);
+      return !!cancelResponse_(form, id, keyHash);
     });
   }
 

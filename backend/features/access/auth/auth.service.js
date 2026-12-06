@@ -81,7 +81,7 @@ var AuthService = (function () {
    */
   function readFails_(cache, key) {
     var parts = (cache.get(key) || "0").split("|");
-    return { count: parseInt(parts[0], 10), untilMs: Number(parts[1]) || 0 };
+    return { count: parseInt(parts[0], 10) || 0, untilMs: Number(parts[1]) || 0 };
   }
 
   /**
@@ -139,9 +139,11 @@ var AuthService = (function () {
     if (text.length < MIN_PIN_LENGTH_) {
       ApiError.fail("weak_pin", "The admin PIN needs at least " + MIN_PIN_LENGTH_ + " characters.");
     }
-    Properties.setProp(Constants.PROPS.ADMIN_PIN_HASH, pinHash_(text));
-    AuthDevices.forgetAll();
-    return true;
+    return Lock.withLock(function () {
+      Properties.setProp(Constants.PROPS.ADMIN_PIN_HASH, pinHash_(text));
+      AuthDevices.forgetAll();
+      return true;
+    });
   }
 
   /**
@@ -151,15 +153,17 @@ var AuthService = (function () {
    * @return {boolean} True when something was locked.
    */
   function unlockAdmin() {
-    var cache = CacheService.getScriptCache();
-    var keys = [failKey_(null)].concat(AuthDevices.hashes().map(failKey_));
-    var locked = keys.some(function (k) {
-      return readFails_(cache, k).count >= ADMIN_MAX_FAILS;
+    return Lock.withLock(function () {
+      var cache = CacheService.getScriptCache();
+      var keys = [failKey_(null)].concat(AuthDevices.hashes().map(failKey_));
+      var locked = keys.some(function (k) {
+        return readFails_(cache, k).count >= ADMIN_MAX_FAILS;
+      });
+      keys.forEach(function (k) {
+        cache.remove(k);
+      });
+      return locked;
     });
-    keys.forEach(function (k) {
-      cache.remove(k);
-    });
-    return locked;
   }
 
   /**
@@ -167,24 +171,23 @@ var AuthService = (function () {
    * toward the lock of its counter, and the one that fills it is already
    * refused as locked; the right PIN forgets the wrong tries.
    *
-   * The count is read, checked and written under the script lock, so PINs
-   * sent at the same time are counted one after another: a burst of
-   * guesses cannot all read the same count and slip past the limit.
+   * The PIN hash, trusted-device lookup and failure count all run under the
+   * script lock so parallel guesses are serialized and PIN/device revocations
+   * take effect immediately.
    *
    * @param {?Object} req The request; `admin.pin` holds the PIN and
    *     `admin.device` the pass of a trusted device.
    * @return {boolean} True when the PIN is right; otherwise it throws.
    */
   function requireAdmin(req) {
-    var stored = Properties.getProp(Constants.PROPS.ADMIN_PIN_HASH);
-    if (!stored) {
-      ApiError.fail("not_configured", "Set the admin PIN from the Forms Platform menu first.");
-    }
-    var device = AuthDevices.known(req?.admin?.device);
-    var pin = req?.admin?.pin;
-    var valid = !!pin && pinHash_(pin) === stored;
     return Lock.withLock(function () {
-      return checkPin_(device, valid);
+      var stored = Properties.getProp(Constants.PROPS.ADMIN_PIN_HASH);
+      if (!stored) {
+        ApiError.fail("not_configured", "Set the admin PIN from the Forms Platform menu first.");
+      }
+      var device = AuthDevices.known(req?.admin?.device);
+      var pin = req?.admin?.pin;
+      return checkPin_(device, !!pin && pinHash_(pin) === stored);
     });
   }
 

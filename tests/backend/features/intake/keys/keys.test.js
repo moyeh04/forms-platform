@@ -80,6 +80,28 @@ test("Key: keys sent at the same time are counted one by one", () => {
   assert.equal(lookup(r.key).error?.code, "too_many_attempts");
 });
 
+test("Key: a reset key right before lock entry rejects lookup and update", () => {
+  const w = boot();
+  const r = w.submit(team());
+  const id = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions[0].id;
+  w.beforeLock = () =>
+    w.admin({ action: "admin.submission.resetKey", slug: w.form.slug, submissionId: id });
+  assert.equal(w.api({ action: "lookup", slug: w.form.slug, key: r.key }).error?.code, "bad_key");
+
+  const r2 = w.admin({ action: "admin.submission.resetKey", slug: w.form.slug, submissionId: id });
+  w.beforeLock = () =>
+    w.admin({ action: "admin.submission.resetKey", slug: w.form.slug, submissionId: id });
+  assert.equal(
+    w.api({
+      action: "update",
+      slug: w.form.slug,
+      key: r2.key,
+      data: team({ title: "Stale Key Edit" }),
+    }).error?.code,
+    "bad_key",
+  );
+});
+
 test("Key: expires after the configured number of days", () => {
   const w = boot();
   const r = w.submit(team());

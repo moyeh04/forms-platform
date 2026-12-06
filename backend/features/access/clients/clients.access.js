@@ -34,7 +34,7 @@ var ClientsAccess = (function () {
   }
 
   /**
-   * Looks up a link by its token hash outside the lock.
+   * Looks up a link by its token hash.
    *
    * @param {string} token The token of the link.
    * @return {?Object} The matching link, or null.
@@ -55,25 +55,26 @@ var ClientsAccess = (function () {
    *
    * @param {!Object} cache The script cache.
    * @param {!Object} link The link.
-   * @param {{key: string, match: boolean}} keyCheck The pre-hashed key check.
+   * @param {*} accessKey The key as sent.
    * @throws {ApiError} `key_locked`, `key_needed` or `bad_access_key`.
    */
-  function checkAccessKey_(cache, link, keyCheck) {
+  function checkAccessKey_(cache, link, accessKey) {
     var tag = Constants.CACHE.CLIENT_KEY_PREFIX + link.id;
     var wrong = parseInt(cache.get(tag) || "0", 10);
     if (wrong >= CLIENT_KEY_TRIES_)
       ApiError.fail("key_locked", "Too many wrong keys. Wait ten minutes and try again.");
-    if (!keyCheck.key) ApiError.fail("key_needed", "This link needs its access key.");
-    if (!keyCheck.match) {
+    var key = String(accessKey || "").replace(/\D/g, "");
+    if (!key) ApiError.fail("key_needed", "This link needs its access key.");
+    if (ClientsService.clientKeyHash(link, key) !== link.keyHash) {
       cache.put(tag, String(wrong + 1), KEY_WINDOW_S_);
       ApiError.fail("bad_access_key", "That access key is not right.");
     }
   }
 
   /**
-   * Resolves the token of a request to an active link. Sheet reads and
-   * hashing run outside the lock; only the atomic counter checks and
-   * increments hold the lock.
+   * Resolves the token of a request to an active link. Fast-fails an active
+   * bad-token lockout before acquiring the lock, then checks the live client
+   * record and counters atomically under the lock.
    *
    * @param {?Object} req The request body, with `token` and `accessKey`.
    * @return {!Object} The link.
@@ -83,35 +84,23 @@ var ClientsAccess = (function () {
   function requireClient_(req) {
     var cache = CacheService.getScriptCache();
     readBadTokens_(cache);
-    var hit = findClient_(String(req?.token || ""));
-    var key = hit && hit.keyHash ? String(req?.accessKey || "").replace(/\D/g, "") : "";
-    var keyCheck = {
-      key: key,
-      match: !!(
-        hit &&
-        hit.keyHash &&
-        key &&
-        ClientsService.clientKeyHash(hit, key) === hit.keyHash
-      ),
-    };
     return Lock.withLock(function () {
-      return checkClient_(cache, hit, keyCheck);
+      return checkClient_(cache, req);
     });
   }
 
   /**
    * Checks the token and key of one request against their counts of wrong
-   * tries. Call it inside Lock.withLock, so tries sent at the same time are
-   * counted one after another.
+   * tries and the current Clients sheet. Call it inside Lock.withLock.
    *
    * @param {!Object} cache The script cache.
-   * @param {?Object} hit The pre-matched link, or null.
-   * @param {{key: string, match: boolean}} keyCheck The pre-hashed key check.
+   * @param {?Object} req The request body, with `token` and `accessKey`.
    * @return {!Object} The link.
    * @throws {ApiError} As requireClient_.
    */
-  function checkClient_(cache, hit, keyCheck) {
+  function checkClient_(cache, req) {
     var fails = readBadTokens_(cache);
+    var hit = findClient_(String(req?.token || ""));
     if (!hit) {
       cache.put(Constants.CACHE.BAD_TOKENS, String(fails + 1), TOKEN_WINDOW_S_);
       ApiError.fail("bad_token", "This link is not valid.");
@@ -124,7 +113,7 @@ var ClientsAccess = (function () {
           hit.expires.slice(0, ISO_DATE_LENGTH_) +
           ". Ask whoever sent it to extend it.",
       );
-    if (hit.keyHash) checkAccessKey_(cache, hit, keyCheck);
+    if (hit.keyHash) checkAccessKey_(cache, hit, req?.accessKey);
     return hit;
   }
 

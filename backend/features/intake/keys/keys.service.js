@@ -150,8 +150,10 @@ var KeysService = (function () {
   }
 
   /**
-   * Finds the registration a key belongs to. Wrong guesses are throttled;
-   * sheet reads run outside the lock while counter checks hold the lock.
+   * Finds the registration a key belongs to. Fast-fails an active lockout
+   * before taking the lock, then checks the live Responses sheet and counter
+   * atomically inside the lock so key resets and deletions take effect
+   * immediately.
    *
    * @param {!Object} form The form.
    * @param {*} key The typed key.
@@ -165,15 +167,16 @@ var KeysService = (function () {
     var tag = Constants.CACHE.BAD_KEY_PREFIX + form.id;
     readBadKeys_(cache, tag);
     var trimmed = String(key || "").trim();
-    var h = Rules.isEditKey(trimmed) ? keyHash_(form, trimmed) : "";
-    var hit = h ? ResponsesRepository.findByKeyHash(form, h) : null;
-    hit = Lock.withLock(function () {
+    var validFormat = Rules.isEditKey(trimmed);
+    var hit = Lock.withLock(function () {
       var fails = readBadKeys_(cache, tag);
-      if (!hit) {
+      var h = validFormat ? keyHash_(form, trimmed) : "";
+      var found = h ? ResponsesRepository.findByKeyHash(form, h) : null;
+      if (!found) {
         cache.put(tag, String(fails + 1), BAD_KEY_WINDOW_S_);
         ApiError.fail("bad_key", "That key is not right.");
       }
-      return hit;
+      return found;
     });
     if (!anyAge && keyExpired_(hit))
       ApiError.fail(

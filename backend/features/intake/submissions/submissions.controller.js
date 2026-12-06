@@ -68,6 +68,7 @@ var SubmissionsController = (function () {
     var asked = SubmissionsService.editSubmission(form, vform, found.id, {
       data: data,
       transfer: req.transfer,
+      keyHash: found.keyHash,
     });
     ResponsesNotify.afterChange(form);
     return SubmissionsService.transferResult(vform, { ref: found.ref, asked: asked }, data);
@@ -85,7 +86,7 @@ var SubmissionsController = (function () {
     if (!form.editKey.allowDelete)
       ApiError.fail("delete_disabled", "Deleting is turned off for this form.");
     SubmissionsService.assertTaskOpen(form);
-    if (!SubmissionsService.cancelSubmission(form, found.id))
+    if (!SubmissionsService.cancelSubmission(form, found.id, found.keyHash))
       ApiError.fail("bad_key", "That key is not right.");
     ResponsesNotify.afterChange(form);
     return { removed: true, ref: found.ref };

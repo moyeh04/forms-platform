@@ -322,6 +322,24 @@ test("Viewer key: keys sent at the same time are counted one by one", () => {
   assert.equal(me(made.accessKey).error?.code, "key_locked");
 });
 
+test("Viewer: revocation or key rotation right before lock entry takes effect", () => {
+  const w = boot();
+  const made = w.client({ withKey: true });
+  const id = w.admin({ action: "admin.clients.list" }).clients[0].id;
+  w.beforeLock = () => w.admin({ action: "admin.clients.update", id, patch: { active: false } });
+  assert.equal(
+    w.api({ action: "viewer.me", token: made.token, accessKey: made.accessKey }).error?.code,
+    "revoked",
+  );
+
+  w.admin({ action: "admin.clients.update", id, patch: { active: true } });
+  w.beforeLock = () => w.admin({ action: "admin.clients.key", id });
+  assert.equal(
+    w.api({ action: "viewer.me", token: made.token, accessKey: made.accessKey }).error?.code,
+    "bad_access_key",
+  );
+});
+
 test(
   "Viewer key: wrong keys lock the link for a while, and a link made " +
     "before keys opens as before",

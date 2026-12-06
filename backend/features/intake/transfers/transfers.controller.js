@@ -15,6 +15,7 @@ var TransfersController = (function () {
         approve: !!req.approve,
         by: "leader",
         fromId: found.id,
+        keyHash: found.keyHash,
         next: req.handover,
       });
     });
@@ -38,7 +39,7 @@ var TransfersController = (function () {
     var form = FormsService.requireForm(String(req.slug || ""));
     var found = KeysService.findByKey(form, req.key);
     Lock.withLock(function () {
-      TransfersService.cancelTransfer(form, req.id, found.id);
+      TransfersService.cancelTransfer(form, req.id, found.id, found.keyHash);
     });
     return { transfers: TransfersView.teamTransfers(form, found) };
   }

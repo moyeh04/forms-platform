@@ -187,6 +187,12 @@ var TransferDecision = (function () {
    *     error.
    */
   function decide(form, id, answer) {
+    if (answer.by === "leader" && answer.keyHash) {
+      var owner = ResponsesRepository.readResponses(form).find(function (r) {
+        return r.id === answer.fromId && r.keyHash === answer.keyHash;
+      });
+      if (!owner) ApiError.fail("bad_key", "That key is not right.");
+    }
     var all = TransfersRepository.readTransfers(form);
     var t = requirePending_(all, id, answer.fromId);
     if (answer.approve) return approve_(form, all, t, answer);
