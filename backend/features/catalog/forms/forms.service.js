@@ -139,6 +139,9 @@ var FormsService = (function () {
     } catch (e) {
       /* nothing to clean */
     }
+    if (form.type === FormType.RESERVATION) {
+      SheetCache.invalidate(Constants.CACHE.SC_SLOTS_PREFIX + form.id, Constants.PROPS.REV_SLOTS);
+    }
     ClientsRepository.readClients(true).forEach(function (c) {
       if (c.forms.indexOf(form.id) === -1) return;
       c.forms = c.forms.filter(function (s) {

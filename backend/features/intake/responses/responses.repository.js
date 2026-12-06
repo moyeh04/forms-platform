@@ -25,7 +25,7 @@ var ResponsesRepository = (function () {
       ",",
     );
   var DERIVED_ROLES_ = ["email", "name", "code", "phone", "title", "link"];
-  var MEMO_ = { raw: "resp_raw:", parsed: "resp:", all: "resp_all:" };
+  var MEMO_ = { raw: "resp_raw:", parsed: "resp:", all: "resp_all:", slots: "resp_slots:" };
   var UPDATED_COL_ = RESPONSE_COLS.indexOf("updated") + 1;
   var KEY_EXPIRES_COL_ = RESPONSE_COLS.indexOf("keyExpires") + 1;
 
@@ -46,9 +46,7 @@ var ResponsesRepository = (function () {
    * @param {!Object} form The form.
    */
   function clearCache_(form) {
-    RequestMemo.clearTable(MEMO_.raw + form.sheetId);
-    RequestMemo.clearTable(MEMO_.parsed + form.sheetId);
-    RequestMemo.clearTable(MEMO_.all + form.sheetId);
+    Object.keys(MEMO_).forEach((k) => RequestMemo.clearTable(MEMO_[k] + form.sheetId));
   }
 
   /**
@@ -80,9 +78,7 @@ var ResponsesRepository = (function () {
       number: parseInt(r.number, 10) || 0,
       progress: Rules.readProgress(r.progress),
     };
-    STR_COLS_.forEach(function (k) {
-      out[k] = String(r[k]);
-    });
+    STR_COLS_.forEach((k) => (out[k] = String(r[k])));
     return out;
   }
 
@@ -111,26 +107,35 @@ var ResponsesRepository = (function () {
    */
   function maxTeamNumber_(form) {
     var top = 0;
-    rawRows_(form).forEach((r) => {
-      top = Math.max(top, parseInt(r.number, 10) || 0);
-    });
+    rawRows_(form).forEach((r) => (top = Math.max(top, parseInt(r.number, 10) || 0)));
     return top;
   }
 
   /**
-   * Counts bookings per slot from scalar columns without parsing JSON cells.
+   * Counts bookings per slot from scalar columns, reading through `SheetCache`
+   * when unlocked and always reading live Sheets inside `Lock.withLock`.
    *
    * @param {!Object} form The form.
    * @return {!Object<string, number>} The count by `day|time` key.
    */
   function readSlotCounts_(form) {
-    var taken = {};
-    rawRows_(form).forEach((r) => {
-      if (Cell.readFlag(r.deleted, false)) return;
-      var slot = String(r.slot || "");
-      if (slot) taken[slot] = (taken[slot] || 0) + 1;
+    return RequestMemo.getTable(MEMO_.slots + form.sheetId, function () {
+      var cacheable = !Lock.isLocked() && form.type === FormType.RESERVATION && !!form.id;
+      var key = cacheable ? Constants.CACHE.SC_SLOTS_PREFIX + form.id : "";
+      var rev = cacheable ? SheetCache.readRevision(Constants.PROPS.REV_SLOTS) : "";
+      if (cacheable) {
+        var cached = SheetCache.getVersioned(key, rev);
+        if (cached) return cached;
+      }
+      var taken = {};
+      rawRows_(form).forEach((r) => {
+        if (Cell.readFlag(r.deleted, false)) return;
+        var slot = String(r.slot || "");
+        if (slot) taken[slot] = (taken[slot] || 0) + 1;
+      });
+      if (cacheable) SheetCache.putVersioned(key, Constants.PROPS.REV_SLOTS, rev, taken);
+      return taken;
     });
-    return taken;
   }
 
   /**
@@ -189,6 +194,9 @@ var ResponsesRepository = (function () {
     if (r._row) Table.writeRow(sh, r._row, RESPONSE_COLS, responseToRow_(r));
     else r._row = Table.appendPlain(sh, Table.rowValues(RESPONSE_COLS, responseToRow_(r)));
     clearCache_(form);
+    if (form.type === FormType.RESERVATION && form.id) {
+      SheetCache.invalidate(Constants.CACHE.SC_SLOTS_PREFIX + form.id, Constants.PROPS.REV_SLOTS);
+    }
     return r;
   }
 
@@ -210,14 +218,11 @@ var ResponsesRepository = (function () {
       if (u._row > maxRow) maxRow = u._row;
     });
     var existing = Object.create(null);
-    rawRows_(form).forEach(function (r) {
-      existing[r._row] = r;
-    });
+    rawRows_(form).forEach((r) => (existing[r._row] = r));
     var now = Time.nowIso();
     var updatedCol = [];
     var expiresCol = [];
-    var row;
-    for (row = minRow; row <= maxRow; row++) {
+    for (var row = minRow; row <= maxRow; row++) {
       var cur = existing[row] || {};
       var hit = byRow[row] !== undefined;
       updatedCol.push([hit ? now : cur.updated || ""]);
@@ -253,9 +258,7 @@ var ResponsesRepository = (function () {
   function applyDerived_(form, r) {
     var d = r.data;
     var slotField = Rules.fieldByRole(form, "slot");
-    DERIVED_ROLES_.forEach(function (role) {
-      r[role] = Rules.valueByRole(form, d, role) || "";
-    });
+    DERIVED_ROLES_.forEach((role) => (r[role] = Rules.valueByRole(form, d, role) || ""));
     r.slot =
       slotField && d[slotField.id] ? Rules.slotKey(d[slotField.id].day, d[slotField.id].time) : "";
     r.members = Rules.membersOf(form, d)

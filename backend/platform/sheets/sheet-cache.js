@@ -17,10 +17,8 @@ var SheetCache = (function () {
   /** Maximum chunks stored for one logical key. */
   var MAX_CHUNKS_ = 8;
 
-  /** First UTF-16 high surrogate code unit. */
+  /** UTF-16 high surrogate code unit bounds. */
   var HIGH_SURROGATE_MIN_ = 0xd800;
-
-  /** Last UTF-16 high surrogate code unit. */
   var HIGH_SURROGATE_MAX_ = 0xdbff;
 
   /** Length of the random generation token attached to chunked payloads. */
@@ -162,9 +160,7 @@ var SheetCache = (function () {
     }
     var batch = {};
     batch[key] = JSON.stringify({ __sc: 1, v: gen, chunks: chunks.length });
-    chunks.forEach(function (chunk, i) {
-      batch[key + ":" + i] = prefix + chunk;
-    });
+    for (var i = 0; i < chunks.length; i++) batch[key + ":" + i] = prefix + chunks[i];
     try {
       cache.putAll(batch, seconds);
       if (chunks.length < MAX_CHUNKS_) {
@@ -221,9 +217,9 @@ var SheetCache = (function () {
   function clearAll(keys) {
     if (!keys || !keys.length) return;
     var all = [];
-    keys.forEach(function (k) {
-      all = all.concat([k], chunkKeysRange_(k, 0, MAX_CHUNKS_));
-    });
+    for (var i = 0; i < keys.length; i++) {
+      all = all.concat([keys[i]], chunkKeysRange_(keys[i], 0, MAX_CHUNKS_));
+    }
     CacheService.getScriptCache().removeAll(all);
   }
 
@@ -266,14 +262,23 @@ var SheetCache = (function () {
   }
 
   /**
+   * Bumps a monotonic write revision so older cached entries miss.
+   *
+   * @param {string} propKey The `Constants.PROPS.REV_*` key.
+   */
+  function bumpRevision(propKey) {
+    var live = PropertiesService.getScriptProperties().getProperty(propKey);
+    Properties.setProp(propKey, String((parseInt(live || "0", 10) || 0) + 1));
+  }
+
+  /**
    * Bumps a table's write revision and removes its script-cache keys.
    *
    * @param {string} cacheKey The script-cache key.
    * @param {string} propKey The `Constants.PROPS.REV_*` key.
    */
   function invalidate(cacheKey, propKey) {
-    var live = PropertiesService.getScriptProperties().getProperty(propKey);
-    Properties.setProp(propKey, String((parseInt(live || "0", 10) || 0) + 1));
+    bumpRevision(propKey);
     remove(cacheKey);
   }
 
@@ -288,6 +293,7 @@ var SheetCache = (function () {
     readRevision,
     getVersioned,
     putVersioned,
+    bumpRevision,
     invalidate,
   };
 })();
