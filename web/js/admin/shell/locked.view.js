@@ -13,11 +13,14 @@
   /** The milliseconds in a second, the step of a countdown. */
   var MS_PER_SECOND = 1000;
 
-  /** The picture as base64 text, fetched only when the lock screen opens. */
-  var IMAGE_SRC = "assets/img/locked-image.txt";
+  /** The picture, loaded only when the lock screen opens. */
+  var IMAGE_SRC = "assets/img/locked-image.webp";
 
-  /** What turns the fetched text into a picture the page can show. */
-  var IMAGE_PREFIX = "data:image/webp;base64,";
+  /** The intrinsic width of the lock picture, in pixels. */
+  var IMAGE_WIDTH_PX = 960;
+
+  /** The intrinsic height of the lock picture, in pixels. */
+  var IMAGE_HEIGHT_PX = 640;
 
   /** How the message stands out in the browser console. */
   var CONSOLE_STYLE = "font-weight: bold; font-size: 1.25em;";
@@ -28,8 +31,8 @@
   /** The padding that gives a number two digits. */
   var TWO_DIGITS = "00";
 
-  /** The fetch of the picture, once it has started. */
-  var imageLoad = null;
+  /** Whether the picture has been preloaded for this session. */
+  var imagePreloaded = false;
 
   /**
    * Writes a number with two digits.
@@ -99,27 +102,11 @@
     };
   };
 
-  /**
-   * Fetches the picture once. Without it the screen still works: the
-   * picture is left out.
-   *
-   * @return {!Promise<string>} The picture's data URL, or ''.
-   */
-  function loadImage() {
-    imageLoad =
-      imageLoad ||
-      fetch(IMAGE_SRC)
-        .then(function (res) {
-          return res.ok ? res.text() : "";
-        })
-        .then(function (text) {
-          return text ? IMAGE_PREFIX + text.trim() : "";
-        })
-        .catch(function () {
-          imageLoad = null;
-          return "";
-        });
-    return imageLoad;
+  /** Starts loading the picture once, when the lock screen opens. */
+  function preloadImage() {
+    if (imagePreloaded || typeof window.Image !== "function") return;
+    imagePreloaded = true;
+    new window.Image().src = IMAGE_SRC;
   }
 
   /**
@@ -132,12 +119,16 @@
    *     down and the two buttons.
    */
   function messageLines(error, close) {
-    var img = h("img", { class: "locked-image t-stagger-line", alt: "" });
-    img.hidden = true;
-    void loadImage().then(function (src) {
-      if (!src) return;
-      img.src = src;
-      img.hidden = false;
+    var img = h("img", {
+      class: "locked-image t-stagger-line",
+      alt: "",
+      src: IMAGE_SRC,
+      width: IMAGE_WIDTH_PX,
+      height: IMAGE_HEIGHT_PX,
+      decoding: "async",
+      onerror: function (e) {
+        e.currentTarget.hidden = true;
+      },
     });
     var time = h("p", {
       class: "locked-time t-stagger-line t-stagger-line--2",
@@ -258,7 +249,7 @@
       "Continue to the dashboard",
     );
     console.log("%c" + error.message, CONSOLE_STYLE);
-    void loadImage();
+    preloadImage();
     show(ui.body, [
       h("h2", { class: "dialog-title t-stagger-line", id: "locked-title" }, "Welcome, funny kid"),
       h("div", { class: "dialog-actions t-stagger-line locked-late" }, go),

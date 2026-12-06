@@ -6,6 +6,14 @@
     <meta name="robots" content="noindex, nofollow" />
     <title>Registrations</title>
     <meta name="color-scheme" content="light dark" />
+    <script>
+      try {
+        const t = localStorage.getItem("fp_theme");
+        if (t === "light" || t === "dark") {
+          document.documentElement.setAttribute("data-theme", t);
+        }
+      } catch {}
+    </script>
     <link rel="icon" href="assets/img/favicon.svg" type="image/svg+xml" />
     <link rel="icon" href="assets/img/favicon-32.png" sizes="32x32" type="image/png" />
     <link rel="apple-touch-icon" href="assets/img/apple-touch-icon.png" />
@@ -14,39 +22,31 @@
     <meta name="theme-color" content="#14100B" media="(prefers-color-scheme: dark)" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="preconnect" href="https://script.google.com" crossorigin />
+    <link rel="preconnect" href="https://script.googleusercontent.com" crossorigin />
     <link
-      href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Aref+Ruqaa:wght@400;700&family=IM+Fell+English:ital@0;1&family=Special+Elite&display=swap"
+      href="https://fonts.googleapis.com/css2?family=Amiri:ital,wght@0,400;0,700;1,400&family=Aref+Ruqaa&family=IM+Fell+English:ital@0;1&family=Special+Elite&display=swap"
       rel="stylesheet"
     />
     <link rel="stylesheet" href="assets/css/theme.css" />
     <link rel="stylesheet" href="assets/css/app/page.css" />
-    <link rel="stylesheet" href="assets/css/app/route.css" />
     <link rel="stylesheet" href="assets/css/app/fields.css" />
-    <link rel="stylesheet" href="assets/css/app/slots.css" />
     <link rel="stylesheet" href="assets/css/app/buttons.css" />
-    <link rel="stylesheet" href="assets/css/app/ticket.css" />
     <link rel="stylesheet" href="assets/css/app/dialogs.css" />
-    <link rel="stylesheet" href="assets/css/app/print.css" />
-    <link rel="stylesheet" href="assets/css/app/notes.css" />
     <link rel="stylesheet" href="assets/css/app/progress.css" />
     <link rel="stylesheet" href="assets/css/admin/layout.css" />
     <link rel="stylesheet" href="assets/css/admin/questions.css" />
     <link rel="stylesheet" href="assets/css/admin/forms-list.css" />
     <link rel="stylesheet" href="assets/css/admin/bookings.css" />
-    <link rel="stylesheet" href="assets/css/admin/new-form.css" />
     <link rel="stylesheet" href="assets/css/admin/fields.css" />
-    <link rel="stylesheet" href="assets/css/admin/timetable.css" />
     <link rel="stylesheet" href="assets/css/admin/responses-alerts.css" />
-    <link rel="stylesheet" href="assets/css/admin/teammates.css" />
-    <link rel="stylesheet" href="assets/css/admin/sections.css" />
     <link rel="stylesheet" href="assets/css/admin/lists.css" />
     <link rel="stylesheet" href="assets/css/admin/responses.css" />
     <link rel="stylesheet" href="assets/css/admin/matching.css" />
     <link rel="stylesheet" href="assets/css/admin/phone.css" />
     <link rel="stylesheet" href="assets/css/admin/phone-tables.css" />
-    <link rel="stylesheet" href="assets/css/admin/keys.css" />
     <link rel="stylesheet" href="assets/css/admin/progress.css" />
-    <link rel="stylesheet" href="assets/css/app/print-sheet.css" />
+    <link rel="stylesheet" href="assets/css/app/print-sheet.css" media="print" />
   </head>
   <body class="admin">
     <div id="app" aria-live="polite"><div class="loading">Opening...</div></div>
@@ -56,45 +56,48 @@
         >Mohamed Yehia</a
       >
     </footer>
-    <script src="assets/js/config.js"></script>
-    <script src="assets/js/app/fresh.js"></script>
-    <script src="shared/enums.js"></script>
-    <script src="shared/rules/text.js"></script>
-    <script src="shared/rules/phone.js"></script>
-    <script src="shared/rules/codes.js"></script>
-    <script src="shared/rules/drive-link.js"></script>
-    <script src="shared/rules/slots.js"></script>
-    <script src="shared/rules/form.js"></script>
-    <script src="shared/rules/team-size.js"></script>
-    <script src="shared/rules/progress.js"></script>
-    <script src="shared/rules/progress-marks.js"></script>
-    <script src="shared/rules/submission.js"></script>
-    <script src="shared/rules/index.js"></script>
-    <script src="shared/form-metadata/read.js"></script>
-    <script src="shared/form-metadata/subject.js"></script>
-    <script src="shared/form-metadata/batch.js"></script>
-    <script src="shared/form-metadata/index.js"></script>
-    <script src="assets/js/app/theme.js"></script>
-    <script src="assets/js/app/api.js"></script>
-    <script src="assets/js/ui/dom.js"></script>
-    <script src="assets/js/ui/icons.js"></script>
-    <script src="assets/js/ui/dialogs.js"></script>
-    <script src="assets/js/ui/clipboard.js"></script>
-    <script src="assets/js/ui/theme-button.js"></script>
-    <script src="assets/js/teams/size-alerts.view.js"></script>
-    <script src="assets/js/teams/progress-mark.view.js"></script>
-    <script src="assets/js/teams/progress-board.view.js"></script>
-    <script src="assets/js/viewer/viewer.model.js"></script>
-    <script src="assets/js/viewer/login.view.js"></script>
-    <script src="assets/js/viewer/toolbar.view.js"></script>
-    <script src="assets/js/viewer/cells.view.js"></script>
-    <script src="assets/js/viewer/bookings.view.js"></script>
-    <script src="assets/js/viewer/teams.view.js"></script>
-    <script src="assets/js/viewer/registrations.view.js"></script>
-    <script src="assets/js/viewer/print.view.js"></script>
-    <script src="assets/js/viewer/viewer.page.js"></script>
+    <script src="assets/js/config.js" defer></script>
+    <script src="assets/js/app/fresh.js" defer></script>
+    <script src="shared/enums.js" defer></script>
+    <script src="shared/rules/text.js" defer></script>
+    <script src="shared/rules/phone.js" defer></script>
+    <script src="shared/rules/codes.js" defer></script>
+    <script src="shared/rules/drive-link.js" defer></script>
+    <script src="shared/rules/slots.js" defer></script>
+    <script src="shared/rules/form.js" defer></script>
+    <script src="shared/rules/team-size.js" defer></script>
+    <script src="shared/rules/progress.js" defer></script>
+    <script src="shared/rules/progress-marks.js" defer></script>
+    <script src="shared/rules/submission.js" defer></script>
+    <script src="shared/rules/index.js" defer></script>
+    <script src="shared/form-metadata/read.js" defer></script>
+    <script src="shared/form-metadata/subject.js" defer></script>
+    <script src="shared/form-metadata/batch.js" defer></script>
+    <script src="shared/form-metadata/index.js" defer></script>
+    <script src="assets/js/app/theme.js" defer></script>
+    <script src="assets/js/app/read-cache.js" defer></script>
+    <script src="assets/js/app/api.js" defer></script>
+    <script src="assets/js/ui/dom.js" defer></script>
+    <script src="assets/js/ui/icons.js" defer></script>
+    <script src="assets/js/ui/dialogs.js" defer></script>
+    <script src="assets/js/ui/clipboard.js" defer></script>
+    <script src="assets/js/ui/theme-button.js" defer></script>
+    <script src="assets/js/teams/size-alerts.view.js" defer></script>
+    <script src="assets/js/teams/progress-mark.view.js" defer></script>
+    <script src="assets/js/teams/progress-board.view.js" defer></script>
+    <script src="assets/js/viewer/viewer.model.js" defer></script>
+    <script src="assets/js/viewer/login.view.js" defer></script>
+    <script src="assets/js/viewer/toolbar.view.js" defer></script>
+    <script src="assets/js/viewer/cells.view.js" defer></script>
+    <script src="assets/js/viewer/bookings.view.js" defer></script>
+    <script src="assets/js/viewer/teams.view.js" defer></script>
+    <script src="assets/js/viewer/registrations.view.js" defer></script>
+    <script src="assets/js/viewer/print.view.js" defer></script>
+    <script src="assets/js/viewer/viewer.page.js" defer></script>
     <script>
-      if (!window.__PAGE_NO_AUTOSTART__) window.App.viewer.start();
+      document.addEventListener("DOMContentLoaded", function () {
+        if (!window.__PAGE_NO_AUTOSTART__) window.App.viewer.start();
+      });
     </script>
   </body>
 </html>

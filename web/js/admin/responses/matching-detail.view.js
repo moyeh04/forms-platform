@@ -14,13 +14,36 @@
   var icon = ui.icon;
 
   /**
+   * Synchronizes a review-step change made inside Matching back into the
+   * Responses page's submission array.
+   *
+   * @param {!Object} m The matching state.
+   * @param {!Object} s The updated submission.
+   * @param {string} stepId The review step id.
+   * @param {string} val The new review status.
+   */
+  function syncReview(m, s, stepId, val) {
+    if (!m.page?.all) return;
+    var row = m.page.all.find(function (x) {
+      return x.id === s.id;
+    });
+    if (row) {
+      row.review = row.review || {};
+      row.review[stepId] = val;
+    }
+    R.indexAll(m.form, m.page.all);
+    if (m.page.state?.tab !== "matching") m.page.paint();
+  }
+
+  /**
    * Draws the details of a registration, with its review steps.
    *
-   * @param {!Object} form The form.
+   * @param {!Object} m The matching state.
    * @param {!Object} s The registration.
    * @return {!Element} The list of details.
    */
-  function registrationDetails(form, s) {
+  function registrationDetails(m, s) {
+    var form = m.form;
     var d = s.data;
     return h(
       "dl",
@@ -36,7 +59,10 @@
       h("dt", null, "Group and section"),
       h("dd", null, (d.group || "") + " / " + (d.section || "")),
       (form.review?.steps || []).map(function (st) {
-        return [h("dt", null, st.label.en), h("dd", null, R.reviewSelect(form, s, st))];
+        return [
+          h("dt", null, st.label.en),
+          h("dd", null, R.reviewSelect(form, s, st, syncReview.bind(null, m))),
+        ];
       }),
     );
   }
@@ -206,7 +232,7 @@
       matchNote(matches.length),
     ];
     matches.forEach(function (s) {
-      parts = parts.concat(registrationDetails(m.form, s), timetable(s));
+      parts = parts.concat(registrationDetails(m, s), timetable(s));
     });
     return parts.concat(
       h("div", { style: { marginTop: "14px" } }, A.field("Note", note)),

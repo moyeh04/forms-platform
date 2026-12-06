@@ -816,7 +816,7 @@ desktop Excel only.
 ## 20. Updating without breaking links
 
 **Problem.** If every backend change produced a new web app address, you would
-have to edit `config.js` and republish every time.
+have to update `API_URL` and republish the site every time.
 
 **What the platform does.** Updating means a new version of the _same_
 deployment, so the address never changes. A push to `master` does it: the
@@ -885,17 +885,20 @@ left open for days never asks again. People were told to press Ctrl+F5.
 **What the platform does.** Two things, both made by `scripts/build/build-site.js`
 when the site is packaged:
 
-- **Every script and stylesheet is named by its content.** The address in the
-  page ends in `?v=` and a fingerprint of that file. A browser keeps a file
-  under its whole address, so a changed file is always fetched with the page
-  that names it, and a file that did not change stays cached.
+- **Every published bundle and static asset is named by its content.** Each
+  page's CSS and JavaScript are bundled into `_site/assets/bundles/` and linked
+  (along with static images and CSS `url(...)` targets) with `?v=` and a
+  fingerprint of that file. A browser keeps a file under its whole address, so a
+  changed bundle is always fetched with the page that names it, and a file that
+  did not change stays cached.
 - **The site carries its version.** A fingerprint of everything a visitor can
-  load is written into `config.js` (`APP_CONFIG.VERSION`) and into
-  `version.json`. `web/js/fresh.js`, loaded by the three pages, reads
-  `version.json` under a new address each time (so no cache answers) when the
-  page opens, when its tab is looked at again, and every five minutes. A page
-  older than the site reloads itself; a reload always asks the server for the
-  page again.
+  load (`API_URL`, source pages, copied images, and minified bundles) is inlined
+  into each built page's `window.APP_CONFIG` (`APP_CONFIG.VERSION`) and written
+  into `version.json`. `web/js/app/fresh.js` (bundled into all three pages)
+  reads `version.json` under a new address each time (so no cache answers) when
+  the page opens, when its tab is looked at again, on `pageshow` from
+  back/forward cache, and every five minutes. A page older than the site reloads
+  itself; a reload always asks the server for the page again.
 
 The reload never throws work away. A page where something was typed or chosen,
 or with a dialog open, shows a strip at the top instead: "A newer version of

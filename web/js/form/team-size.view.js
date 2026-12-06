@@ -85,7 +85,36 @@
   }
 
   /**
-   * Keeps a picked size, sets the member forms to it and scrolls to them.
+   * Synchronizes the rendered team-size control, its size notice, and its
+   * error state in place without a full page re-render.
+   *
+   * @param {string} path The path of the team-size field.
+   */
+  function paintTeamSize(path) {
+    var field = Array.from(root.querySelectorAll(".field[data-path]")).find(function (el) {
+      return el.dataset.path === path;
+    });
+    if (!field) return;
+    var cur = String(P.getVal(path) || "");
+    var sel = Array.from(field.querySelectorAll("select")).find(function (el) {
+      return el.name === path;
+    });
+    if (sel) sel.value = cur;
+    field.querySelectorAll('input[type="radio"]').forEach(function (r) {
+      if (r.name === path) r.checked = r.value === cur;
+    });
+    var slot = field.querySelector(".size-note-slot");
+    if (slot) {
+      App.ui.clear(slot);
+      var note = cur ? sizeNote(Rules.teamSizeNotice(S.form, cur, App.i18n.lang)) : null;
+      if (note) slot.appendChild(note);
+    }
+    P.paintError(path);
+  }
+
+  /**
+   * Keeps a picked size, updates member forms and size UI in place, and
+   * scrolls to the members section.
    *
    * @param {string} path The path of the size.
    * @param {number} n The size.
@@ -95,7 +124,12 @@
     delete S.errors[path];
     syncMembers(n);
     P.saveDraft();
-    P.render();
+    if (root.querySelector(".members-wrap") && P.repaintMembers) {
+      paintTeamSize(path);
+      P.repaintMembers();
+    } else {
+      P.render();
+    }
     scrollToMembers();
   }
 
@@ -186,7 +220,7 @@
       sizes.length > MAX_SIZE_CHIPS
         ? sizeDropdown(sizes, path, id, cur)
         : sizeChips(sizes, path, id, cur);
-    return [control, sizeNote(note)];
+    return [control, h("div", { class: "size-note-slot" }, sizeNote(note))];
   }
 
   /**
@@ -219,6 +253,7 @@
   }
 
   P.teamSizeControl = teamSizeControl;
+  P.paintTeamSize = paintTeamSize;
   P.freshMember = freshMember;
   P.sizeField = sizeField;
   P.syncMembers = syncMembers;

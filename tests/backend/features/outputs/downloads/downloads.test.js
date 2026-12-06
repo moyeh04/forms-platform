@@ -442,3 +442,105 @@ test(
     );
   },
 );
+
+test("Download: admin.download.team batches multiple refs within the per-call file budget", () => {
+  const w = boot();
+  const f = w.make("team_registration", "Batched Projects");
+  const big = w.drive.addFolder({ id: ID("m"), name: "Team_Big" });
+  for (let i = 0; i < 42; i++) {
+    w.drive.addFile({ name: `item-${i}.txt`, mime: "text/plain", bytes: "T" + i, parent: big });
+  }
+  const small = w.drive.addFolder({ id: ID("n"), name: "Team_Small" });
+  w.drive.addFile({ name: "readme.txt", mime: "text/plain", bytes: "hi", parent: small });
+  const extra = w.drive.addFolder({ id: ID("p"), name: "Team_Extra" });
+  w.drive.addFile({ name: "notes.txt", mime: "text/plain", bytes: "ok", parent: extra });
+
+  const addTeam = (code, title, folderId) =>
+    assert.equal(
+      w.api({
+        action: "submit",
+        slug: f.slug,
+        data: person(code, {
+          title,
+          link: `https://drive.google.com/drive/folders/${folderId}`,
+        }),
+      }).ok,
+      true,
+    );
+  addTeam("4230001", "Small", small);
+  addTeam("4230002", "Big", big);
+  addTeam("4230003", "Extra", extra);
+
+  const start = w.admin({ action: "admin.download.start", slug: f.slug });
+  const refs = start.teams.map((t) => t.ref);
+  // First batch finishes Small (1 file) and saves 39 of Big's 42 files before hitting 40.
+  const batch1 = w.admin({
+    action: "admin.download.team",
+    slug: f.slug,
+    job: start.job,
+    refs,
+  });
+  assert.equal(batch1.ok, true);
+  assert.equal(batch1.done, false);
+  assert.equal(batch1.saved, 40);
+  assert.deepEqual(batch1.completed, [refs[0]]);
+  assert.deepEqual(batch1.remaining, [refs[1], refs[2]]);
+
+  // Second batch finishes Big's remaining 3 files and Extra's 1 file in one call.
+  const batch2 = w.admin({
+    action: "admin.download.team",
+    slug: f.slug,
+    job: start.job,
+    refs: batch1.remaining,
+  });
+  assert.equal(batch2.ok, true);
+  assert.equal(batch2.done, true);
+  assert.equal(batch2.saved, 4);
+  assert.deepEqual(batch2.completed, [refs[1], refs[2]]);
+  assert.deepEqual(batch2.remaining, []);
+
+  const fin = w.admin({ action: "admin.download.finish", slug: f.slug, job: start.job });
+  assert.equal(fin.files, 44);
+  assert.deepEqual(fin.failed, []);
+});
+
+test("Download: large job payloads over 85 KB chunk safely through SheetCache with 6h TTL", () => {
+  const w = boot();
+  const f = w.make("task_submission", "Huge Download");
+  w.api({
+    action: "submit",
+    slug: f.slug,
+    data: person("4230001", { title: "One" }),
+  });
+  const start = w.admin({ action: "admin.download.start", slug: f.slug });
+  const bigParts = [
+    Array.from({ length: 2800 }, (_, i) => `file-id-${String(i).padStart(26, "0")}`),
+  ];
+  assert.ok(Buffer.byteLength(JSON.stringify(bigParts), "utf8") > 85000);
+
+  w.call("DownloadsJobs.save", {
+    id: start.job,
+    form: f.id,
+    folderId: start.job,
+    failed: [],
+    zips: [],
+    parts: bigParts,
+  });
+  const manifest = JSON.parse(w.cache.get(`dl_job:${start.job}`).v);
+  assert.ok(manifest.chunks >= 2, "oversized job state was chunked in CacheService");
+
+  const loaded = w.call("DownloadsJobs.load", { slug: f.slug, job: start.job });
+  assert.equal(loaded.job.parts[0].length, 2800);
+
+  // Still valid at 5h59m, expired past 6h (21600s).
+  w.setNow(w.nowMs + 21500 * 1000);
+  assert.equal(
+    w.call("DownloadsJobs.load", { slug: f.slug, job: start.job }).job.parts[0].length,
+    2800,
+  );
+  w.setNow(w.nowMs + 200 * 1000);
+  assert.equal(
+    w.admin({ action: "admin.download.finish", slug: f.slug, job: start.job }).error.code,
+    "download_gone",
+  );
+});

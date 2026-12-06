@@ -125,3 +125,21 @@ test("Clients: a link is created once, the token itself is never stored", () => 
     "form_not_found",
   );
 });
+
+test(
+  "Clients: cleanClientForms resolves multiple forms in one read " + "and rejects prototype keys",
+  () => {
+    const w = boot();
+    w.cache.clear();
+    w.resetMetrics();
+    const ids = JSON.parse(
+      JSON.stringify(w.call("ClientsService.cleanClientForms", [w.res.slug, w.team.id, w.wa.slug])),
+    );
+    assert.deepEqual(ids, [w.res.id, w.team.id, w.wa.id]);
+    assert.equal(w.metrics.getValues, 1, "Forms tab is read once for all client forms");
+    assert.equal(
+      w.admin({ action: "admin.clients.create", name: "Proto", forms: ["toString"] }).error.code,
+      "form_not_found",
+    );
+  },
+);

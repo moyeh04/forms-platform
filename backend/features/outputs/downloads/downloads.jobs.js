@@ -19,6 +19,42 @@ var DownloadsJobs = (function () {
   /** The smallest team number that needs no leading zero. */
   var TWO_DIGITS_ = 10;
 
+  /** Maximum number of team references accepted in a single batch request. */
+  var MAX_BATCH_REFS_ = 1000;
+
+  /**
+   * Validates, deduplicates and resolves team references in request order.
+   *
+   * @param {!Object} form The form.
+   * @param {!Array<*>} refs Raw team references.
+   * @return {!Array<!Object>} Resolved team blocks in order.
+   * @throws {ApiError} `invalid` when over limit, or `submission_not_found`.
+   */
+  function resolveTeams(form, refs) {
+    if (refs.length > MAX_BATCH_REFS_) {
+      ApiError.fail("invalid", "Too many teams requested in one batch.");
+    }
+    var seen = Object.create(null);
+    var unique = [];
+    refs.forEach(function (ref) {
+      if (typeof ref !== "string" || !ref) {
+        ApiError.fail("submission_not_found", "That team no longer exists.");
+      }
+      if (!seen[ref]) {
+        seen[ref] = true;
+        unique.push(ref);
+      }
+    });
+    var byRef = Object.create(null);
+    TeamsService.teamBlocks(form).forEach(function (t) {
+      byRef[t.ref] = t;
+    });
+    return unique.map(function (ref) {
+      if (!byRef[ref]) ApiError.fail("submission_not_found", "That team no longer exists.");
+      return byRef[ref];
+    });
+  }
+
   /**
    * Gives where a team's things go inside the zip: "Tasks/03 - Task 3" or
    * "Projects/03 - Library System".
@@ -55,8 +91,7 @@ var DownloadsJobs = (function () {
    */
   function load(req) {
     var form = FormsService.requireForm(req.slug || req.id);
-    var raw = CacheService.getScriptCache().get(Constants.CACHE.DL_JOB_PREFIX + req.job);
-    var job = raw ? Json.parseJson(raw, null) : null;
+    var job = SheetCache.getJson(Constants.CACHE.DL_JOB_PREFIX + req.job);
     if (!job || job.form !== form.id) {
       ApiError.fail("download_gone", "This download has expired. Start it again.");
     }
@@ -66,7 +101,8 @@ var DownloadsJobs = (function () {
   }
 
   /**
-   * Keeps a job for the next request.
+   * Keeps a job for the next request, chunking across script-cache entries
+   * when large.
    *
    * @param {!Object} job The job.
    */
@@ -78,11 +114,9 @@ var DownloadsJobs = (function () {
       zips: job.zips || [],
       parts: job.parts || [],
     };
-    CacheService.getScriptCache().put(
-      Constants.CACHE.DL_JOB_PREFIX + job.id,
-      JSON.stringify(keep),
-      JOB_SECONDS_,
-    );
+    if (!SheetCache.putJson(Constants.CACHE.DL_JOB_PREFIX + job.id, keep, JOB_SECONDS_)) {
+      ApiError.fail("download_failed", "The download state could not be saved. Try again.");
+    }
   }
 
   /**
@@ -113,5 +147,6 @@ var DownloadsJobs = (function () {
     load,
     save,
     savedFiles,
+    resolveTeams,
   };
 })();

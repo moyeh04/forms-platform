@@ -87,17 +87,19 @@ var Router = (function () {
      *     error.
      */
     function reply(req) {
-      var route = table.get(String(req.action || ""));
-      if (!route)
-        return {
-          ok: false,
-          error: { code: "unknown_action", message: "Unknown action." },
-        };
-      try {
-        return Object.assign({ ok: true }, run_(route, req, guards));
-      } catch (err) {
-        return errorReply_(err, req.action);
-      }
+      return RequestMemo.withScope(function () {
+        var route = table.get(String(req.action || ""));
+        if (!route)
+          return {
+            ok: false,
+            error: { code: "unknown_action", message: "Unknown action." },
+          };
+        try {
+          return Object.assign({ ok: true }, run_(route, req, guards));
+        } catch (err) {
+          return errorReply_(err, req.action);
+        }
+      });
     }
 
     /**

@@ -2,29 +2,10 @@
 
 var ResponsesRepository = (function () {
   /** The columns of the Responses tab, in sheet order. */
-  var RESPONSE_COLS = [
-    "id",
-    "ref",
-    "created",
-    "updated",
-    "status",
-    "review",
-    "email",
-    "name",
-    "code",
-    "phone",
-    "title",
-    "link",
-    "slot",
-    "members",
-    "data",
-    "keyHash",
-    "keyExpires",
-    "deleted",
-    "keySeal",
-    "number",
-    "progress",
-  ];
+  var RESPONSE_COLS = (
+    "id,ref,created,updated,status,review,email,name,code,phone,title," +
+    "link,slot,members,data,keyHash,keyExpires,deleted,keySeal,number,progress"
+  ).split(",");
 
   /** The statuses a submission can have. */
   var SUBMISSION_STATUSES = ["new", "in_review", "approved", "rejected", "done"];
@@ -39,6 +20,14 @@ var ResponsesRepository = (function () {
     reservation: "RS",
     whatsapp_registration: "WA",
   };
+  var STR_COLS_ =
+    "id,ref,created,updated,email,name,code,phone,title,link,slot,members,keyHash,keyExpires".split(
+      ",",
+    );
+  var DERIVED_ROLES_ = ["email", "name", "code", "phone", "title", "link"];
+  var MEMO_ = { raw: "resp_raw:", parsed: "resp:", all: "resp_all:" };
+  var UPDATED_COL_ = RESPONSE_COLS.indexOf("updated") + 1;
+  var KEY_EXPIRES_COL_ = RESPONSE_COLS.indexOf("keyExpires") + 1;
 
   /**
    * Opens the Responses tab of a form.
@@ -47,8 +36,31 @@ var ResponsesRepository = (function () {
    * @return {?SpreadsheetApp.Sheet} The tab.
    */
   function responsesSheet(form) {
-    var ss = SpreadsheetApp.openById(form.sheetId);
+    var ss = RequestMemo.openById(form.sheetId);
     return ss.getSheetByName("Responses");
+  }
+
+  /**
+   * Drops memoized raw and parsed responses for a form.
+   *
+   * @param {!Object} form The form.
+   */
+  function clearCache_(form) {
+    RequestMemo.clearTable(MEMO_.raw + form.sheetId);
+    RequestMemo.clearTable(MEMO_.parsed + form.sheetId);
+    RequestMemo.clearTable(MEMO_.all + form.sheetId);
+  }
+
+  /**
+   * Reads the raw rows of a form's Responses tab, memoized per request.
+   *
+   * @param {!Object} form The form.
+   * @return {!Array<!Object>} The raw rows by column name.
+   */
+  function rawRows_(form) {
+    return RequestMemo.getTable(MEMO_.raw + form.sheetId, () =>
+      Table.readTable(responsesSheet(form), RESPONSE_COLS),
+    );
   }
 
   /**
@@ -58,46 +70,83 @@ var ResponsesRepository = (function () {
    * @return {!Object} The response, with its `_row`.
    */
   function rowToResponse_(r) {
-    return {
+    var out = {
       _row: r._row,
-      id: String(r.id),
-      ref: String(r.ref),
-      created: String(r.created),
-      updated: String(r.updated),
       status: String(r.status || "new"),
       review: Json.parseJson(r.review, {}),
-      email: String(r.email),
-      name: String(r.name),
-      code: String(r.code),
-      phone: String(r.phone),
-      title: String(r.title),
-      link: String(r.link),
-      slot: String(r.slot),
-      members: String(r.members),
       data: Json.parseJson(r.data, {}),
-      keyHash: String(r.keyHash),
-      keyExpires: String(r.keyExpires),
       deleted: Cell.readFlag(r.deleted, false),
       keySeal: String(r.keySeal || ""),
       number: parseInt(r.number, 10) || 0,
       progress: Rules.readProgress(r.progress),
     };
+    STR_COLS_.forEach(function (k) {
+      out[k] = String(r[k]);
+    });
+    return out;
   }
 
   /**
-   * Reads the responses of a form.
+   * Reads the responses of a form. Live-only reads skip soft-deleted rows
+   * before parsing JSON.
    *
    * @param {!Object} form The form.
    * @param {boolean=} includeDeleted True to keep cancelled ones.
    * @return {!Array<!Object>} The responses.
    */
   function readResponses(form, includeDeleted) {
-    var rows = Table.readTable(responsesSheet(form), RESPONSE_COLS).map(rowToResponse_);
-    return includeDeleted
-      ? rows
-      : rows.filter(function (r) {
-          return !r.deleted;
-        });
+    var prefix = includeDeleted ? MEMO_.all : MEMO_.parsed;
+    return RequestMemo.getTable(prefix + form.sheetId, () => {
+      var rows = rawRows_(form);
+      if (!includeDeleted) rows = rows.filter((r) => !Cell.readFlag(r.deleted, false));
+      return rows.map(rowToResponse_);
+    });
+  }
+
+  /**
+   * Finds the highest stored team number across all rows without parsing JSON.
+   *
+   * @param {!Object} form The form.
+   * @return {number} The highest stored team number, or 0 when none.
+   */
+  function maxTeamNumber_(form) {
+    var top = 0;
+    rawRows_(form).forEach((r) => {
+      top = Math.max(top, parseInt(r.number, 10) || 0);
+    });
+    return top;
+  }
+
+  /**
+   * Counts bookings per slot from scalar columns without parsing JSON cells.
+   *
+   * @param {!Object} form The form.
+   * @return {!Object<string, number>} The count by `day|time` key.
+   */
+  function readSlotCounts_(form) {
+    var taken = {};
+    rawRows_(form).forEach((r) => {
+      if (Cell.readFlag(r.deleted, false)) return;
+      var slot = String(r.slot || "");
+      if (slot) taken[slot] = (taken[slot] || 0) + 1;
+    });
+    return taken;
+  }
+
+  /**
+   * Finds the live response matching a hashed edit key, parsing JSON only
+   * for the matched row.
+   *
+   * @param {!Object} form The form.
+   * @param {string} hash The hashed edit key.
+   * @return {?Object} The matched response, or null.
+   */
+  function findByKeyHash_(form, hash) {
+    if (!hash) return null;
+    var hit = rawRows_(form).find(
+      (r) => !Cell.readFlag(r.deleted, false) && String(r.keyHash) === hash,
+    );
+    return hit ? rowToResponse_(hit) : null;
   }
 
   /**
@@ -139,12 +188,50 @@ var ResponsesRepository = (function () {
     Table.ensureHeaders(sh, RESPONSE_COLS);
     if (r._row) Table.writeRow(sh, r._row, RESPONSE_COLS, responseToRow_(r));
     else r._row = Table.appendPlain(sh, Table.rowValues(RESPONSE_COLS, responseToRow_(r)));
+    clearCache_(form);
     return r;
   }
 
   /**
-   * Saves only the progress cell of a response. A mark is not an edit of
-   * the team, so its time of change and the other cells stay.
+   * Updates `keyExpires` and `updated` for target rows in two column writes.
+   * Call it inside Lock.withLock.
+   *
+   * @param {!Object} form The form.
+   * @param {!Array<{_row: number, keyExpires: string}>} updates Target rows.
+   */
+  function updateKeyExpiry_(form, updates) {
+    if (!updates.length) return;
+    var byRow = Object.create(null);
+    var minRow = updates[0]._row;
+    var maxRow = minRow;
+    updates.forEach(function (u) {
+      byRow[u._row] = u.keyExpires;
+      if (u._row < minRow) minRow = u._row;
+      if (u._row > maxRow) maxRow = u._row;
+    });
+    var existing = Object.create(null);
+    rawRows_(form).forEach(function (r) {
+      existing[r._row] = r;
+    });
+    var now = Time.nowIso();
+    var updatedCol = [];
+    var expiresCol = [];
+    var row;
+    for (row = minRow; row <= maxRow; row++) {
+      var cur = existing[row] || {};
+      var hit = byRow[row] !== undefined;
+      updatedCol.push([hit ? now : cur.updated || ""]);
+      expiresCol.push([hit ? byRow[row] : cur.keyExpires || ""]);
+    }
+    var sh = responsesSheet(form);
+    Table.ensureHeaders(sh, RESPONSE_COLS);
+    sh.getRange(minRow, UPDATED_COL_, updatedCol.length, 1).setValues(updatedCol);
+    sh.getRange(minRow, KEY_EXPIRES_COL_, expiresCol.length, 1).setValues(expiresCol);
+    clearCache_(form);
+  }
+
+  /**
+   * Saves only the progress cell of a response without touching `updated`.
    *
    * @param {!Object} form The form.
    * @param {!Object} r The response, with its `_row` and `progress`.
@@ -153,6 +240,7 @@ var ResponsesRepository = (function () {
     var sh = responsesSheet(form);
     Table.ensureHeaders(sh, RESPONSE_COLS);
     sh.getRange(r._row, RESPONSE_COLS.indexOf("progress") + 1).setValue(progressCell_(r.progress));
+    clearCache_(form);
   }
 
   /**
@@ -165,48 +253,40 @@ var ResponsesRepository = (function () {
   function applyDerived_(form, r) {
     var d = r.data;
     var slotField = Rules.fieldByRole(form, "slot");
-    r.email = Rules.valueByRole(form, d, "email") || "";
-    r.name = Rules.valueByRole(form, d, "name") || "";
-    r.code = Rules.valueByRole(form, d, "code") || "";
-    r.phone = Rules.valueByRole(form, d, "phone") || "";
-    r.title = Rules.valueByRole(form, d, "title") || "";
-    r.link = Rules.valueByRole(form, d, "link") || "";
+    DERIVED_ROLES_.forEach(function (role) {
+      r[role] = Rules.valueByRole(form, d, role) || "";
+    });
     r.slot =
       slotField && d[slotField.id] ? Rules.slotKey(d[slotField.id].day, d[slotField.id].time) : "";
     r.members = Rules.membersOf(form, d)
-      .filter(function (m) {
-        return !m.leader;
-      })
-      .map(function (m) {
-        return m.name + " (" + m.code + ")";
-      })
+      .filter((m) => !m.leader)
+      .map((m) => m.name + " (" + m.code + ")")
       .join("; ");
     return r;
   }
 
   /**
-   * Makes the reference of the next response: the prefix of the form type,
-   * the year and the count.
+   * Makes the reference of the next response, such as `TR-2026-0007`.
    *
    * @param {!Object} form The form.
-   * @return {string} The reference, such as `TR-2026-0007`.
+   * @return {string} The reference.
    */
   function nextRef_(form) {
-    var count = Math.max(0, responsesSheet(form).getLastRow() - 1);
-    var year = new Date().getUTCFullYear();
-    return (
-      (REF_PREFIX_[form.type] || "FM") +
-      "-" +
-      year +
-      "-" +
-      ("0".repeat(REF_DIGITS_ - 1) + (count + 1)).slice(-REF_DIGITS_)
-    );
+    var cached = RequestMemo.tableLength(MEMO_.raw + form.sheetId);
+    var count = cached >= 0 ? cached : Math.max(0, responsesSheet(form).getLastRow() - 1);
+    var pad = ("0".repeat(REF_DIGITS_ - 1) + (count + 1)).slice(-REF_DIGITS_);
+    return (REF_PREFIX_[form.type] || "FM") + "-" + new Date().getUTCFullYear() + "-" + pad;
   }
 
   return {
     RESPONSE_COLS,
     readResponses,
+    maxTeamNumber: maxTeamNumber_,
+    readSlotCounts: readSlotCounts_,
+    findByKeyHash: findByKeyHash_,
+    clearCache: clearCache_,
     saveResponse: saveResponse_,
+    updateKeyExpiry: updateKeyExpiry_,
     writeProgress: writeProgress_,
     SUBMISSION_STATUSES,
     applyDerived: applyDerived_,

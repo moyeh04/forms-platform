@@ -109,11 +109,21 @@
   }
 
   /**
+   * Patches the member list, team-size control, and banner in place.
+   *
+   * @param {!Object} field The members question.
+   * @param {string} path The path of the list.
+   */
+  function patchMemberUi(field, path) {
+    repaintMembers(field, path);
+    var sf = P.sizeField();
+    if (sf && P.paintTeamSize) P.paintTeamSize(sf.id);
+    if (P.paintBanner) P.paintBanner();
+  }
+
+  /**
    * Draws the member forms with one remove button each and one add button.
-   * `limits.resize(list)` stores the new list; with a team size question
-   * it also moves the chosen size, so the two never disagree. A removed
-   * member comes back with Undo, because the form it held may have been
-   * filled in.
+   * Patches `.members-wrap`, team-size controls, and the banner in place.
    *
    * @param {!Object} field The members question.
    * @param {string} path The path of the list.
@@ -124,7 +134,7 @@
    */
   function memberList(field, path, list, limits) {
     /**
-     * Stores a new list and draws it.
+     * Stores a new list and patches members, team size, and banner in place.
      *
      * @param {!Array<!Object>} next The new list.
      * @param {?Object=} banner The banner to show, such as the Undo note.
@@ -135,7 +145,7 @@
       limits.resize(next);
       S.banner = banner || null;
       P.saveDraft();
-      P.render();
+      patchMemberUi(field, path);
     }
 
     /**
@@ -147,6 +157,7 @@
       var before = list.slice();
       var undo = undoButton(function () {
         commit(before);
+        focusLastMember();
       });
       commit(
         list.filter(function (_m, k) {
@@ -154,6 +165,7 @@
         }),
         { kind: "info", text: t("memberRemoved", { n: i + 1 }), action: undo },
       );
+      if (undo.focus) undo.focus();
     }
 
     var canRemove = list.length > limits.min;
@@ -231,6 +243,26 @@
   }
 
   /**
+   * Repaints `.members-wrap` in place from current state.
+   *
+   * @param {?Object=} field Optional members field definition.
+   * @param {string=} path Optional path of the list.
+   */
+  function repaintMembers(field, path) {
+    var wrap = root.querySelector(".members-wrap");
+    if (!wrap) return;
+    var mf = field || Rules.fieldByRole(S.form, "members");
+    if (!mf) return;
+    var p = path || mf.id;
+    App.ui.clear(wrap);
+    if (!Array.isArray(P.getVal(p))) P.setVal(p, []);
+    var sf = P.sizeField();
+    if (sf) sizedMembers(mf, p, sf, wrap);
+    else freeMembers(mf, p, wrap);
+    P.paintError(p);
+  }
+
+  /**
    * Draws the members question.
    *
    * @param {!Object} field The question.
@@ -261,5 +293,6 @@
   }
 
   P.membersControl = membersControl;
+  P.repaintMembers = repaintMembers;
   P.dropErrors = dropErrors;
 })(window.App);

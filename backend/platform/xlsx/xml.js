@@ -17,11 +17,20 @@ var Xml = (function () {
   /** The letters of Excel's column names. */
   var LETTERS_ = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 
-  /** The first character code XML 1.0 allows without exception. */
-  var FIRST_PRINTABLE_ = 0x20;
+  /** Control characters XML 1.0 forbids (everything under 0x20 except tab, LF, CR). */
+  // oxlint-disable-next-line no-control-regex -- XML 1.0 forbids these control characters
+  var DISALLOWED_XML_ = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g;
 
-  /** The control characters XML 1.0 allows: tab, line feed, return. */
-  var XML_WHITESPACE_ = "\t\n\r";
+  /** Markup characters escaped in XML text and attribute values. */
+  var XML_ENTITIES_ = {
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+  };
+
+  /** Pattern matching any markup character that XML escapes. */
+  var XML_ENTITY_RE_ = /[&<>"]/g;
 
   /** The colour of a cell or font that names none. */
   var BLACK_ = "#000000";
@@ -88,16 +97,6 @@ var Xml = (function () {
   }
 
   /**
-   * Says whether XML 1.0 may hold a character.
-   *
-   * @param {string} ch The character.
-   * @return {boolean} True unless it is a control character XML refuses.
-   */
-  function allowed_(ch) {
-    return ch.charCodeAt(0) >= FIRST_PRINTABLE_ || XML_WHITESPACE_.indexOf(ch) >= 0;
-  }
-
-  /**
    * Makes a value safe as XML text or an attribute value: drops the control
    * characters XML refuses and escapes the markup characters.
    *
@@ -106,13 +105,10 @@ var Xml = (function () {
    */
   function xmlText_(v) {
     return String(v == null ? "" : v)
-      .split("")
-      .filter(allowed_)
-      .join("")
-      .replace(/&/g, "&amp;")
-      .replace(/</g, "&lt;")
-      .replace(/>/g, "&gt;")
-      .replace(/"/g, "&quot;");
+      .replace(DISALLOWED_XML_, "")
+      .replace(XML_ENTITY_RE_, function (ch) {
+        return XML_ENTITIES_[ch];
+      });
   }
 
   /**

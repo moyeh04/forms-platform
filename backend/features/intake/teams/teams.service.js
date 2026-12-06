@@ -18,7 +18,6 @@ var TeamsService = (function () {
    * @return {!Array<!Object>} One block for each live team.
    */
   function teamBlocks_(form) {
-    var vform = FormsPublic.validationForm(form);
     return TeamNumbers.numberedResponses(form)
       .sort(TeamNumbers.byTeamNumber)
       .map(function (r) {
@@ -29,7 +28,7 @@ var TeamsService = (function () {
           link: r.link,
           created: r.created,
           response: r,
-          members: Rules.membersOf(vform, r.data),
+          members: Rules.membersOf(form, r.data),
         };
       });
   }

@@ -22,7 +22,11 @@ var RegistrySetup = (function () {
           JSON.stringify(ListsRules.normalizeListValues(ListsRules.DEFAULT_LISTS[k])),
         ]);
       });
+      RequestMemo.clearTables();
     }
+    SheetCache.invalidate(Constants.CACHE.SC_FORMS, Constants.PROPS.REV_FORMS);
+    SheetCache.invalidate(Constants.CACHE.SC_LISTS, Constants.PROPS.REV_LISTS);
+    SheetCache.invalidate(Constants.CACHE.SC_CLIENTS, Constants.PROPS.REV_CLIENTS);
     var blank = ss.getSheetByName("Sheet1");
     if (blank && blank.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(blank);
     styleRegistryTabs();

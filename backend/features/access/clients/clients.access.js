@@ -20,27 +20,33 @@ var ClientsAccess = (function () {
   var ISO_DATE_LENGTH_ = 10;
 
   /**
-   * Finds the link a token opens. Unknown tokens are throttled.
+   * Reads the shared count of unknown tokens and refuses once full.
    *
    * @param {!Object} cache The script cache.
-   * @param {*} token The token of the link.
-   * @return {!Object} The link.
-   * @throws {ApiError} `too_many_attempts` or `bad_token`.
+   * @return {number} The current count of unknown tokens.
+   * @throws {ApiError} `too_many_attempts`.
    */
-  function linkByToken_(cache, token) {
+  function readBadTokens_(cache) {
     var fails = parseInt(cache.get(Constants.CACHE.BAD_TOKENS) || "0", 10);
     if (fails >= TOKEN_TRIES_)
       ApiError.fail("too_many_attempts", "Too many tries. Wait a minute and open the link again.");
+    return fails;
+  }
+
+  /**
+   * Looks up a link by its token hash.
+   *
+   * @param {string} token The token of the link.
+   * @return {?Object} The matching link, or null.
+   */
+  function findClient_(token) {
     var h = token ? ClientsService.clientToken(token) : "";
-    var hit = null;
-    ClientsRepository.readClients().forEach(function (c) {
-      if (h && c.tokenHash === h) hit = c;
-    });
-    if (!hit) {
-      cache.put(Constants.CACHE.BAD_TOKENS, String(fails + 1), TOKEN_WINDOW_S_);
-      ApiError.fail("bad_token", "This link is not valid.");
-    }
-    return hit;
+    if (!h) return null;
+    return (
+      ClientsRepository.readClients().find(function (c) {
+        return c.tokenHash === h;
+      }) || null
+    );
   }
 
   /**
@@ -66,7 +72,9 @@ var ClientsAccess = (function () {
   }
 
   /**
-   * Resolves the token of a request to an active link.
+   * Resolves the token of a request to an active link. Fast-fails an active
+   * bad-token lockout before acquiring the lock, then checks the live client
+   * record and counters atomically under the lock.
    *
    * @param {?Object} req The request body, with `token` and `accessKey`.
    * @return {!Object} The link.
@@ -74,23 +82,29 @@ var ClientsAccess = (function () {
    *     its key is wrong.
    */
   function requireClient_(req) {
+    var cache = CacheService.getScriptCache();
+    readBadTokens_(cache);
     return Lock.withLock(function () {
-      return checkClient_(req);
+      return checkClient_(cache, req);
     });
   }
 
   /**
    * Checks the token and key of one request against their counts of wrong
-   * tries. Call it inside Lock.withLock, so tries sent at the same time are
-   * counted one after another.
+   * tries and the current Clients sheet. Call it inside Lock.withLock.
    *
+   * @param {!Object} cache The script cache.
    * @param {?Object} req The request body, with `token` and `accessKey`.
    * @return {!Object} The link.
    * @throws {ApiError} As requireClient_.
    */
-  function checkClient_(req) {
-    var cache = CacheService.getScriptCache();
-    var hit = linkByToken_(cache, String(req?.token || ""));
+  function checkClient_(cache, req) {
+    var fails = readBadTokens_(cache);
+    var hit = findClient_(String(req?.token || ""));
+    if (!hit) {
+      cache.put(Constants.CACHE.BAD_TOKENS, String(fails + 1), TOKEN_WINDOW_S_);
+      ApiError.fail("bad_token", "This link is not valid.");
+    }
     if (!hit.active) ApiError.fail("revoked", "This link was turned off.");
     if (ClientsService.clientExpired(hit))
       ApiError.fail(

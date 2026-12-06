@@ -10,8 +10,8 @@ var SubmissionsController = (function () {
   function submit(req) {
     var form = FormsService.requireForm(String(req.slug || ""));
     ResponsesRules.assertAcceptingSubmissions(form);
-    var vform = FormsPublic.validationForm(form);
     var source = KeyBookingService.keyBookingSource(form);
+    var vform = source ? form : FormsPublic.validationForm(form);
     var data = source
       ? SubmissionsService.keyBookingAnswers(vform, source, req.sourceKey, req.data)
       : SubmissionsService.checkedAnswers(vform, req.data);
@@ -38,7 +38,7 @@ var SubmissionsController = (function () {
     var scope = SubmissionsService.editScope(form);
     return {
       submission: SubmissionsService.publicSubmission(r),
-      transfers: TransfersView.teamTransfers(FormsPublic.validationForm(form), r),
+      transfers: TransfersView.teamTransfers(form, r),
       keyExpires: r.keyExpires,
       canEdit: !!scope,
       slotOnly: scope === "slot",
@@ -56,11 +56,11 @@ var SubmissionsController = (function () {
    */
   function update(req) {
     var form = FormsService.requireForm(String(req.slug || ""));
-    var vform = FormsPublic.validationForm(form);
     var found = KeysService.findByKey(form, req.key);
     SubmissionsService.assertTaskOpen(form);
     var scope = SubmissionsService.editScope(form);
     if (!scope) ApiError.fail("edit_disabled", "Editing is turned off for this form.");
+    var vform = scope === "slot" ? form : FormsPublic.validationForm(form);
     var data =
       scope === "slot"
         ? KeyBookingService.movedBooking(vform, found.data, req.data || {})
@@ -68,6 +68,7 @@ var SubmissionsController = (function () {
     var asked = SubmissionsService.editSubmission(form, vform, found.id, {
       data: data,
       transfer: req.transfer,
+      keyHash: found.keyHash,
     });
     ResponsesNotify.afterChange(form);
     return SubmissionsService.transferResult(vform, { ref: found.ref, asked: asked }, data);
@@ -85,7 +86,7 @@ var SubmissionsController = (function () {
     if (!form.editKey.allowDelete)
       ApiError.fail("delete_disabled", "Deleting is turned off for this form.");
     SubmissionsService.assertTaskOpen(form);
-    if (!SubmissionsService.cancelSubmission(form, found.id))
+    if (!SubmissionsService.cancelSubmission(form, found.id, found.keyHash))
       ApiError.fail("bad_key", "That key is not right.");
     ResponsesNotify.afterChange(form);
     return { removed: true, ref: found.ref };

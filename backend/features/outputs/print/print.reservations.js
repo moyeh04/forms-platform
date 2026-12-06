@@ -161,14 +161,13 @@ var PrintReservations = (function () {
    *     landscape: boolean}} The tab.
    */
   function printDay(form, dayId, includeEmpty) {
-    var vform = FormsPublic.validationForm(form);
-    var day = requireDay_(vform, dayId);
-    var withMembers = Rules.fieldByRole(vform, "members").enabled !== false;
-    var values = dayRows_(day, bookingsByTime_(form, vform, dayId), {
+    var day = requireDay_(form, dayId);
+    var withMembers = Rules.fieldByRole(form, "members").enabled !== false;
+    var values = dayRows_(day, bookingsByTime_(form, form, dayId), {
       withMembers: withMembers,
       includeEmpty: includeEmpty,
     });
-    var ss = SpreadsheetApp.openById(form.sheetId);
+    var ss = RequestMemo.openById(form.sheetId);
     var sh = SheetViewsLayout.freshView(ss, PrintLayout.sheetName(day.label));
     var headers = ["No.", "Time", "Team leader", "Code", "Project"];
     if (withMembers) headers.push("Teammates");

@@ -55,11 +55,19 @@
 /* The sheet: hand-cut edges with a dashed map frame inside. */
 .sheet {
   position: relative;
+  isolation: isolate;
+  padding: 38px 34px 34px;
+}
+.sheet::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
   background-color: var(--sheet);
   background-image:
     radial-gradient(120% 90% at 0% 0%, var(--stain-red), transparent 55%),
     radial-gradient(100% 80% at 100% 100%, var(--stain-sea), transparent 60%);
-  padding: 38px 34px 34px;
   clip-path: polygon(
     0 7px,
     9px 0,
@@ -76,6 +84,7 @@
   content: "";
   position: absolute;
   inset: 11px;
+  z-index: 1;
   border: 1.5px dashed var(--line);
   pointer-events: none;
 }

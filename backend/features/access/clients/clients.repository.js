@@ -18,6 +18,9 @@ var ClientsRepository = (function () {
     "progress",
   ];
 
+  /** The per-request memo key for the Clients tab. */
+  var CLIENTS_CACHE_KEY_ = "clients";
+
   /**
    * Opens the Clients tab of the registry.
    *
@@ -75,12 +78,12 @@ var ClientsRepository = (function () {
   }
 
   /**
-   * Reads every link. Forms named by link name are read as ids, and the link
-   * is marked `byName` so its next save stores the ids.
+   * Loads every link from the Clients tab and resolves any legacy link names
+   * into form ids.
    *
    * @return {!Array<!Object>} The links.
    */
-  function readClients_() {
+  function loadClients_() {
     var clients = Table.readTable(clientsSheet_(), CLIENT_COLS_).map(rowToClient_);
     if (
       !clients.some(function (c) {
@@ -104,12 +107,46 @@ var ClientsRepository = (function () {
     return clients;
   }
 
+  /** Drops the request memo and invalidates the revisioned Clients cache. */
+  function clearCache_() {
+    RequestMemo.clearTable(CLIENTS_CACHE_KEY_);
+    SheetCache.invalidate(Constants.CACHE.SC_CLIENTS, Constants.PROPS.REV_CLIENTS);
+  }
+
+  /**
+   * Reads every link. Forms named by link name are read as ids, and the link
+   * is marked `byName` so its next save stores the ids. Pass `fresh` inside
+   * mutating write paths to bypass `SheetCache` and read live rows.
+   *
+   * @param {boolean=} fresh True to bypass `SheetCache` and read Sheets.
+   * @return {!Array<!Object>} The links.
+   */
+  function readClients_(fresh) {
+    if (fresh) {
+      RequestMemo.clearTable(CLIENTS_CACHE_KEY_);
+      return loadClients_();
+    }
+    return RequestMemo.getTable(CLIENTS_CACHE_KEY_, function () {
+      var rev = SheetCache.readRevision(Constants.PROPS.REV_CLIENTS);
+      var cached = SheetCache.getVersioned(Constants.CACHE.SC_CLIENTS, rev);
+      if (cached) return cached;
+      var clients = loadClients_();
+      SheetCache.putVersioned(
+        Constants.CACHE.SC_CLIENTS,
+        Constants.PROPS.REV_CLIENTS,
+        rev,
+        clients,
+      );
+      return clients;
+    });
+  }
+
   /**
    * Stores ids in every link that still names its forms by link name. Run
    * it before a link name changes.
    */
   function keepClientForms_() {
-    readClients_().forEach(function (c) {
+    readClients_(true).forEach(function (c) {
       if (c.byName) saveClient_(c);
     });
   }
@@ -125,7 +162,7 @@ var ClientsRepository = (function () {
    */
   function changeClient_(id, change) {
     return Lock.withLock(function () {
-      var c = readClients_().find(function (x) {
+      var c = readClients_(true).find(function (x) {
         return x.id === id;
       });
       if (!c) ApiError.fail("client_not_found", "That client does not exist.");
@@ -171,6 +208,7 @@ var ClientsRepository = (function () {
     Table.ensureHeaders(sh, CLIENT_COLS_);
     if (c._row) Table.writeRow(sh, c._row, CLIENT_COLS_, clientToRow_(c));
     else c._row = Table.appendPlain(sh, Table.rowValues(CLIENT_COLS_, clientToRow_(c)));
+    clearCache_();
     return c;
   }
 
@@ -182,6 +220,7 @@ var ClientsRepository = (function () {
    */
   function deleteClient_(c) {
     clientsSheet_().deleteRow(c._row);
+    clearCache_();
   }
 
   return {
@@ -191,6 +230,7 @@ var ClientsRepository = (function () {
     saveClient: saveClient_,
     changeClient: changeClient_,
     keepClientForms: keepClientForms_,
+    clearCache: clearCache_,
     progressAccess: progressAccess_,
   };
 })();

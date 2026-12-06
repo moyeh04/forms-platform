@@ -26,6 +26,8 @@ var Lock = (function () {
     }
     LOCK_DEPTH_++;
     try {
+      RequestMemo.clearTables();
+      RequestMemo.clearProps();
       return fn();
     } finally {
       LOCK_DEPTH_--;
@@ -33,5 +35,14 @@ var Lock = (function () {
     }
   }
 
-  return { withLock: withLock_ };
+  /**
+   * Says whether the current request holds the script lock.
+   *
+   * @return {boolean} True inside a `withLock` call.
+   */
+  function isLocked_() {
+    return LOCK_DEPTH_ > 0;
+  }
+
+  return { withLock: withLock_, isLocked: isLocked_ };
 })();

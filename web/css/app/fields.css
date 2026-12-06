@@ -1,7 +1,16 @@
 /* The title of a step takes the focus when the step changes, for a screen reader. It is not a
    control, so it has no ring. */
+.step-title {
+  font-size: var(--fs-step);
+  margin-bottom: 4px;
+}
 .step-title:focus {
   outline: none;
+}
+@media screen {
+  .print-sheet {
+    display: none;
+  }
 }
 .step-help {
   color: var(--mute);

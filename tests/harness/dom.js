@@ -11,7 +11,7 @@ const { sourceOf } = require("../../scripts/build/site-map.js");
 const root = path.resolve(__dirname, "..", "..");
 
 function scriptsOf(html) {
-  return [...html.matchAll(/<script src="([^"]+)"><\/script>/g)].map((m) => m[1]);
+  return [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*><\/script>/g)].map((m) => m[1]);
 }
 
 async function openPage(file, world, { query = "", hash = "", lang } = {}) {
@@ -26,6 +26,19 @@ async function openPage(file, world, { query = "", hash = "", lang } = {}) {
   window.__PAGE_NO_AUTOSTART__ = true;
   window.scrollTo = () => {};
   window.Element.prototype.scrollIntoView = () => {};
+  if (window.HTMLDialogElement && !window.HTMLDialogElement.prototype.showModal) {
+    window.HTMLDialogElement.prototype.showModal = function showModal() {
+      this.open = true;
+      this.setAttribute("open", "");
+      if (this.returnValue === undefined) this.returnValue = "";
+    };
+    window.HTMLDialogElement.prototype.close = function close(value) {
+      if (value !== undefined) this.returnValue = String(value);
+      this.open = false;
+      this.removeAttribute("open");
+      this.dispatchEvent(new window.Event("close"));
+    };
+  }
   window.matchMedia =
     window.matchMedia ||
     (() => ({

@@ -16,10 +16,11 @@ var TeamNumbers = (function () {
    * registered.
    *
    * @param {!Array<!Object>} rows The responses of the form.
+   * @param {number=} baseTop The highest stored number across all rows.
    * @return {!Array<!Object>} The rows it numbered.
    */
-  function numberTeams_(rows) {
-    var top = 0;
+  function numberTeams_(rows, baseTop) {
+    var top = baseTop || 0;
     rows.forEach(function (r) {
       top = Math.max(top, r.number || 0);
     });
@@ -43,13 +44,12 @@ var TeamNumbers = (function () {
    * @return {!Array<!Object>} The responses.
    */
   function numberedResponses_(form, includeDeleted) {
-    var rows = ResponsesRepository.readResponses(form, true);
-    if (TeamsService.isTeamForm(form)) numberTeams_(rows);
-    return includeDeleted
-      ? rows
-      : rows.filter(function (r) {
-          return !r.deleted;
-        });
+    var rows = ResponsesRepository.readResponses(form, includeDeleted);
+    if (TeamsService.isTeamForm(form)) {
+      var top = includeDeleted ? 0 : ResponsesRepository.maxTeamNumber(form);
+      numberTeams_(rows, top);
+    }
+    return rows;
   }
 
   /**
@@ -58,11 +58,12 @@ var TeamNumbers = (function () {
    * before a team is added or cancelled.
    *
    * @param {!Object} form The form.
-   * @param {!Array<!Object>} rows Its responses, as read from the sheet.
+   * @param {!Array<!Object>} rows Its live responses, as read from the sheet.
    */
   function keepTeamNumbers_(form, rows) {
     if (!TeamsService.isTeamForm(form)) return;
-    var stored = numberTeams_(rows).filter(function (r) {
+    var top = ResponsesRepository.maxTeamNumber(form);
+    var stored = numberTeams_(rows, top).filter(function (r) {
       return r._row;
     });
     if (!stored.length) return;
@@ -79,6 +80,7 @@ var TeamNumbers = (function () {
       values[r._row - 2][0] = String(r.number);
     });
     column.setNumberFormat("@").setValues(values);
+    ResponsesRepository.clearCache(form);
   }
 
   /**

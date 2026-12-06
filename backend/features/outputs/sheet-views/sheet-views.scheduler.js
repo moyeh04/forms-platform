@@ -18,6 +18,12 @@ var SheetViewsScheduler = (function () {
   /** How long the note that a run is booked lasts, in seconds. */
   var BOOKED_NOTE_S_ = 300;
 
+  /** How long the running-lease guard lasts, in seconds (Apps Script 6m cap). */
+  var RUNNING_LEASE_S_ = 360;
+
+  /** Per-execution counter making each run's lease token unique. */
+  var LEASE_SEQ_ = 0;
+
   /** The function the booked run calls. */
   var RUN_HANDLER_ = "processDirtyViews";
 
@@ -30,11 +36,11 @@ var SheetViewsScheduler = (function () {
    * @return {boolean} True when the form's type has views.
    */
   function rebuildViews(form) {
-    var ss = SpreadsheetApp.openById(form.sheetId);
+    var ss = RequestMemo.openById(form.sheetId);
     SheetViewsLayout.styleFormTabs(ss);
     var build = SheetViewsBuilder.VIEW_BUILDERS[form.type];
     if (!build) return false;
-    build(FormsPublic.validationForm(form), ss);
+    build(form, ss);
     return true;
   }
 
@@ -112,12 +118,77 @@ var SheetViewsScheduler = (function () {
   }
 
   /**
+   * Deletes existing triggers and books a fresh follow-up run unconditionally.
+   * Call inside `Lock.withLock`.
+   *
+   * @param {!CacheService.Cache} cache The script cache.
+   */
+  function rebookRun_(cache) {
+    ScriptApp.getProjectTriggers().forEach(function (t) {
+      if (t.getHandlerFunction() === RUN_HANDLER_) ScriptApp.deleteTrigger(t);
+    });
+    ScriptApp.newTrigger(RUN_HANDLER_).timeBased().after(VIEW_DELAY_MS_).create();
+    cache.put(Constants.CACHE.VIEWS_BOOKED, "1", BOOKED_NOTE_S_);
+  }
+
+  /**
+   * Acquires the running lease and unbooks the spent trigger atomically so
+   * overlapping triggers never race or lose wakeups. When another run already
+   * holds the lease, books a fresh follow-up trigger unconditionally.
+   *
+   * @param {string} lease Unique token identifying this execution.
+   * @return {boolean} True when this run holds the lease.
+   */
+  function acquireLease_(lease) {
+    return Lock.withLock(function () {
+      var cache = CacheService.getScriptCache();
+      if (cache.get(Constants.CACHE.VIEWS_RUNNING)) {
+        rebookRun_(cache);
+        return false;
+      }
+      cache.put(Constants.CACHE.VIEWS_RUNNING, lease, RUNNING_LEASE_S_);
+      unbookRun_();
+      return true;
+    });
+  }
+
+  /**
+   * Releases the running lease only if this execution still owns it.
+   *
+   * @param {string} lease Unique token identifying this execution.
+   */
+  function releaseLease_(lease) {
+    Lock.withLock(function () {
+      var cache = CacheService.getScriptCache();
+      if (cache.get(Constants.CACHE.VIEWS_RUNNING) === lease) {
+        cache.remove(Constants.CACHE.VIEWS_RUNNING);
+      }
+    });
+  }
+
+  /**
+   * Marks every form's views as out of date in one batched property write.
+   */
+  function markAllDirty() {
+    var now = Time.nowIso();
+    var batch = {};
+    var any = false;
+    FormsRepository.readForms().forEach(function (f) {
+      batch[Constants.PROPS.DIRTY_PREFIX + f.id] = now;
+      any = true;
+    });
+    if (!any) return;
+    PropertiesService.getScriptProperties().setProperties(batch, false);
+    RequestMemo.clearProps();
+  }
+
+  /**
    * Handles one mark of the run: drops the mark of a form that is gone,
    * and repaints a marked form, dropping its mark unless a change came
    * meanwhile.
    *
    * @param {!Object} run The run: `store`, the `marks` it read, the
-   *     `forms` by id and when it `started`.
+   *     `forms` by id, when it `started` and how many were `rebuilt`.
    * @param {string} k The key of the mark.
    * @return {boolean} True when another run is needed.
    */
@@ -126,37 +197,50 @@ var SheetViewsScheduler = (function () {
     if (k.indexOf(prefix) !== 0) return false;
     var form = run.forms[k.slice(prefix.length)];
     if (!form) {
-      run.store.deleteProperty(k);
+      Properties.deleteProp(k);
       return false;
     }
     if (Date.now() - run.started > VIEW_RUN_BUDGET_MS_) return true;
     if (!tryRebuild_(form)) return false;
+    run.rebuilt++;
     if (run.store.getProperty(k) !== run.marks[k]) return true;
-    run.store.deleteProperty(k);
+    Properties.deleteProp(k);
     return false;
   }
 
   /**
-   * The booked run: removes its trigger, repaints every marked form, and
-   * books another run only when a change arrived while it was painting or
-   * it ran out of time. A form whose repaint fails keeps its mark, so the
-   * next change, or Rebuild sheet in the dashboard, paints it.
+   * The booked run: acquires the running lease, removes its trigger,
+   * repaints every marked form within the time budget, and books another run
+   * only when a change arrived mid-run, time ran out, or another run already
+   * holds the lease. A form whose repaint fails keeps its mark.
+   *
+   * @return {{rebuilt: number, more: boolean}} Rebuilt count and whether
+   *     another run was booked.
    */
   function processDirtyViews() {
-    unbookRun_();
-    var store = PropertiesService.getScriptProperties();
-    var run = {
-      store: store,
-      marks: store.getProperties(),
-      forms: formsById_(),
-      started: Date.now(),
-    };
-    var again = false;
-    Object.keys(run.marks).forEach(function (k) {
-      again = handleMark_(run, k) || again;
-    });
-    if (again) bookViewRun_();
+    var lease = Date.now() + ":" + ++LEASE_SEQ_;
+    if (!acquireLease_(lease)) {
+      return { rebuilt: 0, more: true };
+    }
+    try {
+      var store = PropertiesService.getScriptProperties();
+      var run = {
+        store: store,
+        marks: Properties.getAllProps(),
+        forms: formsById_(),
+        started: Date.now(),
+        rebuilt: 0,
+      };
+      var again = false;
+      Object.keys(run.marks).forEach(function (k) {
+        again = handleMark_(run, k) || again;
+      });
+      if (again) bookViewRun_();
+      return { rebuilt: run.rebuilt, more: again };
+    } finally {
+      releaseLease_(lease);
+    }
   }
 
-  return { refreshViews, rebuildViews, processDirtyViews };
+  return { refreshViews, rebuildViews, markAllDirty, processDirtyViews };
 })();

@@ -150,6 +150,7 @@
    * @return {!Promise<void>} Settles when the page is drawn.
    */
   async function openByKey(typed, toSlot) {
+    if (S.busy) return;
     var key = String(typed || "").trim();
     if (!isKey(key)) {
       S.keyError = t("errors.bad_key");

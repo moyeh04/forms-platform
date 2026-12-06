@@ -84,7 +84,7 @@ test(
     const p = await teamBWith(w, "4230002");
     p.submitForm();
     await settle(12);
-    const dialog = p.$(".overlay .dialog");
+    const dialog = p.$("dialog[open].dialog");
     assert.ok(dialog.textContent.includes("Already in another team"));
     assert.ok(
       dialog.textContent.includes(`سارة خالد حسن علي (4230002) → ${w.teamA.ref}`),
@@ -106,7 +106,7 @@ test(
     await settle();
     p.submitForm();
     await settle(12);
-    p.clickText("Ask the leader", p.$(".overlay .dialog"));
+    p.clickText("Ask the leader", p.$("dialog[open].dialog"));
     await settle(14);
     assert.ok(p.$("#ticket"), "the team is registered");
     assert.ok(
@@ -145,7 +145,7 @@ test(
     const p = await teamBWith(w, "4230002");
     p.submitForm();
     await settle(12);
-    p.clickText("Ask the leader", p.$(".overlay .dialog"));
+    p.clickText("Ask the leader", p.$("dialog[open].dialog"));
     await settle(14);
     const keyB = p
       .$$(".key-digit")
@@ -201,7 +201,7 @@ test("Transfer: rejecting keeps the member on the team", async () => {
   const p = await teamBWith(w, "4230003");
   p.submitForm();
   await settle(12);
-  p.clickText("Ask the leader", p.$(".overlay .dialog"));
+  p.clickText("Ask the leader", p.$("dialog[open].dialog"));
   await settle(14);
   const a = await openWithKey(w, w.teamA.key);
   a.click('[name="transfer-reject"]');
@@ -221,7 +221,7 @@ test(
     const p = await teamBWith(w, "4230001");
     p.submitForm();
     await settle(12);
-    const offer = p.$(".overlay .dialog");
+    const offer = p.$("dialog[open].dialog");
     assert.ok(
       offer.textContent.includes(`(4230001) → ${w.teamA.ref} (leads that team)`),
       "the popup says the student leads that team",
@@ -326,8 +326,8 @@ test(
     const p = await teamBWith(w, "4230002");
     p.submitForm();
     await settle(12);
-    assert.equal(p.$(".overlay .leader-contact"), null, "no number before the team has asked");
-    p.clickText("Ask the leader", p.$(".overlay .dialog"));
+    assert.equal(p.$("dialog[open] .leader-contact"), null, "no number before the team has asked");
+    p.clickText("Ask the leader", p.$("dialog[open].dialog"));
     await settle(14);
     const sent = p.$('[name="transfer-sent"] .leader-contact');
     assert.ok(
@@ -395,7 +395,7 @@ test(
     const p = await teamBWith(w, "4230050");
     p.submitForm();
     await settle(12);
-    assert.equal(p.$(".overlay"), null, "there is nothing to ask for");
+    assert.equal(p.$("dialog[open]"), null, "there is nothing to ask for");
     assert.ok(
       p
         .text()

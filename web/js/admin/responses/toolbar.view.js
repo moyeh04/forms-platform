@@ -46,6 +46,7 @@
       class: "input",
       type: "search",
       name: "search",
+      value: p.state.q,
       placeholder: "Search name, code, phone, project",
       "aria-label": "Search",
       oninput: function (e) {
@@ -54,7 +55,7 @@
       },
     });
     var statusSel = A.select(
-      "all",
+      p.state.status,
       [["all", "All statuses"]].concat(
         A.SUB_STATUSES.map(function (s) {
           return [s, A.SUB_LABEL[s]];
@@ -157,7 +158,9 @@
     var form = p.form;
     var days = form.slots?.days || [];
     var tools = filters(p).concat([
-      toolButton("refresh", "Refresh", p.reload),
+      toolButton("refresh", "Refresh", function (e) {
+        A.busy(e.currentTarget, p.reload);
+      }),
       toolButton("download", "Download CSV", function () {
         R.downloadCsv(form, p.filtered());
       }),

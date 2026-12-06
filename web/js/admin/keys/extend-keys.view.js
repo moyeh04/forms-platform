@@ -290,7 +290,9 @@
    */
   A.extendKeys = async function (form, opts) {
     var o = opts || {};
-    var keys = (await A.call("admin.keys.list", { slug: form.slug })).keys;
+    var keys = Array.isArray(o.keys)
+      ? o.keys
+      : (await A.call("admin.keys.list", { slug: form.slug })).keys;
     var v = makeDialog(keys, o.ids);
     var body = v.fixed ? fixedBody(v) : chooseBody(v);
 

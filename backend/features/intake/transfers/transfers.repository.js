@@ -41,7 +41,7 @@ var TransfersRepository = (function () {
    *     and not made.
    */
   function transfersSheet_(form, create) {
-    var ss = SpreadsheetApp.openById(form.sheetId);
+    var ss = RequestMemo.openById(form.sheetId);
     return create
       ? Table.ensureTab(ss, TRANSFER_TAB_, TRANSFER_COLS)
       : ss.getSheetByName(TRANSFER_TAB_);

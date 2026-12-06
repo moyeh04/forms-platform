@@ -86,6 +86,7 @@
    */
   async function load(m, keepSelection) {
     m.data = await A.call("admin.matching.list", { slug: m.form.slug });
+    if (m.page?.syncSubmissions) m.page.syncSubmissions(m.data.submissions);
     if (
       !keepSelection ||
       !m.data.requests.some(function (r) {
@@ -145,15 +146,20 @@
   };
 
   /**
-   * Draws the matching view into its host.
+   * Draws the matching view into its host, caching `m` on the Responses page
+   * so toggling tabs never re-fetches `admin.matching.list`.
    *
    * @param {!Object} form The form.
    * @param {!Element} host Where it goes.
+   * @param {?Object=} page Optional Responses page state that caches `matchState`.
    * @return {!Promise} Settles once it is drawn.
    */
-  R.matching = async function (form, host) {
-    var m = {
+  R.matching = async function (form, host, page) {
+    if (page?.matchState && host.childNodes.length) return;
+    ui.clear(host);
+    var m = page?.matchState || {
       form: form,
+      page: page || null,
       data: null,
       filter: "all",
       sel: null,
@@ -161,9 +167,12 @@
       left: h("div", { class: "panel" }),
       right: h("div", { class: "panel detail" }),
     };
+    m.page = page || m.page || null;
     m.paint = paint.bind(null, m);
     m.load = load.bind(null, m);
+    if (page) page.matchState = m;
     host.appendChild(h("div", { class: "split" }, m.left, m.right));
-    await m.load(false);
+    if (m.data) m.paint();
+    else await m.load(false);
   };
 })(window.App);

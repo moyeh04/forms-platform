@@ -61,7 +61,23 @@ var PrintService = (function () {
   }
 
   /**
-   * Saves a print tab as a PDF in Drive.
+   * Lists existing files with the exact name in a folder.
+   *
+   * @param {!DriveApp.Folder} folder The folder to inspect.
+   * @param {string} name The exact file name.
+   * @return {!Array<!DriveApp.File>} Matching files.
+   */
+  function existingFiles_(folder, name) {
+    var out = [];
+    var it = folder.getFilesByName(name);
+    while (it.hasNext()) out.push(it.next());
+    return out;
+  }
+
+  /**
+   * Saves a print tab as a form-scoped PDF in Drive, flushing pending sheet
+   * writes first and trashing superseded PDFs of the same form only after the
+   * replacement file is created.
    *
    * @param {!Object} form The form.
    * @param {{sheetName: string, gid: number, landscape: boolean}} printed
@@ -71,14 +87,24 @@ var PrintService = (function () {
   function exportPdf_(form, printed) {
     var resp;
     var name;
+    var folder;
+    var prior;
+    var created;
     try {
+      SpreadsheetApp.flush();
       resp = UrlFetchApp.fetch(pdfLink_(form, printed), {
         headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
         muteHttpExceptions: true,
       });
       if (resp.getResponseCode() !== HTTP_OK_) return null;
-      name = printed.sheetName.replace(/^Print - /, "") + ".pdf";
-      return exportsFolder_().createFile(resp.getBlob().setName(name)).getUrl();
+      name = form.slug + " - " + printed.sheetName.replace(/^Print - /, "") + ".pdf";
+      folder = exportsFolder_();
+      prior = existingFiles_(folder, name);
+      created = folder.createFile(resp.getBlob().setName(name));
+      prior.forEach(function (f) {
+        f.setTrashed(true);
+      });
+      return created.getUrl();
     } catch (e) {
       Logger.log("PDF export failed: " + e.message);
       return null;

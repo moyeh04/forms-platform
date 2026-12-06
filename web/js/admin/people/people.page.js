@@ -1,6 +1,8 @@
 /**
- * The Clients page: the private links that let instructors and clients
- * see chosen forms without a Google account or a PIN.
+ * The Clients page: the private links that let instructors and clients see
+ * chosen forms without a Google account or a PIN. Mutations apply returned
+ * `client` records or deletions in place instead of triggering a full
+ * `A.render()` reload.
  */
 (function (App) {
   "use strict";
@@ -20,6 +22,8 @@
     "Access key",
     "",
   ];
+
+  var current = null;
 
   /**
    * Draws the head of the page and the button that makes a link.
@@ -85,6 +89,63 @@
   }
 
   /**
+   * Renders the clients table or empty state into the mounted host.
+   *
+   * @param {!Object} st Mounted clients view state.
+   */
+  function paintList(st) {
+    ui.clear(st.host);
+    st.host.appendChild(
+      st.clients.length
+        ? table(st.clients, st.forms)
+        : h("div", { class: "empty" }, "No private links yet."),
+    );
+  }
+
+  /**
+   * Updates or inserts a client returned by a mutation in place without
+   * refetching `admin.clients.list` and `admin.forms.list`.
+   *
+   * @param {?Object} client Updated or created client record.
+   */
+  A.applyClient = function (client) {
+    if (!current || !current.host.isConnected || !client) {
+      A.render();
+      return;
+    }
+    var i = current.clients.findIndex(function (x) {
+      return x.id === client.id;
+    });
+    if (i === -1) {
+      current.clients.push(client);
+      paintList(current);
+      return;
+    }
+    current.clients[i] = client;
+    var row = Array.from(current.host.querySelectorAll("tr[data-client]")).find(function (tr) {
+      return tr.dataset.client === client.id;
+    });
+    if (row) row.replaceWith(A.clientRow(client, current.forms));
+    else paintList(current);
+  };
+
+  /**
+   * Removes a deleted client in place without a full reload.
+   *
+   * @param {string} id The removed client id.
+   */
+  A.removeClient = function (id) {
+    if (!current || !current.host.isConnected) {
+      A.render();
+      return;
+    }
+    current.clients = current.clients.filter(function (x) {
+      return x.id !== id;
+    });
+    paintList(current);
+  };
+
+  /**
    * Draws the Clients page.
    *
    * @param {!Element} mount Where the page goes.
@@ -92,10 +153,13 @@
    */
   A.views.clients = async function (mount) {
     var both = await Promise.all([A.call("admin.clients.list"), A.call("admin.forms.list")]);
-    var clients = both[0].clients;
-    var forms = both[1].forms;
+    current = {
+      clients: both[0].clients,
+      forms: both[1].forms,
+      host: h("div"),
+    };
     ui.clear(mount);
-    mount.appendChild(pageHead(forms));
+    mount.appendChild(pageHead(current.forms));
     mount.appendChild(
       h(
         "p",
@@ -108,10 +172,7 @@
           " time.",
       ),
     );
-    mount.appendChild(
-      clients.length
-        ? table(clients, forms)
-        : h("div", { class: "empty" }, "No private links yet."),
-    );
+    mount.appendChild(current.host);
+    paintList(current);
   };
 })(window.App);

@@ -86,6 +86,19 @@ test("Admin: PINs sent at the same time are counted one by one", () => {
   assert.equal(w.login("4321").error?.code, "locked");
 });
 
+test("Admin: PIN rotation and forgotten devices take effect before lock entry", () => {
+  const w = boot();
+  const pass = w.login("4321").device;
+  wrongTries(w, 8);
+  // Owner forgets trusted devices right before this waiting request acquires the lock.
+  w.beforeLock = () => w.call("AuthDevices.forgetAll");
+  assert.equal(w.login("4321", pass).error?.code, "locked");
+
+  w.call("unlockAdmin");
+  w.beforeLock = () => w.call("setAdminPin", "9876");
+  assert.equal(w.login("4321").error?.code, "bad_pin");
+});
+
 test("Admin: a signed-in device is counted apart from strangers", () => {
   const w = boot();
   const pass = w.login("4321").device;

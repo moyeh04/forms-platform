@@ -108,10 +108,10 @@
    * @param {!Object} form The form.
    * @param {!Object} s The submission.
    * @param {!Array<!Object>} members The members.
-   * @param {function()} reload Draws the page again.
+   * @param {(!Object|function())} page Responses page state or reload callback.
    * @return {!Element} The head.
    */
-  function teamHead(form, s, members, reload) {
+  function teamHead(form, s, members, page) {
     var alerts = Rules.sizeAlerts(form);
     return h(
       "header",
@@ -139,8 +139,8 @@
       h(
         "div",
         { class: "actions block-actions" },
-        R.statusSelect(form, s),
-        R.detailsButton(form, s, reload),
+        R.statusSelect(form, s, page?.onStatusChange),
+        R.detailsButton(form, s, page),
       ),
     );
   }
@@ -150,10 +150,10 @@
    *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} rows The submissions.
-   * @param {function()} reload Draws the page again.
+   * @param {(!Object|function())} page Responses page state or reload callback.
    * @return {!Element} The list.
    */
-  R.teams = function (form, rows, reload) {
+  R.teams = function (form, rows, page) {
     var sorted = rows.slice().sort(function (a, b) {
       return a.number - b.number;
     });
@@ -168,7 +168,7 @@
             class: "block team-card " + (i % 2 ? "tint-b" : "tint-a"),
             dataset: { ref: s.ref },
           },
-          teamHead(form, s, members, reload),
+          teamHead(form, s, members, page),
           memberTable(members),
         );
       }),

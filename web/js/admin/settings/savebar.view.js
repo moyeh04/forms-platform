@@ -12,6 +12,9 @@
 
   var UNSAVED = "You have changes that are not saved.";
 
+  /** Debounce delay for settings dirty checks while typing, in milliseconds. */
+  var DIRTY_DEBOUNCE_MS = 150;
+
   /**
    * Shows what the save bar says. The reason a save was refused stays
    * there until the next change.
@@ -36,20 +39,16 @@
   function changed(now, was) {
     var patch = {};
     Object.keys(now).forEach(function (k) {
-      if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) {
-        patch[k] = now[k];
-      }
+      if (JSON.stringify(now[k]) !== JSON.stringify(was[k])) patch[k] = now[k];
     });
     return patch;
   }
 
   /**
-   * Saves the settings, or shows what stops the save in its panel. The
-   * page is drawn again from the server once saved; a new link name opens
-   * the new address.
+   * Saves the settings, or shows what stops the save in its panel. Applies
+   * `out.form` in place when the slug did not change.
    *
-   * @param {!Object} s The settings page: `f`, `slug`, `saved` and
-   *     `show(tab)`.
+   * @param {!Object} s The settings page.
    * @param {!Element} note The note of the bar.
    * @return {!Promise} Settles when it is saved or refused.
    */
@@ -70,6 +69,7 @@
         patch: patch,
       });
     } catch (e) {
+      if (e?.code === "stale") s.stale = true;
       say(note, A.message(e), true);
       return;
     }
@@ -77,34 +77,34 @@
     toast("Settings saved", "ok");
     if (out.form.slug !== s.slug) {
       window.location.hash = "#/f/" + encodeURIComponent(out.form.slug) + "/settings";
+    } else if (s.applySaved) {
+      s.applySaved(out.form);
     } else {
       A.render();
     }
   }
 
   /**
-   * Draws the save bar.
+   * Builds the DOM of the save bar and wires Discard and Save actions.
    *
-   * @param {!Object} s The settings page. `saved` is set here: the patch as
-   *     the page opened.
-   * @return {{node: !Element, refresh: function(?Event=)}} The bar, and
-   *     what runs after each change: the folded lines are drawn again and
-   *     the bar shows while the patch differs from the saved copy.
+   * @param {!Object} s The settings page.
+   * @param {!Element} note The status note element.
+   * @param {function()} cancelTimer Cancels any pending debounce timer.
+   * @return {!Element} The bar element.
    */
-  A.saveBar = function (s) {
-    var note = h("span", { class: "savebar-note", role: "status" }, UNSAVED);
+  function buildBar(s, note, cancelTimer) {
     var saveBtn = h(
       "button",
       { type: "button", class: "btn btn-primary", name: "save" },
       "Save settings",
     );
     saveBtn.addEventListener("click", function () {
+      cancelTimer();
       A.busy(saveBtn, function () {
         return save(s, note);
       });
     });
-    s.saved = JSON.stringify(A.settingsPatch(s));
-    var bar = h(
+    return h(
       "div",
       { class: "savebar", hidden: true },
       note,
@@ -115,21 +115,47 @@
           class: "btn btn-quiet",
           name: "discard",
           onclick: function () {
+            cancelTimer();
             A.unsaved = false;
-            A.render();
+            if (s.discard && !s.stale) s.discard();
+            else A.render();
           },
         },
         "Discard",
       ),
       saveBtn,
     );
+  }
+
+  /**
+   * Draws the save bar with immediate `refresh` and debounced `schedule`.
+   *
+   * @param {!Object} s The settings page.
+   * @return {{node: !Element, refresh: function(?Event=),
+   *     schedule: function(?Event=)}} The bar and refresh callbacks.
+   */
+  A.saveBar = function (s) {
+    var note = h("span", { class: "savebar-note", role: "status" }, UNSAVED);
+    var timer = null;
+
+    /** Clears any pending debounced dirty check. */
+    function cancelTimer() {
+      if (timer !== null) {
+        clearTimeout(timer);
+        timer = null;
+      }
+    }
+
+    s.saved = JSON.stringify(A.settingsPatch(s));
+    var bar = buildBar(s, note, cancelTimer);
 
     /**
-     * Takes in a change of the page.
+     * Takes in a change of the page immediately.
      *
      * @param {?Event=} e The event; one inside the bar keeps its note.
      */
     function refresh(e) {
+      cancelTimer();
       if (!(e && bar.contains(e.target))) say(note, UNSAVED);
       s.sections.forEach(function (n) {
         if (n.refresh) n.refresh();
@@ -139,6 +165,19 @@
       bar.hidden = !A.unsaved;
     }
 
-    return { node: bar, refresh: refresh };
+    /**
+     * Debounces dirty checks during rapid typing (`input` events).
+     *
+     * @param {?Event=} e The input event.
+     */
+    function schedule(e) {
+      cancelTimer();
+      timer = setTimeout(function () {
+        timer = null;
+        if (bar.isConnected) refresh(e);
+      }, DIRTY_DEBOUNCE_MS);
+    }
+
+    return { node: bar, refresh: refresh, schedule: schedule };
   };
 })(window.App);

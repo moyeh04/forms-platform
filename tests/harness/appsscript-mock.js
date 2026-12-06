@@ -11,7 +11,80 @@ const crypto = require("node:crypto");
 const zlib = require("node:zlib");
 const { bundleSource } = require("../../scripts/build/bundle-backend.js");
 
+let cachedBackendScript = null;
+function compiledBackend() {
+  if (!cachedBackendScript) {
+    cachedBackendScript = new vm.Script(bundleSource().code, { filename: "Code.gs" });
+  }
+  return cachedBackendScript;
+}
+
 /* ── Spreadsheet ─────────────────────────────────────────────── */
+
+const RANGE_FORMAT_METHODS = new Set([
+  "setBackground",
+  "setBackgrounds",
+  "setFontWeight",
+  "setFontColor",
+  "setFontFamily",
+  "setFontSize",
+  "setVerticalAlignment",
+  "setHorizontalAlignment",
+  "setWrapStrategy",
+  "setNumberFormat",
+  "setBorder",
+  "applyRowBanding",
+  "merge",
+  "breakApart",
+]);
+
+const SHEET_FORMAT_METHODS = new Set([
+  "setFrozenRows",
+  "setColumnWidth",
+  "setRowHeight",
+  "setRowHeights",
+]);
+
+const CACHE_MAX_KEY_CHARS = 250;
+const CACHE_MAX_VALUE_BYTES = 100 * 1024;
+const CACHE_MAX_TTL_SECONDS = 21600;
+const CACHE_DEFAULT_TTL_SECONDS = 600;
+const PROP_MAX_VALUE_BYTES = 9 * 1024;
+const PROP_MAX_TOTAL_BYTES = 500 * 1024;
+
+function createMetrics() {
+  return {
+    openById: 0,
+    getValues: 0,
+    setValues: 0,
+    setValue: 0,
+    setFormula: 0,
+    setFormulas: 0,
+    formatOps: 0,
+    deleteRow: 0,
+    deleteRows: 0,
+    lockWait: 0,
+    lockHoldOps: 0,
+    propsGet: 0,
+    propsGetAll: 0,
+    cacheGet: 0,
+    cachePut: 0,
+    cacheRemove: 0,
+    tzGet: 0,
+    triggersGet: 0,
+  };
+}
+
+function shiftCellMap(map, startRow, howMany) {
+  const endRow = startRow + howMany - 1;
+  const next = new Map();
+  for (const [k, v] of map) {
+    const [r, c] = k.split(",").map(Number);
+    if (r >= startRow && r <= endRow) continue;
+    next.set(`${r > endRow ? r - howMany : r},${c}`, v);
+  }
+  return next;
+}
 
 class MockRange {
   constructor(sheet, r, c, nr, nc) {
@@ -21,11 +94,16 @@ class MockRange {
     this.nr = nr;
     this.nc = nc;
     this.proxy = new Proxy(this, {
-      get: (t, p) =>
-        p in t ? (typeof t[p] === "function" ? t[p].bind(t) : t[p]) : (..._a) => t.proxy,
+      get: (t, p) => {
+        if (p in t) return typeof t[p] === "function" ? t[p].bind(t) : t[p];
+        return (..._a) => {
+          if (RANGE_FORMAT_METHODS.has(p)) t.sheet.ss.world.bumpMetric("formatOps");
+          return t.proxy;
+        };
+      },
     });
   }
-  getValues() {
+  readGrid() {
     const out = [];
     for (let i = 0; i < this.nr; i++) {
       const row = [];
@@ -34,26 +112,44 @@ class MockRange {
     }
     return out;
   }
+  getValues() {
+    this.sheet.ss.world.bumpMetric("getValues");
+    return this.readGrid();
+  }
   getDisplayValues() {
-    return this.getValues();
+    this.sheet.ss.world.bumpMetric("getValues");
+    return this.readGrid();
   }
   getValue() {
-    return this.getValues()[0][0];
+    this.sheet.ss.world.bumpMetric("getValues");
+    return this.sheet.get(this.r, this.c);
   }
   setValues(vals) {
+    this.sheet.ss.world.bumpMetric("setValues");
     for (let i = 0; i < vals.length; i++)
       for (let j = 0; j < vals[i].length; j++) this.sheet.set(this.r + i, this.c + j, vals[i][j]);
     return this.proxy;
   }
   setValue(v) {
+    this.sheet.ss.world.bumpMetric("setValue");
     for (let i = 0; i < this.nr; i++)
       for (let j = 0; j < this.nc; j++) this.sheet.set(this.r + i, this.c + j, v);
     return this.proxy;
   }
   setFormula(f) {
-    return this.setValue(f);
+    this.sheet.ss.world.bumpMetric("setFormula");
+    for (let i = 0; i < this.nr; i++)
+      for (let j = 0; j < this.nc; j++) this.sheet.set(this.r + i, this.c + j, f);
+    return this.proxy;
+  }
+  setFormulas(arr) {
+    this.sheet.ss.world.bumpMetric("setFormulas");
+    for (let i = 0; i < arr.length; i++)
+      for (let j = 0; j < arr[i].length; j++) this.sheet.set(this.r + i, this.c + j, arr[i][j]);
+    return this.proxy;
   }
   setBackground(color) {
+    this.sheet.ss.world.bumpMetric("formatOps");
     for (let i = 0; i < this.nr; i++)
       for (let j = 0; j < this.nc; j++)
         this.sheet.backgrounds.set(`${this.r + i},${this.c + j}`, color);
@@ -67,6 +163,7 @@ class MockRange {
    * read them.
    */
   applyRowBanding() {
+    this.sheet.ss.world.bumpMetric("formatOps");
     const sheet = this.sheet,
       range = this.proxy;
     const band = {
@@ -84,6 +181,7 @@ class MockRange {
     return band;
   }
   setNumberFormat(f) {
+    this.sheet.ss.world.bumpMetric("formatOps");
     for (let i = 0; i < this.nr; i++)
       for (let j = 0; j < this.nc; j++) this.sheet.formats.set(`${this.r + i},${this.c + j}`, f);
     return this.proxy;
@@ -92,6 +190,7 @@ class MockRange {
     return this.clearContent();
   }
   clearContent() {
+    this.sheet.invalidateRegistryCache();
     for (let i = 0; i < this.nr; i++)
       for (let j = 0; j < this.nc; j++) this.sheet.cells.delete(`${this.r + i},${this.c + j}`);
     return this.proxy;
@@ -126,8 +225,13 @@ class MockSheet {
     this.bandings = [];
     this.frozenRows = 0;
     this.proxy = new Proxy(this, {
-      get: (t, p) =>
-        p in t ? (typeof t[p] === "function" ? t[p].bind(t) : t[p]) : (..._a) => t.proxy,
+      get: (t, p) => {
+        if (p in t) return typeof t[p] === "function" ? t[p].bind(t) : t[p];
+        return (..._a) => {
+          if (SHEET_FORMAT_METHODS.has(p)) t.ss.world.bumpMetric("formatOps");
+          return t.proxy;
+        };
+      },
     });
   }
   get(r, c) {
@@ -136,8 +240,20 @@ class MockSheet {
   }
   set(r, c, v) {
     this.noteWrite();
+    this.invalidateRegistryCache();
     if (v === "" || v === null || v === undefined) this.cells.delete(`${r},${c}`);
     else this.cells.set(`${r},${c}`, v);
+  }
+  /**
+   * Mirrors the Apps Script `onEdit` trigger: direct edits to the registry
+   * spreadsheet outside backend calls clear `sc:*` script-cache entries.
+   */
+  invalidateRegistryCache() {
+    const w = this.ss.world;
+    if (this.ss !== w.registry || w.inScript) return;
+    for (const key of w.cache.keys()) {
+      if (key.startsWith("sc:")) w.cache.delete(key);
+    }
   }
   /**
    * A write to the registry while no request holds the lock is recorded, so a
@@ -151,10 +267,12 @@ class MockSheet {
     return this.bandings.slice();
   }
   setColumnWidth(c, w) {
+    this.ss.world.bumpMetric("formatOps");
     this.widths.set(c, w);
     return this.proxy;
   }
   setFrozenRows(n) {
+    this.ss.world.bumpMetric("formatOps");
     this.frozenRows = n;
     return this.proxy;
   }
@@ -202,20 +320,31 @@ class MockSheet {
   }
   deleteRow(n) {
     this.noteWrite();
-    const next = new Map();
-    for (const [k, v] of this.cells) {
-      const [r, c] = k.split(",").map(Number);
-      if (r === n) continue;
-      next.set(`${r > n ? r - 1 : r},${c}`, v);
-    }
-    this.cells = next;
+    this.invalidateRegistryCache();
+    this.ss.world.bumpMetric("deleteRow");
+    this.cells = shiftCellMap(this.cells, n, 1);
+    this.formats = shiftCellMap(this.formats, n, 1);
+    this.backgrounds = shiftCellMap(this.backgrounds, n, 1);
+    return this.proxy;
+  }
+  deleteRows(rowPosition, howMany) {
+    if (!(rowPosition >= 1)) throw new Error("Starting row is out of bounds.");
+    if (!(howMany >= 1)) throw new Error("The number of rows in the range must be at least 1.");
+    this.noteWrite();
+    this.invalidateRegistryCache();
+    this.ss.world.bumpMetric("deleteRows");
+    this.cells = shiftCellMap(this.cells, rowPosition, howMany);
+    this.formats = shiftCellMap(this.formats, rowPosition, howMany);
+    this.backgrounds = shiftCellMap(this.backgrounds, rowPosition, howMany);
     return this.proxy;
   }
   clear() {
+    this.invalidateRegistryCache();
     this.cells.clear();
     return this.proxy;
   }
   clearContents() {
+    this.invalidateRegistryCache();
     this.cells.clear();
     return this.proxy;
   }
@@ -225,8 +354,12 @@ class MockSheet {
   }
   rows() {
     const out = [];
-    for (let r = 1; r <= this.getLastRow(); r++)
-      out.push(this.getRange(r, 1, 1, this.getLastColumn()).getValues()[0]);
+    const lastCol = this.getLastColumn();
+    for (let r = 1; r <= this.getLastRow(); r++) {
+      const row = [];
+      for (let c = 1; c <= lastCol; c++) row.push(this.get(r, c));
+      out.push(row);
+    }
     return out;
   }
 }
@@ -315,6 +448,53 @@ function createWorld(options = {}) {
       trashed: new Set(),
     },
     logs: [],
+    inScript: 0,
+    flushCount: 0,
+    metrics: createMetrics(),
+  };
+  world.resetMetrics = () => {
+    world.metrics = createMetrics();
+  };
+  world.bumpMetric = (name) => {
+    if (name) world.metrics[name]++;
+    if (world.lock.held) world.metrics.lockHoldOps++;
+  };
+  const checkPropWrite = (entries, deleteAllOthers) => {
+    const next = deleteAllOthers ? new Map() : new Map(world.props);
+    for (const [k, raw] of entries) {
+      const v = String(raw);
+      if (Buffer.byteLength(v, "utf8") > PROP_MAX_VALUE_BYTES) {
+        throw new Error(`Argument too large: value (max ${PROP_MAX_VALUE_BYTES} bytes)`);
+      }
+      next.set(String(k), v);
+    }
+    let total = 0;
+    for (const [k, v] of next) {
+      total += Buffer.byteLength(k, "utf8") + Buffer.byteLength(v, "utf8");
+    }
+    if (total > PROP_MAX_TOTAL_BYTES) {
+      throw new Error(`Exceeded maximum property store size (${PROP_MAX_TOTAL_BYTES} bytes)`);
+    }
+    return next;
+  };
+  const checkCacheEntry = (k, raw) => {
+    const key = String(k);
+    const val = String(raw);
+    if (key.length > CACHE_MAX_KEY_CHARS) {
+      throw new Error(`Argument too large: key (max ${CACHE_MAX_KEY_CHARS} characters)`);
+    }
+    if (Buffer.byteLength(val, "utf8") > CACHE_MAX_VALUE_BYTES) {
+      throw new Error(`Argument too large: value (max ${CACHE_MAX_VALUE_BYTES} bytes)`);
+    }
+    return [key, val];
+  };
+  const resolveCacheTtl = (ttl) => {
+    if (ttl === undefined || ttl === null) return CACHE_DEFAULT_TTL_SECONDS;
+    const seconds = Number(ttl);
+    if (!(seconds >= 1) || seconds > CACHE_MAX_TTL_SECONDS) {
+      throw new Error(`Invalid argument: expirationInSeconds (max ${CACHE_MAX_TTL_SECONDS})`);
+    }
+    return seconds;
   };
   // With `options.seed`, ids, uuids and Math.random repeat from run to run, so
   // stored data can be compared whole.
@@ -511,6 +691,12 @@ function createWorld(options = {}) {
           .filter(([fid, f]) => f.parent === id && !world.drive.trashed.has(fid))
           .map(([fid]) => fileObj(fid)),
       ),
+    getFilesByName: (name) =>
+      iter(
+        [...world.drive.files]
+          .filter(([fid, f]) => f.name === name && f.parent === id && !world.drive.trashed.has(fid))
+          .map(([fid]) => fileObj(fid)),
+      ),
     createFile: (blobOrName) => {
       const nid = uid();
       const blob = blobOrName instanceof MockBlob ? blobOrName : null;
@@ -531,11 +717,15 @@ function createWorld(options = {}) {
       getActive: () => world.registry.proxy,
       getActiveSpreadsheet: () => world.registry.proxy,
       openById: (id) => {
+        world.bumpMetric("openById");
         const s = world.spreadsheets.get(id);
         if (!s) throw new Error("No spreadsheet " + id);
         return s.proxy;
       },
       create: (name) => createSs(name).proxy,
+      flush: () => {
+        world.flushCount++;
+      },
       BorderStyle: {
         SOLID: "SOLID",
         SOLID_MEDIUM: "SOLID_MEDIUM",
@@ -570,45 +760,91 @@ function createWorld(options = {}) {
     },
     PropertiesService: {
       getScriptProperties: () => ({
-        getProperty: (k) => (world.props.has(k) ? world.props.get(k) : null),
+        getProperty: (k) => {
+          world.bumpMetric("propsGet");
+          return world.props.has(k) ? world.props.get(k) : null;
+        },
         setProperty(k, v) {
-          world.props.set(k, String(v));
+          const next = checkPropWrite([[k, v]], false);
+          world.bumpMetric(null);
+          world.props.clear();
+          for (const [nk, nv] of next) world.props.set(nk, nv);
           return this;
         },
-        setProperties(o) {
-          Object.keys(o).forEach((k) => {
-            world.props.set(k, String(o[k]));
-          });
+        setProperties(o, deleteAllOthers) {
+          const next = checkPropWrite(Object.entries(o || {}), !!deleteAllOthers);
+          world.bumpMetric(null);
+          world.props.clear();
+          for (const [nk, nv] of next) world.props.set(nk, nv);
           return this;
         },
         deleteProperty(k) {
+          world.bumpMetric(null);
           world.props.delete(k);
           return this;
         },
-        getProperties: () => Object.fromEntries(world.props),
+        getProperties: () => {
+          world.bumpMetric("propsGetAll");
+          return Object.fromEntries(world.props);
+        },
       }),
     },
     CacheService: {
       getScriptCache: () => ({
         get: (k) => {
+          world.bumpMetric("cacheGet");
           const e = world.cache.get(k);
           return e && e.until > world.nowMs ? e.v : null;
         },
-        put: (k, v, ttl) =>
-          world.cache.set(k, {
-            v: String(v),
-            until: world.nowMs + (ttl || 600) * 1000,
-          }),
-        remove: (k) => world.cache.delete(k),
+        getAll: (keys) => {
+          world.bumpMetric("cacheGet");
+          const out = {};
+          for (const k of keys || []) {
+            const e = world.cache.get(k);
+            if (e && e.until > world.nowMs) out[k] = e.v;
+          }
+          return out;
+        },
+        put: (k, v, ttl) => {
+          const [key, val] = checkCacheEntry(k, v);
+          const seconds = resolveCacheTtl(ttl);
+          world.bumpMetric("cachePut");
+          world.cache.set(key, {
+            v: val,
+            until: world.nowMs + seconds * 1000,
+          });
+        },
+        putAll: (map, ttl) => {
+          const seconds = resolveCacheTtl(ttl);
+          const entries = Object.entries(map || {}).map(([k, v]) => checkCacheEntry(k, v));
+          world.bumpMetric("cachePut");
+          const until = world.nowMs + seconds * 1000;
+          for (const [key, val] of entries) world.cache.set(key, { v: val, until });
+        },
+        remove: (k) => {
+          world.bumpMetric("cacheRemove");
+          world.cache.delete(k);
+        },
+        removeAll: (keys) => {
+          world.bumpMetric("cacheRemove");
+          for (const k of keys || []) world.cache.delete(k);
+        },
       }),
     },
     LockService: {
       getScriptLock: () => ({
         waitLock: () => {
+          world.metrics.lockWait++;
           if (world.beforeLock) {
             const between = world.beforeLock;
             world.beforeLock = null;
-            between();
+            const savedDepth = world.inScript;
+            world.inScript = 0;
+            try {
+              between();
+            } finally {
+              world.inScript = savedDepth;
+            }
           }
           if (world.lock.busy)
             throw new Error("Lock timeout: another process was holding the lock for too long.");
@@ -630,16 +866,21 @@ function createWorld(options = {}) {
         world.mail.push(typeof a === "object" ? a : { to: a, subject: b, body: c }),
     },
     Session: {
-      getScriptTimeZone: () => "Africa/Cairo",
+      getScriptTimeZone: () => {
+        world.bumpMetric("tzGet");
+        return "Africa/Cairo";
+      },
       getEffectiveUser: () => ({ getEmail: () => "owner@example.com" }),
       getActiveUser: () => ({ getEmail: () => "owner@example.com" }),
     },
     ScriptApp: {
-      getProjectTriggers: () =>
-        world.triggers.map((t) => ({
+      getProjectTriggers: () => {
+        world.bumpMetric("triggersGet");
+        return world.triggers.map((t) => ({
           getHandlerFunction: () => t.fn,
           getUniqueId: () => t.id,
-        })),
+        }));
+      },
       deleteTrigger: (trigger) => {
         world.triggers = world.triggers.filter((t) => t.id !== trigger.getUniqueId());
       },
@@ -745,8 +986,7 @@ function createWorld(options = {}) {
   sandbox.Math.random = () => (world.random ? world.random() : Math.random());
 
   const ctx = vm.createContext(sandbox);
-  const { code } = bundleSource();
-  vm.runInContext(code, ctx, { filename: "Code.gs" });
+  compiledBackend().runInContext(ctx);
 
   world.ctx = ctx;
   world.setNow = (ms) => {
@@ -758,13 +998,25 @@ function createWorld(options = {}) {
 
   /** Calls the web app entry point exactly like the browser does. */
   world.api = (body) => {
-    const out = vm.runInContext(
-      "doPost",
-      ctx,
-    )({ postData: { contents: JSON.stringify(body), type: "text/plain" } });
-    return JSON.parse(out.getContent());
+    world.inScript++;
+    try {
+      const out = vm.runInContext(
+        "doPost",
+        ctx,
+      )({ postData: { contents: JSON.stringify(body), type: "text/plain" } });
+      return JSON.parse(out.getContent());
+    } finally {
+      world.inScript--;
+    }
   };
-  world.call = (name, ...args) => vm.runInContext(name, ctx)(...args);
+  world.call = (name, ...args) => {
+    world.inScript++;
+    try {
+      return vm.runInContext(name, ctx)(...args);
+    } finally {
+      world.inScript--;
+    }
+  };
   /**
    * Fires every trigger that is booked now, as Google would when its time
    * comes. Returns how many ran.

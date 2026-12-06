@@ -404,7 +404,7 @@ test("Delete form: one confirmation from the card removes it; cancelling keeps i
   assert.equal(w.admin({ action: "admin.forms.list" }).forms.length, 1);
   p.click('[name="delete-form"]');
   await settle(2);
-  p.click(".overlay .btn-danger");
+  p.click("dialog[open] .btn-danger");
   await settle(12);
   assert.equal(w.admin({ action: "admin.forms.list" }).forms.length, 0);
   assert.ok(p.text().includes("No forms yet"));
@@ -580,3 +580,44 @@ test(
     );
   },
 );
+
+test("Router: beforeunload listener is attached only while A.unsaved is true", async () => {
+  const w = boot();
+  const p = await openAdmin(w);
+  let added = 0;
+  let removed = 0;
+  const origAdd = p.win.addEventListener.bind(p.win);
+  const origRemove = p.win.removeEventListener.bind(p.win);
+  p.win.addEventListener = (type, fn, opts) => {
+    if (type === "beforeunload") added++;
+    return origAdd(type, fn, opts);
+  };
+  p.win.removeEventListener = (type, fn, opts) => {
+    if (type === "beforeunload") removed++;
+    return origRemove(type, fn, opts);
+  };
+
+  assert.equal(p.win.App.admin.unsaved, false);
+  p.win.App.admin.unsaved = true;
+  p.win.App.admin.unsaved = true;
+  assert.equal(added, 1, "attaches beforeunload once when dirty");
+  p.win.App.admin.unsaved = false;
+  p.win.App.admin.unsaved = false;
+  assert.equal(removed, 1, "detaches beforeunload immediately when clean");
+});
+
+test("Router: signing out closes any open confirmation dialog over the login screen", async () => {
+  const w = boot();
+  const p = await openAdmin(w);
+  const answer = p.win.App.ui.confirm({
+    title: "Delete form?",
+    body: "This cannot be undone.",
+    danger: true,
+  });
+  assert.ok(p.$("dialog.dialog[open]"), "confirmation dialog is open");
+  p.win.App.api.setPin("");
+  await p.win.App.admin.render();
+  assert.equal(await answer, false, "signing out resolves open confirmation to false");
+  assert.equal(p.$("dialog.dialog[open]"), null, "no confirmation dialog lingers over login");
+  assert.ok(p.$("#pin"), "login screen is rendered");
+});

@@ -101,11 +101,7 @@ var SlotsRules = (function () {
    * @return {!Object<string, number>} The count by `day|time` key.
    */
   function slotAvailability_(form) {
-    var taken = {};
-    ResponsesRepository.readResponses(form).forEach(function (r) {
-      if (r.slot) taken[r.slot] = (taken[r.slot] || 0) + 1;
-    });
-    return taken;
+    return ResponsesRepository.readSlotCounts(form);
   }
 
   /**

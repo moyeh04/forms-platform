@@ -249,14 +249,15 @@ test("Admin: list, change status and review, reset key, delete", () => {
     submissionId: list[0].id,
   });
   assert.equal(w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions.length, 0);
-  assert.equal(
-    w.admin({
-      action: "admin.submissions",
-      slug: w.form.slug,
-      includeDeleted: true,
-    }).submissions.length,
-    1,
-  );
+  const withDeleted = w.admin({
+    action: "admin.submissions",
+    slug: w.form.slug,
+    includeDeleted: true,
+  }).submissions;
+  assert.equal(withDeleted.length, 1);
+  assert.equal(withDeleted[0].data.group, "B");
+  assert.equal(withDeleted[0].data.email, "a@b.com");
+  assert.deepEqual(withDeleted[0].review, { schedule: "approved", group: "pending" });
 });
 
 test(
@@ -364,4 +365,16 @@ test("Email: with confirmations off nothing is sent and the answer says so", () 
   assert.equal(w.mail.length, 0);
   const w2 = boot();
   assert.equal(w2.submit(team()).emailed, true);
+});
+
+test("Admin: admin.submissions includes the form alongside submissions and transfers", () => {
+  const w = boot();
+  w.submit(team());
+  const reply = w.admin({ action: "admin.submissions", slug: w.form.slug });
+  assert.equal(reply.ok, true);
+  assert.equal(reply.form.id, w.form.id);
+  assert.equal(reply.form.slug, w.form.slug);
+  assert.equal(reply.form.title, "Database Team Project");
+  assert.equal(reply.submissions.length, 1);
+  assert.deepEqual(reply.transfers, []);
 });

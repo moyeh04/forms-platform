@@ -262,3 +262,68 @@ test("PDF export: returns a Drive link when Google answers, null when it refuses
   assert.equal(none.pdfUrl, null);
   assert.equal(none.count, 1);
 });
+
+test(
+  "PDF export: flushes spreadsheet before fetch " + "and replaces older PDFs with the same name",
+  () => {
+    const w = boot("reservation", { slots });
+    w.api({
+      action: "submit",
+      slug: w.form.slug,
+      data: person({
+        title: "First",
+        slot: { day: "week-11-sunday", time: "12:30 - 12:50" },
+      }),
+    });
+    let flushedBeforeFetch = 0;
+    w.fetch = () => {
+      flushedBeforeFetch = w.flushCount;
+      return {
+        getResponseCode: () => 200,
+        getBlob: () => new w.MockBlob("%PDF-1.4", "application/pdf", "tmp.pdf"),
+      };
+    };
+    const first = w.admin({
+      action: "admin.print.reservations",
+      slug: w.form.slug,
+      dayId: "week-11-sunday",
+    });
+    assert.equal(flushedBeforeFetch, 1, "SpreadsheetApp.flush ran before UrlFetchApp.fetch");
+    const second = w.admin({
+      action: "admin.print.reservations",
+      slug: w.form.slug,
+      dayId: "week-11-sunday",
+    });
+    assert.equal(flushedBeforeFetch, 2);
+    assert.notEqual(first.pdfUrl, second.pdfUrl);
+
+    const pdfName = `${w.form.slug} - Week 11 - Sunday.pdf`;
+    const activePdfs = [...w.drive.files.entries()].filter(
+      ([id, f]) => f.name === pdfName && !w.drive.trashed.has(id),
+    );
+    const trashedPdfs = [...w.drive.files.entries()].filter(
+      ([id, f]) => f.name === pdfName && w.drive.trashed.has(id),
+    );
+    assert.equal(activePdfs.length, 1, "only the latest PDF stays active");
+    assert.equal(trashedPdfs.length, 1, "the older duplicate PDF was moved to trash");
+
+    // Printing a second form with the same day label keeps the first form's PDF intact.
+    const other = w.admin({
+      action: "admin.forms.create",
+      type: "reservation",
+      title: "Other Seminar",
+      term: "Fall 2027",
+    }).form;
+    w.admin({ action: "admin.forms.update", id: other.id, patch: { status: "open", slots } });
+    const otherPdf = w.admin({
+      action: "admin.print.reservations",
+      slug: other.slug,
+      dayId: "week-11-sunday",
+    });
+    assert.ok(otherPdf.pdfUrl.startsWith("https://drive.google.com/file/d/"));
+    const stillActiveFirst = [...w.drive.files.entries()].filter(
+      ([id, f]) => f.name === pdfName && !w.drive.trashed.has(id),
+    );
+    assert.equal(stillActiveFirst.length, 1, "other form print did not trash first form PDF");
+  },
+);

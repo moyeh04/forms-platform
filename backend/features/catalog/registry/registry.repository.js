@@ -15,7 +15,7 @@ var RegistryRepository = (function () {
    */
   function registry() {
     var id = Properties.getProp(Constants.PROPS.REGISTRY_ID);
-    return id ? SpreadsheetApp.openById(id) : SpreadsheetApp.getActive();
+    return id ? RequestMemo.openById(id) : SpreadsheetApp.getActive();
   }
 
   /**

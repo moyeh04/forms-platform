@@ -31,13 +31,13 @@
 
   /**
    * Draws the settings shown while keys are on. The keys already given are
-   * counted from the saved form: a key switched on but not saved has none
-   * yet.
+   * counted from the saved form once the panel expands.
    *
    * @param {!Object} f The form.
+   * @param {?Element} summaryBox Deferred keys summary box, or null.
    * @return {!Element} The settings.
    */
-  function keyMore(f) {
+  function keyMore(f, summaryBox) {
     var key = f.editKey;
     return h(
       "div",
@@ -64,7 +64,7 @@
         allowSwitch(key, "allowEdit", "Students may change their answers"),
         allowSwitch(key, "allowDelete", "Students may cancel their registration"),
       ),
-      key.enabled && f.id ? A.keysSummary(f) : null,
+      summaryBox,
     );
   }
 
@@ -100,7 +100,8 @@
       allowEdit: true,
       allowDelete: true,
     };
-    var more = keyMore(f);
+    var summaryBox = f.editKey.enabled && f.id ? A.keysSummary(f) : null;
+    var more = keyMore(f, summaryBox);
     var panel = A.panel(
       "Edit key",
       "Each student gets a 5-digit key on the success page and by email. The" +
@@ -111,10 +112,16 @@
         A.check("Give students an edit key", f.editKey.enabled, function (v) {
           f.editKey.enabled = v;
           more.hidden = !v;
+          if (v && summaryBox && panel.isOpen()) summaryBox.ensureLoaded();
         }),
       ),
       more,
     );
+    if (summaryBox) {
+      panel.addToggle(function (open) {
+        if (open && f.editKey.enabled) summaryBox.ensureLoaded();
+      });
+    }
     panel.summary = summary.bind(null, f.editKey);
     return panel;
   };

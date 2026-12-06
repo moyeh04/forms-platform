@@ -164,7 +164,9 @@
    * @param {string} path The path of the answer.
    */
   function paintError(path) {
-    var node = root.querySelector('[data-path="' + path + '"]');
+    var node = Array.from(root.querySelectorAll(".field[data-path]")).find(function (el) {
+      return el.dataset.path === path;
+    });
     if (node) paintErrorNode(node, S.errors[path]);
   }
 

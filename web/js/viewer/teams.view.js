@@ -197,6 +197,8 @@
             change,
           ),
         ).then(function (out) {
+          team.progress = out.progress;
+          V.reindex(team);
           return out.progress;
         });
       },

@@ -184,9 +184,7 @@ button.pcell:hover {
   }
 }
 @media print {
-  .progress-phone {
-    display: none;
-  }
+  .progress-phone,
   .progress-scroll {
     display: block;
   }

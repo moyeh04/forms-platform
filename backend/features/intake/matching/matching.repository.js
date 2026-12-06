@@ -11,7 +11,7 @@ var MatchingRepository = (function () {
    * @return {!SpreadsheetApp.Sheet} The tab.
    */
   function requestsSheet_(form) {
-    return Table.ensureTab(SpreadsheetApp.openById(form.sheetId), "Requests", REQUEST_COLS_);
+    return Table.ensureTab(RequestMemo.openById(form.sheetId), "Requests", REQUEST_COLS_);
   }
 
   /**
@@ -42,15 +42,11 @@ var MatchingRepository = (function () {
    * @param {!Array<!Object>} requests The new requests, without `_row`.
    */
   function addRequests_(form, requests) {
-    var sh = requestsSheet_(form);
-    requests.forEach(function (q) {
-      Table.appendPlain(
-        sh,
-        REQUEST_COLS_.map(function (c) {
-          return q[c];
-        }),
-      );
+    if (!requests.length) return;
+    var rows = requests.map(function (q) {
+      return Table.rowValues(REQUEST_COLS_, q);
     });
+    Table.appendManyPlain(requestsSheet_(form), rows);
   }
 
   /**
@@ -64,22 +60,33 @@ var MatchingRepository = (function () {
   }
 
   /**
-   * Deletes requests from the tab, the lowest row first so the rows above
-   * do not move.
+   * Deletes requests from the tab in descending contiguous runs so rows
+   * above never shift and adjacent deletions coalesce into one `deleteRows`.
    *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} requests The requests, as read with `_row`.
    */
   function deleteRequests_(form, requests) {
+    if (!requests.length) return;
     var sh = requestsSheet_(form);
-    requests
-      .slice()
-      .sort(function (a, b) {
-        return b._row - a._row;
+    var rows = requests
+      .map(function (q) {
+        return q._row;
       })
-      .forEach(function (q) {
-        sh.deleteRow(q._row);
+      .sort(function (a, b) {
+        return b - a;
       });
+    var i = 0;
+    while (i < rows.length) {
+      var end = rows[i];
+      var start = end;
+      while (i + 1 < rows.length && rows[i + 1] >= start - 1) {
+        i++;
+        start = rows[i];
+      }
+      sh.deleteRows(start, end - start + 1);
+      i++;
+    }
   }
 
   return {

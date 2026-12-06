@@ -25,7 +25,7 @@ var Time = (function () {
    * @return {string} The date as `yyyy-MM-dd`.
    */
   function todayIso_() {
-    return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "yyyy-MM-dd");
+    return Utilities.formatDate(new Date(), RequestMemo.timeZone(), "yyyy-MM-dd");
   }
 
   /**
@@ -34,7 +34,7 @@ var Time = (function () {
    * @return {string} The time as `HH:mm`, on a 24-hour clock.
    */
   function clockNow_() {
-    return Utilities.formatDate(new Date(), Session.getScriptTimeZone(), "HH:mm");
+    return Utilities.formatDate(new Date(), RequestMemo.timeZone(), "HH:mm");
   }
 
   /**

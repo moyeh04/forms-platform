@@ -87,6 +87,25 @@
   }
 
   /**
+   * Patches only the active list's sidebar card in place so typing does not
+   * rebuild the entire sidebar index on every keystroke.
+   *
+   * @param {!Object} p The page.
+   */
+  L.updateActiveCard = function (p) {
+    if (p.creating || !p.key) return;
+    var target = "pick-" + p.key;
+    var existing = Array.from(p.index.querySelectorAll("button.list-card")).find(function (btn) {
+      return btn.name === target;
+    });
+    if (!existing) {
+      L.paintIndex(p);
+      return;
+    }
+    existing.replaceWith(card(p, p.key));
+  };
+
+  /**
    * Draws the index again.
    *
    * @param {!Object} p The page.

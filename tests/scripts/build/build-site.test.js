@@ -7,11 +7,10 @@ const vm = require("node:vm");
 const { spawnSync } = require("node:child_process");
 const crypto = require("node:crypto");
 const { apiUrl, buildSite } = require("../../../scripts/build/build-site.js");
+const { inlineConfigTag } = require("../../../scripts/build/bundle-page.js");
 
 const root = path.resolve(__dirname, "..", "..", "..");
 
-/** A script or stylesheet of the site that a page names. */
-const LOCAL_FILE = /<(?:script src|link rel="stylesheet" href)="((?:assets|shared)\/[^"]+)"/g;
 const env = {
   API_URL: "https://script.google.com/macros/s/test-deployment/exec",
   APPS_SCRIPT_DEPLOYMENT_ID: "test-deployment",
@@ -25,6 +24,16 @@ function temp(t) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "forms-deployment-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   return dir;
+}
+
+function sha12(filePath) {
+  return crypto.createHash("sha256").update(fs.readFileSync(filePath)).digest("hex").slice(0, 12);
+}
+
+function inlineConfigOf(html) {
+  const match = /<script>(window\.APP_CONFIG=[\s\S]*?)<\/script>/.exec(html);
+  assert.ok(match, "page has an inline APP_CONFIG script");
+  return match[1];
 }
 
 test("Deployment: missing or malformed API_URL cannot produce a site artifact", (t) => {
@@ -51,88 +60,147 @@ test("Deployment: API_URL must match the deployment being updated", () => {
   );
 });
 
-test("Deployment: built admin, student and viewer pages use the variable URL", async (t) => {
-  const output = path.join(temp(t), "site");
-  const sourceConfig = fs.readFileSync(path.join(root, "web/js/config.js"), "utf8");
-  buildSite(env, output);
-  fs.writeFileSync(path.join(output, "private-marker"), "must not be published");
-  buildSite(env, output);
-  assert.equal(fs.existsSync(path.join(output, "private-marker")), false);
-  assert.deepEqual(fs.readdirSync(output).toSorted(), [
-    ".nojekyll",
-    "admin.html",
-    "assets",
-    "index.html",
-    "shared",
-    "version.json",
-    "viewer.html",
-  ]);
-  for (const page of ["admin.html", "index.html", "viewer.html"]) {
-    const html = fs.readFileSync(path.join(output, page), "utf8");
-    for (const match of html.matchAll(/<script src="([^"?]+)[^"]*"><\/script>/g)) {
-      assert.equal(fs.existsSync(path.join(output, match[1])), true, page + ": " + match[1]);
-    }
-  }
-  const config = fs.readFileSync(path.join(output, "assets/js/config.js"), "utf8");
-  assert.equal(config.includes("PASTE_"), false);
-  assert.equal(config.includes("test-only"), false);
-  let calledUrl;
-  const window = { sessionStorage: { getItem: () => "", setItem: () => {} } };
-  const context = vm.createContext({
-    window,
-    fetch: async (url) => {
-      calledUrl = url;
-      return { json: async () => ({ ok: true }) };
-    },
-  });
-  vm.runInContext(config, context);
-  vm.runInContext(fs.readFileSync(path.join(output, "assets/js/app/api.js"), "utf8"), context);
-  await window.App.api.admin("admin.forms.list");
-  assert.equal(calledUrl, env.API_URL);
-  await window.App.api.call({ action: "getForm", slug: "test" });
-  assert.equal(calledUrl, env.API_URL);
-  await window.App.api.viewer("viewer.data", "test-token");
-  assert.equal(calledUrl, env.API_URL);
-  assert.equal(fs.readFileSync(path.join(root, "web/js/config.js"), "utf8"), sourceConfig);
-});
+test(
+  "Deployment: built pages inline the variable URL, ship only bundles and " +
+    "images, and run cleanly",
+  async (t) => {
+    const output = path.join(temp(t), "site");
+    const sourceConfig = fs.readFileSync(path.join(root, "web/js/config.js"), "utf8");
+    buildSite(env, output);
+    fs.writeFileSync(path.join(output, "private-marker"), "must not be published");
+    buildSite(env, output);
+    assert.equal(fs.existsSync(path.join(output, "private-marker")), false);
+    assert.deepEqual(fs.readdirSync(output).toSorted(), [
+      ".nojekyll",
+      "admin.html",
+      "assets",
+      "index.html",
+      "version.json",
+      "viewer.html",
+    ]);
+    assert.deepEqual(fs.readdirSync(path.join(output, "assets")).toSorted(), ["bundles", "img"]);
+    assert.equal(fs.existsSync(path.join(output, "assets/js")), false);
+    assert.equal(fs.existsSync(path.join(output, "assets/css")), false);
+    assert.equal(fs.existsSync(path.join(output, "shared")), false);
+
+    const version = JSON.parse(fs.readFileSync(path.join(output, "version.json"), "utf8")).version;
+    const calledUrls = [];
+    const pageHtml = fs.readFileSync(path.join(output, "viewer.html"), "utf8");
+    assert.equal(pageHtml.includes("PASTE_"), false);
+    assert.equal(pageHtml.includes("test-only"), false);
+
+    const configScript = inlineConfigOf(pageHtml);
+    const noop = () => {};
+    const doc = {
+      readyState: "complete",
+      hidden: false,
+      documentElement: {
+        getAttribute: () => null,
+        setAttribute: noop,
+        removeAttribute: noop,
+      },
+      addEventListener: noop,
+      querySelector: () => null,
+    };
+    const window = {
+      document: doc,
+      sessionStorage: { getItem: () => "", setItem: noop },
+      localStorage: { getItem: () => null, setItem: noop },
+      matchMedia: () => ({ matches: false }),
+      addEventListener: noop,
+      setInterval: () => 0,
+      MutationObserver: class {
+        observe() {}
+      },
+      fetch: async (url) => {
+        calledUrls.push(url);
+        return { ok: true, json: async () => ({ ok: true, version }) };
+      },
+    };
+    const context = vm.createContext({
+      window,
+      document: doc,
+      fetch: window.fetch,
+      URLSearchParams,
+    });
+    vm.runInContext(configScript, context);
+    assert.equal(window.APP_CONFIG.API_URL, env.API_URL);
+    assert.equal(window.APP_CONFIG.VERSION, version);
+    vm.runInContext(
+      fs.readFileSync(path.join(output, "assets/bundles/viewer.js"), "utf8"),
+      context,
+    );
+    assert.ok(
+      calledUrls.includes("version.json"),
+      "fresh.js queries version.json from the minified bundle",
+    );
+    await window.App.api.admin("admin.forms.list");
+    await window.App.api.call({ action: "getForm", slug: "test" });
+    await window.App.api.viewer("viewer.data", "test-token");
+    assert.deepEqual(
+      calledUrls.filter((u) => u === env.API_URL),
+      [env.API_URL, env.API_URL, env.API_URL],
+    );
+    assert.equal(fs.readFileSync(path.join(root, "web/js/config.js"), "utf8"), sourceConfig);
+  },
+);
 
 test(
-  "Deployment: the built site carries its version, and a script or " +
-    "stylesheet address changes with its file",
+  "Deployment: each built page loads one screen CSS, optional print CSS, " +
+    "and one deferred JS bundle stamped with ?v=",
   (t) => {
     const dir = temp(t);
     const output = buildSite(env, path.join(dir, "site"));
     const version = JSON.parse(fs.readFileSync(path.join(output, "version.json"), "utf8")).version;
     assert.match(version, /^[0-9a-f]{12}$/);
-    const window = {};
-    vm.runInContext(
-      fs.readFileSync(path.join(output, "assets/js/config.js"), "utf8"),
-      vm.createContext({ window }),
-    );
-    assert.equal(window.APP_CONFIG.VERSION, version, "a page knows the version it was built as");
 
-    const print = (file) =>
-      crypto
-        .createHash("sha256")
-        .update(fs.readFileSync(path.join(output, file)))
-        .digest("hex")
-        .slice(0, 12);
-    for (const page of ["admin.html", "index.html", "viewer.html"]) {
+    const expectations = [
+      { page: "index.html", name: "index", hasPrint: true },
+      { page: "admin.html", name: "admin", hasPrint: false },
+      { page: "viewer.html", name: "viewer", hasPrint: true },
+    ];
+    for (const { page, name, hasPrint } of expectations) {
       const html = fs.readFileSync(path.join(output, page), "utf8");
-      const local = [...html.matchAll(LOCAL_FILE)].map((m) => m[1]);
-      assert.ok(local.length >= 6, page + " names its files");
-      for (const address of local) {
-        const [file, stamp] = address.split("?v=");
-        assert.equal(
-          stamp,
-          print(file),
-          page + ": " + file + " is named with the fingerprint of its content",
-        );
-      }
-      assert.ok(
-        local.some((a) => a.startsWith("assets/js/app/fresh.js?v=")),
-        page + " watches for a newer site",
+      const window = {};
+      vm.runInContext(inlineConfigOf(html), vm.createContext({ window }));
+      assert.equal(window.APP_CONFIG.VERSION, version, page + " carries the build version");
+
+      const localStyles = [...html.matchAll(/<link\b[^>]*>/g)]
+        .map((m) => m[0])
+        .filter((tag) => /\brel="stylesheet"/.test(tag) && /\bhref="(?:assets|shared)\//.test(tag));
+      const screenStyles = localStyles.filter((tag) => !/\bmedia="print"/.test(tag));
+      const printStyles = localStyles.filter((tag) => /\bmedia="print"/.test(tag));
+      assert.equal(screenStyles.length, 1, page + " has exactly one screen CSS bundle");
+      assert.equal(printStyles.length, hasPrint ? 1 : 0, page + " print CSS bundle count");
+
+      const screenHref = /\bhref="([^"]+)"/.exec(screenStyles[0])[1];
+      assert.equal(
+        screenHref,
+        `assets/bundles/${name}.css?v=${sha12(path.join(output, `assets/bundles/${name}.css`))}`,
       );
+      if (hasPrint) {
+        const printHref = /\bhref="([^"]+)"/.exec(printStyles[0])[1];
+        const printFile = `assets/bundles/${name}-print.css`;
+        assert.equal(printHref, `${printFile}?v=${sha12(path.join(output, printFile))}`);
+      }
+
+      const localScripts = [
+        ...html.matchAll(/<script\b[^>]*\bsrc="((?:assets|shared)\/[^"]+)"[^>]*><\/script>/g),
+      ];
+      assert.equal(localScripts.length, 1, page + " has exactly one local JS bundle");
+      assert.match(localScripts[0][0], /\bdefer\b/, page + " JS bundle is deferred");
+      const jsFile = `assets/bundles/${name}.js`;
+      assert.equal(localScripts[0][1], `${jsFile}?v=${sha12(path.join(output, jsFile))}`);
+
+      const imgLinks = [...html.matchAll(/<link\b[^>]*\bhref="(assets\/img\/[^"]+)"/g)].map(
+        (m) => m[1],
+      );
+      assert.ok(imgLinks.length >= 4, page + " stamps static image and manifest links");
+      for (const addr of imgLinks) {
+        const [file, stamp] = addr.split("?v=");
+        assert.equal(stamp, sha12(path.join(output, file)), page + ": " + file);
+      }
+
       assert.equal(
         fs.readFileSync(path.join(root, "web", page), "utf8").includes("?v="),
         false,
@@ -140,8 +208,7 @@ test(
       );
     }
 
-    // The same files give the same version, so a push that changes nothing a
-    // visitor loads reloads nobody.
+    // Deterministic version across identical builds, changes with API_URL.
     const again = buildSite(env, path.join(dir, "again"));
     assert.equal(
       fs.readFileSync(path.join(again, "version.json"), "utf8"),
@@ -159,6 +226,59 @@ test(
   },
 );
 
+test(
+  "Deployment: CSS bundle url() references resolve to real fingerprinted " +
+    "assets and JS bundles parse cleanly",
+  (t) => {
+    const output = buildSite(env, path.join(temp(t), "site"));
+    const bundlesDir = path.join(output, "assets/bundles");
+    const files = fs.readdirSync(bundlesDir).toSorted();
+    assert.deepEqual(files, [
+      "admin.css",
+      "admin.js",
+      "index-print.css",
+      "index.css",
+      "index.js",
+      "viewer-print.css",
+      "viewer.css",
+      "viewer.js",
+    ]);
+
+    let cssUrlCount = 0;
+    for (const file of files.filter((f) => f.endsWith(".css"))) {
+      const css = fs.readFileSync(path.join(bundlesDir, file), "utf8");
+      for (const match of css.matchAll(/url\(\s*(['"]?)([^'")]+)\1\s*\)/g)) {
+        const raw = match[2].trim();
+        if (/^(?:data:|https?:|\/\/|#)/.test(raw)) continue;
+        cssUrlCount++;
+        const [relPath, query] = raw.split("?");
+        assert.ok(relPath.startsWith("../img/"), `${file}: rewritten path ${raw}`);
+        assert.match(query || "", /^v=[0-9a-f]{12}(?:#.*)?$/, `${file}: stamped url ${raw}`);
+        const target = path.resolve(bundlesDir, relPath);
+        assert.equal(fs.existsSync(target), true, `${file}: ${relPath} exists in _site/`);
+        const stamp = query.replace(/^v=/, "").replace(/#.*$/, "");
+        assert.equal(stamp, sha12(target), `${file}: ${relPath} fingerprint matches`);
+      }
+    }
+    assert.ok(cssUrlCount >= 8, "checked rewritten CSS asset urls across bundles");
+
+    for (const file of files.filter((f) => f.endsWith(".js"))) {
+      const code = fs.readFileSync(path.join(bundlesDir, file), "utf8");
+      assert.doesNotThrow(() => new vm.Script(code, { filename: file }));
+    }
+
+    const escaped = inlineConfigTag({
+      API_URL: "https://x/</script>\u2028\u2029",
+      VERSION: "0123456789ab",
+    });
+    assert.equal(escaped.includes("</script></script>"), false);
+    assert.ok(escaped.includes("\\u003c/script>"));
+    assert.equal(escaped.includes("\u2028"), false, "U+2028 is escaped in inline config");
+    assert.equal(escaped.includes("\u2029"), false, "U+2029 is escaped in inline config");
+    assert.ok(escaped.includes("\\u2028\\u2029"));
+  },
+);
+
 test("Deployment: command line returns failure when API_URL is missing", () => {
   const result = spawnSync(process.execPath, ["scripts/build/build-site.js"], {
     cwd: root,
@@ -168,3 +288,111 @@ test("Deployment: command line returns failure when API_URL is missing", () => {
   assert.equal(result.status, 1);
   assert.match(result.stderr, /API_URL/);
 });
+
+test(
+  "Deployment: built pages emit T=0 inline boot prefetchers in head that " +
+    "compile and fire expected actions",
+  (t) => {
+    const output = buildSite(env, path.join(temp(t), "site"));
+    const cases = [
+      {
+        page: "index.html",
+        location: { search: "?f=demo-form", hash: "" },
+        session: {},
+        expected: [{ action: "getForm", slug: "demo-form" }],
+      },
+      {
+        page: "admin.html",
+        location: { search: "", hash: "#/" },
+        session: { fp_admin_pin: "4321" },
+        local: { fp_admin_device: "dev-1" },
+        expected: [{ action: "admin.forms.list" }],
+        meta: [{ pin: "4321", device: "dev-1" }],
+      },
+      {
+        page: "admin.html",
+        location: { search: "", hash: "#/clients" },
+        session: { fp_admin_pin: "4321" },
+        local: { fp_admin_device: "dev-2" },
+        expected: [{ action: "admin.forms.list" }],
+        meta: [{ pin: "4321", device: "dev-2" }],
+      },
+      {
+        page: "admin.html",
+        location: { search: "", hash: "#/lists" },
+        session: { fp_admin_pin: "4321" },
+        local: { fp_admin_device: "dev-3" },
+        expected: [{ action: "admin.forms.list" }],
+        meta: [{ pin: "4321", device: "dev-3" }],
+      },
+      {
+        page: "admin.html",
+        location: { search: "", hash: "#/f/demo-form" },
+        session: { fp_admin_pin: "4321" },
+        local: { fp_admin_device: "dev-4" },
+        expected: [{ action: "admin.submissions", slug: "demo-form" }],
+        meta: [{ slug: "demo-form", pin: "4321", device: "dev-4" }],
+      },
+      {
+        page: "admin.html",
+        location: { search: "", hash: "#/f/demo-form/settings" },
+        session: { fp_admin_pin: "4321" },
+        expected: [],
+      },
+      {
+        page: "admin.html",
+        location: { search: "", hash: "#/new" },
+        session: { fp_admin_pin: "4321" },
+        expected: [],
+      },
+      {
+        page: "viewer.html",
+        location: { search: "?t=tok-1&f=demo-form", hash: "" },
+        session: { fp_viewer_key_tok_unused: "x", "fp_viewer_key_tok-1": "123456" },
+        expected: [
+          { action: "viewer.open", token: "tok-1", slug: "demo-form", accessKey: "123456" },
+        ],
+      },
+    ];
+    for (const c of cases) {
+      const html = fs.readFileSync(path.join(output, c.page), "utf8");
+      const head = html.slice(0, html.indexOf("</head>"));
+      const scripts = [...head.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]);
+      assert.ok(scripts.length >= 3, `${c.page} has theme, APP_CONFIG and boot prefetch in <head>`);
+      const cfgScript = scripts[scripts.length - 2];
+      const bootScript = scripts[scripts.length - 1];
+      assert.doesNotThrow(() => new vm.Script(bootScript, { filename: c.page + ":boot" }));
+      assert.equal(bootScript.includes("\\u003c"), false, "raw boot JS is not backslash-mangled");
+      assert.equal(
+        /<\/script|<!--/i.test(bootScript),
+        false,
+        "boot JS has no HTML close sequences",
+      );
+      const sent = [];
+      const win = {
+        location: c.location,
+        sessionStorage: { getItem: (k) => c.session[k] || null },
+        localStorage: { getItem: (k) => c.local?.[k] || null },
+        fetch: async (_url, opts) => {
+          sent.push(JSON.parse(opts.body));
+          return { ok: true, json: async () => ({ ok: true }) };
+        },
+      };
+      const ctx = vm.createContext({ window: win, fetch: win.fetch, URLSearchParams });
+      vm.runInContext(cfgScript, ctx);
+      vm.runInContext(bootScript, ctx);
+      assert.equal(win.__FP_BOOT__.length, c.expected.length, `${c.page} ${c.location.hash} count`);
+      c.expected.forEach((exp, i) => {
+        assert.equal(typeof win.__FP_BOOT__[i].at, "number", "boot entry stamps numeric at");
+        for (const [k, v] of Object.entries(exp)) {
+          assert.equal(sent[i][k], v, `${c.page} prefetch[${i}].${k}`);
+        }
+        if (c.meta?.[i]) {
+          for (const [k, v] of Object.entries(c.meta[i])) {
+            assert.equal(win.__FP_BOOT__[i][k], v, `${c.page} meta[${i}].${k}`);
+          }
+        }
+      });
+    }
+  },
+);

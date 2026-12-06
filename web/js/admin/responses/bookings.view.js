@@ -17,10 +17,10 @@
    * @param {!Object} form The form.
    * @param {!Object} s The submission.
    * @param {boolean} showTeammates Whether the form asks for teammates.
-   * @param {function()} reload Draws the page again.
+   * @param {(!Object|function())} page Responses page state or reload callback.
    * @return {!Element} The row.
    */
-  function bookingRow(form, s, showTeammates, reload) {
+  function bookingRow(form, s, showTeammates, page) {
     var L = R.labelled;
     var teammates = (s.data.members || [])
       .map(function (member) {
@@ -37,8 +37,8 @@
       L("Phone", h("td", { class: "mono" }, s.phone)),
       L("Project", h("td", null, s.title)),
       showTeammates ? L("Teammates", h("td", null, teammates)) : null,
-      L("Status", h("td", null, R.statusSelect(form, s))),
-      h("td", null, R.detailsButton(form, s, reload)),
+      L("Status", h("td", null, R.statusSelect(form, s, page?.onStatusChange))),
+      h("td", null, R.detailsButton(form, s, page)),
     );
   }
 
@@ -72,10 +72,10 @@
    *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} rows The submissions.
-   * @param {function()} reload Draws the page again.
+   * @param {(!Object|function())} page Responses page state or reload callback.
    * @return {!Element} The list.
    */
-  R.bookings = function (form, rows, reload) {
+  R.bookings = function (form, rows, page) {
     var members = Rules.fieldByRole(form, "members");
     var showTeammates = !!members && members.enabled !== false;
     return h(
@@ -105,7 +105,7 @@
                 "tbody",
                 null,
                 g.rows.map(function (s) {
-                  return bookingRow(form, s, showTeammates, reload);
+                  return bookingRow(form, s, showTeammates, page);
                 }),
               ),
             ),

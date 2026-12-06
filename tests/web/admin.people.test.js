@@ -83,7 +83,7 @@ test(
 
     p.click('[name="new-key"]');
     await settle(2);
-    p.clickText("Make new key", p.$(".overlay"));
+    p.clickText("Make new key", p.$("dialog[open]"));
     await settle(10);
     const fresh = p.$('[name="access-key"]').textContent;
     assert.equal(p.$(".dialog .link-box"), null, "a new key leaves the link as it is");
@@ -97,7 +97,7 @@ test(
     await settle(8);
     p.click('[name="remove-key"]');
     await settle(2);
-    p.clickText("Remove key", p.$(".overlay"));
+    p.clickText("Remove key", p.$("dialog[open]"));
     await settle(10);
     assert.equal(
       w.api({ action: "viewer.me", token }).ok,

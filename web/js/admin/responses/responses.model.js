@@ -11,6 +11,12 @@
   var R = {};
   A.responses = R;
 
+  /** Arabic diacritics and tatweel removed when indexing and querying. */
+  var AR_MARKS = /[ً-ٰٟـ]/g;
+
+  /** Pre-indexed normalized search text per submission object. */
+  var searchIndex = new WeakMap();
+
   /** The columns of the CSV file before the questions the admin added. */
   var CSV_HEAD = [
     "Reference",
@@ -42,12 +48,27 @@
   };
 
   /**
-   * Gives the text a search looks through: the reference, the contact
-   * details, the title and every member.
+   * Normalizes text for case-insensitive, Arabic-tolerant search.
+   *
+   * @param {*} text Any text value.
+   * @return {string} Normalized lower-case string.
+   */
+  function normalizeSearch(text) {
+    return Rules.latinDigits(text)
+      .replace(AR_MARKS, "")
+      .replace(/[إأآٱ]/g, "ا")
+      .replace(/ى/g, "ي")
+      .replace(/ة/g, "ه")
+      .toLowerCase();
+  }
+
+  /**
+   * Gives the normalized text a search looks through: reference, contact
+   * details, title and every member.
    *
    * @param {!Object} form The form.
    * @param {!Object} s The submission.
-   * @return {string} The text, in lower case.
+   * @return {string} Normalized search text.
    */
   function haystack(form, s) {
     var members = Rules.membersOf(form, s.data)
@@ -55,11 +76,24 @@
         return m.name + " " + m.code + " " + m.phone;
       })
       .join(" ");
-    return [s.ref, s.email, s.name, s.code, s.phone, s.title, members].join(" ").toLowerCase();
+    return normalizeSearch([s.ref, s.email, s.name, s.code, s.phone, s.title, members].join(" "));
   }
 
   /**
-   * Keeps the submissions that match the search and the status filter.
+   * Pre-indexes normalized search text for every submission once on load.
+   *
+   * @param {!Object} form The form.
+   * @param {!Array<!Object>} all Every submission.
+   */
+  R.indexAll = function (form, all) {
+    for (var i = 0; i < all.length; i++) {
+      searchIndex.set(all[i], haystack(form, all[i]));
+    }
+  };
+
+  /**
+   * Keeps the submissions that match the search and the status filter using
+   * the pre-indexed search text.
    *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} all Every submission.
@@ -67,12 +101,13 @@
    * @return {!Array<!Object>} The submissions shown.
    */
   R.filtered = function (form, all, state) {
-    var q = state.q.trim().toLowerCase();
+    var q = normalizeSearch(state.q.trim());
     return all.filter(function (s) {
-      return (
-        (state.status === "all" || s.status === state.status) &&
-        (!q || haystack(form, s).indexOf(q) !== -1)
-      );
+      if (state.status !== "all" && s.status !== state.status) return false;
+      if (!q) return true;
+      var hay = searchIndex.has(s) ? searchIndex.get(s) : haystack(form, s);
+      if (!searchIndex.has(s)) searchIndex.set(s, hay);
+      return hay.indexOf(q) !== -1;
     });
   };
 

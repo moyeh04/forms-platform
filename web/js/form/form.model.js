@@ -35,6 +35,7 @@
     form: null,
     state: "",
     taken: {},
+    slotsLoading: false,
     view: "loading",
     loadError: "",
     steps: [],
@@ -60,6 +61,9 @@
     teamError: "",
   };
 
+  /** Path segments rejected by `setVal` to prevent prototype pollution. */
+  var FORBIDDEN_KEYS = new Set(["__proto__", "constructor", "prototype"]);
+
   /**
    * Reads an answer by its path, such as 'members.0.name'.
    *
@@ -74,16 +78,26 @@
 
   /**
    * Writes an answer by its path, making the lists and objects on the way.
+   * Rejects prototype-polluting path segments.
    *
    * @param {string} path The path.
    * @param {*} v The answer.
    */
   function setVal(path, v) {
-    var parts = path.split(".");
+    var parts = String(path).split(".");
+    if (
+      parts.some(function (part) {
+        return FORBIDDEN_KEYS.has(part);
+      })
+    ) {
+      return;
+    }
     var last = parts.pop();
     var cur = parts.reduce(function (obj, part, i) {
       var below = i + 1 < parts.length ? parts[i + 1] : last;
-      if (obj[part] == null) obj[part] = /^\d+$/.test(below) ? [] : {};
+      if (!Object.prototype.hasOwnProperty.call(obj, part) || obj[part] == null) {
+        obj[part] = /^\d+$/.test(below) ? [] : {};
+      }
       return obj[part];
     }, S.data);
     cur[last] = v;
@@ -129,6 +143,18 @@
     return S.mode === "edit" && !!S.keyInfo?.slotOnly && !!slotField();
   }
 
+  /**
+   * Says whether a step contains a reservation slot field.
+   *
+   * @param {?Object} step The step.
+   * @return {boolean} True when it includes a slot field.
+   */
+  function stepHasSlot(step) {
+    return !!(step?.fields || []).some(function (f) {
+      return f.type === "slot";
+    });
+  }
+
   App.formPage = {
     t: t,
     L: L,
@@ -136,6 +162,7 @@
     S: S,
     keyMode: keyMode,
     slotField: slotField,
+    stepHasSlot: stepHasSlot,
     activeFields: activeFields,
     slotOnly: slotOnly,
     getVal: getVal,

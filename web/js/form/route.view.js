@@ -103,6 +103,7 @@
       h(
         "div",
         { class: "trail-sea" },
+        h("div", { class: "trail-waves", "aria-hidden": "true" }),
         h("ol", { class: "trail" }, items),
         h("span", { class: "trail-ship", style: place }, art("ship")),
       ),
@@ -146,7 +147,28 @@
     );
   }
 
+  /**
+   * Draws a stable container holding the current page banner so errors and
+   * Undo notices can update in place without rebuilding the sheet.
+   *
+   * @return {!Element} The banner slot container.
+   */
+  function bannerSlot() {
+    return h("div", { class: "banner-slot" }, bannerEl());
+  }
+
+  /** Repaints the page banner inside its stable container without full render. */
+  function paintBanner() {
+    var slot = P.root.querySelector(".banner-slot");
+    if (!slot) return;
+    App.ui.clear(slot);
+    var el = bannerEl();
+    if (el) slot.appendChild(el);
+  }
+
   P.sheet = sheet;
   P.trail = trail;
   P.bannerEl = bannerEl;
+  P.bannerSlot = bannerSlot;
+  P.paintBanner = paintBanner;
 })(window.App);
