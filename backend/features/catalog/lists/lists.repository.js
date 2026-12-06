@@ -35,6 +35,9 @@ var ListsRepository = (function () {
   /** The columns of the Lists tab. */
   var COLS_ = ["key", "values"];
 
+  /** The per-request memo key for raw rows of the Lists tab. */
+  var LISTS_CACHE_KEY_ = "lists_raw";
+
   /**
    * Opens the Lists tab of the registry.
    *
@@ -50,8 +53,10 @@ var ListsRepository = (function () {
    * @return {!Array<!Object>} The rows, or none when the tab is missing.
    */
   function listRows_() {
-    var sh = listsSheet_();
-    return sh ? Table.readTable(sh, COLS_) : [];
+    return RequestMemo.getTable(LISTS_CACHE_KEY_, function () {
+      var sh = listsSheet_();
+      return sh ? Table.readTable(sh, COLS_) : [];
+    });
   }
 
   /**
@@ -98,11 +103,12 @@ var ListsRepository = (function () {
    */
   function writeListRow_(key, json) {
     var sh = listsSheet_();
-    var row = Table.readTable(sh, COLS_).find(function (r) {
+    var row = listRows_().find(function (r) {
       return r.key === key;
     });
     if (row) Table.writeRow(sh, row._row, COLS_, { key: key, values: json });
     else Table.appendPlain(sh, [key, json]);
+    RequestMemo.clearTable(LISTS_CACHE_KEY_);
   }
 
   /**
@@ -131,13 +137,24 @@ var ListsRepository = (function () {
    */
   function deleteList_(key) {
     var sh = listsSheet_();
-    var row = Table.readTable(sh, COLS_).find(function (r) {
+    var rows = listRows_();
+    var row = rows.find(function (r) {
       return r.key === key;
     });
-    if (row) sh.deleteRow(row._row);
-    var info = readListInfo();
+    var infoRow = rows.find(function (r) {
+      return r.key === LIST_INFO_KEY_;
+    });
+    var info = infoRow ? Json.parseJson(infoRow.values, {}) : {};
     delete info[key];
-    saveListInfo_(info);
+    var infoJson = JSON.stringify(info);
+    if (row) sh.deleteRow(row._row);
+    if (infoRow) {
+      var infoAt = row && infoRow._row > row._row ? infoRow._row - 1 : infoRow._row;
+      Table.writeRow(sh, infoAt, COLS_, { key: LIST_INFO_KEY_, values: infoJson });
+    } else {
+      Table.appendPlain(sh, [LIST_INFO_KEY_, infoJson]);
+    }
+    RequestMemo.clearTable(LISTS_CACHE_KEY_);
   }
 
   /**

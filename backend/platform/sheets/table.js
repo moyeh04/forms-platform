@@ -72,6 +72,17 @@ var Table = (function () {
   }
 
   /**
+   * Builds the per-request memo key for a tab's header row.
+   *
+   * @param {!SpreadsheetApp.Sheet} sheet The tab.
+   * @param {!Array<string>} cols The column names.
+   * @return {string} The memo key.
+   */
+  function headerKey_(sheet, cols) {
+    return sheet.getParent().getId() + ":" + sheet.getName() + ":" + cols.join(",");
+  }
+
+  /**
    * Writes the header of every column a data tab is missing, so a tab made
    * before a column was added gets it.
    *
@@ -79,19 +90,24 @@ var Table = (function () {
    * @param {!Array<string>} cols The names of its columns.
    */
   function ensureHeaders_(sheet, cols) {
+    var key = headerKey_(sheet, cols);
+    if (RequestMemo.hasHeaders(key)) return;
     var have = sheet.getRange(1, 1, 1, cols.length).getValues()[0];
     cols.forEach(function (name, i) {
-      if (String(have[i]) !== name)
+      if (String(have[i]) !== name) {
         sheet
           .getRange(1, i + 1)
           .setValue(name)
           .setFontWeight("bold");
+        RequestMemo.clearHeaders(key);
+      }
     });
+    RequestMemo.markHeaders(key);
   }
 
   /**
    * Gives a tab, made when it is missing, a bold header, a frozen first row
-   * and plain-text cells.
+   * and plain-text cells. Existing populated tabs are left untouched.
    *
    * @param {!SpreadsheetApp.Spreadsheet} ss The spreadsheet.
    * @param {string} name The name of the tab.
@@ -99,11 +115,15 @@ var Table = (function () {
    * @return {!SpreadsheetApp.Sheet} The tab.
    */
   function ensureTab(ss, name, headers) {
-    var sh = ss.getSheetByName(name) || ss.insertSheet(name);
-    if (sh.getLastRow() === 0)
+    var sh = ss.getSheetByName(name);
+    var created = !sh;
+    if (created) sh = ss.insertSheet(name);
+    if (created || sh.getLastRow() === 0) {
       sh.getRange(1, 1, 1, headers.length).setValues([headers]).setFontWeight("bold");
-    sh.getRange(1, 1, sh.getMaxRows(), headers.length).setNumberFormat("@");
-    sh.setFrozenRows(1);
+      sh.getRange(1, 1, sh.getMaxRows(), headers.length).setNumberFormat("@");
+      sh.setFrozenRows(1);
+      RequestMemo.markHeaders(headerKey_(sh, headers));
+    }
     return sh;
   }
 

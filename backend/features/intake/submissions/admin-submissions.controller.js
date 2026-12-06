@@ -26,12 +26,9 @@ var AdminSubmissionsController = (function () {
    */
   function update(req) {
     var form = FormsService.requireForm(req.slug || req.id);
-    var changedData = AdminSubmissionsService.patchSubmission(
-      form,
-      FormsPublic.validationForm(form),
-      req.submissionId,
-      req.patch || {},
-    );
+    var patch = req.patch || {};
+    var vform = patch.data ? FormsPublic.validationForm(form) : form;
+    var changedData = AdminSubmissionsService.patchSubmission(form, vform, req.submissionId, patch);
     ResponsesNotify.afterChange(form);
     return { updated: true, dataChanged: changedData };
   }
@@ -58,11 +55,7 @@ var AdminSubmissionsController = (function () {
    */
   function resetKey(req) {
     var form = FormsService.requireForm(req.slug || req.id);
-    return AdminSubmissionsService.resetKey(
-      form,
-      FormsPublic.validationForm(form),
-      req.submissionId,
-    );
+    return AdminSubmissionsService.resetKey(form, req.submissionId);
   }
 
   /**

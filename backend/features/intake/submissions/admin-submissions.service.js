@@ -136,15 +136,14 @@ var AdminSubmissionsService = (function () {
    * Gives a submission a new key.
    *
    * @param {!Object} form The form.
-   * @param {!Object} vform The form as it validates.
    * @param {*} id The id of the submission.
    * @return {{key: string, keyExpires: string, ref: string}} The new key.
    */
-  function resetKey_(form, vform, id) {
+  function resetKey_(form, id) {
     return Lock.withLock(function () {
       var rows = ResponsesRepository.readResponses(form);
       var r = requireSubmission_(rows, id);
-      var k = KeysService.issueKey(vform, rows);
+      var k = KeysService.issueKey(form, rows);
       r.keyHash = k.hash;
       r.keySeal = KeysService.sealKey(form, r.id, k.key);
       r.keyExpires = KeysService.keyExpiry(form);

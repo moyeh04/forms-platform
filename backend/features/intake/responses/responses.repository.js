@@ -40,6 +40,12 @@ var ResponsesRepository = (function () {
     whatsapp_registration: "WA",
   };
 
+  /** Per-request memo key prefix for raw response rows. */
+  var RAW_PREFIX_ = "resp_raw:";
+
+  /** Per-request memo key prefix for parsed responses. */
+  var PARSED_PREFIX_ = "resp:";
+
   /**
    * Opens the Responses tab of a form.
    *
@@ -52,12 +58,36 @@ var ResponsesRepository = (function () {
   }
 
   /**
-   * Turns a row of the tab into a response.
+   * Drops memoized raw and parsed responses for a form.
+   *
+   * @param {!Object} form The form.
+   */
+  function clearCache_(form) {
+    RequestMemo.clearTable(RAW_PREFIX_ + form.sheetId);
+    RequestMemo.clearTable(PARSED_PREFIX_ + form.sheetId);
+  }
+
+  /**
+   * Reads the raw rows of a form's Responses tab, memoized per request.
+   *
+   * @param {!Object} form The form.
+   * @return {!Array<!Object>} The raw rows by column name.
+   */
+  function rawRows_(form) {
+    return RequestMemo.getTable(RAW_PREFIX_ + form.sheetId, function () {
+      return Table.readTable(responsesSheet(form), RESPONSE_COLS);
+    });
+  }
+
+  /**
+   * Turns a row of the tab into a response. Soft-deleted rows skip JSON
+   * parsing for `review`, `data` and `progress`.
    *
    * @param {!Object} r The row, by column name.
    * @return {!Object} The response, with its `_row`.
    */
   function rowToResponse_(r) {
+    var deleted = Cell.readFlag(r.deleted, false);
     return {
       _row: r._row,
       id: String(r.id),
@@ -65,7 +95,7 @@ var ResponsesRepository = (function () {
       created: String(r.created),
       updated: String(r.updated),
       status: String(r.status || "new"),
-      review: Json.parseJson(r.review, {}),
+      review: deleted ? {} : Json.parseJson(r.review, {}),
       email: String(r.email),
       name: String(r.name),
       code: String(r.code),
@@ -74,13 +104,13 @@ var ResponsesRepository = (function () {
       link: String(r.link),
       slot: String(r.slot),
       members: String(r.members),
-      data: Json.parseJson(r.data, {}),
+      data: deleted ? {} : Json.parseJson(r.data, {}),
       keyHash: String(r.keyHash),
       keyExpires: String(r.keyExpires),
-      deleted: Cell.readFlag(r.deleted, false),
+      deleted: deleted,
       keySeal: String(r.keySeal || ""),
       number: parseInt(r.number, 10) || 0,
-      progress: Rules.readProgress(r.progress),
+      progress: deleted ? {} : Rules.readProgress(r.progress),
     };
   }
 
@@ -92,12 +122,46 @@ var ResponsesRepository = (function () {
    * @return {!Array<!Object>} The responses.
    */
   function readResponses(form, includeDeleted) {
-    var rows = Table.readTable(responsesSheet(form), RESPONSE_COLS).map(rowToResponse_);
+    var rows = RequestMemo.getTable(PARSED_PREFIX_ + form.sheetId, function () {
+      return rawRows_(form).map(rowToResponse_);
+    });
     return includeDeleted
       ? rows
       : rows.filter(function (r) {
           return !r.deleted;
         });
+  }
+
+  /**
+   * Counts bookings per slot from scalar columns without parsing JSON cells.
+   *
+   * @param {!Object} form The form.
+   * @return {!Object<string, number>} The count by `day|time` key.
+   */
+  function readSlotCounts_(form) {
+    var taken = {};
+    rawRows_(form).forEach(function (r) {
+      if (Cell.readFlag(r.deleted, false)) return;
+      var slot = String(r.slot || "");
+      if (slot) taken[slot] = (taken[slot] || 0) + 1;
+    });
+    return taken;
+  }
+
+  /**
+   * Finds the live response matching a hashed edit key, parsing JSON only
+   * for the matched row.
+   *
+   * @param {!Object} form The form.
+   * @param {string} hash The hashed edit key.
+   * @return {?Object} The matched response, or null.
+   */
+  function findByKeyHash_(form, hash) {
+    if (!hash) return null;
+    var hit = rawRows_(form).find(function (r) {
+      return !Cell.readFlag(r.deleted, false) && String(r.keyHash) === hash;
+    });
+    return hit ? rowToResponse_(hit) : null;
   }
 
   /**
@@ -139,6 +203,7 @@ var ResponsesRepository = (function () {
     Table.ensureHeaders(sh, RESPONSE_COLS);
     if (r._row) Table.writeRow(sh, r._row, RESPONSE_COLS, responseToRow_(r));
     else r._row = Table.appendPlain(sh, Table.rowValues(RESPONSE_COLS, responseToRow_(r)));
+    clearCache_(form);
     return r;
   }
 
@@ -153,6 +218,7 @@ var ResponsesRepository = (function () {
     var sh = responsesSheet(form);
     Table.ensureHeaders(sh, RESPONSE_COLS);
     sh.getRange(r._row, RESPONSE_COLS.indexOf("progress") + 1).setValue(progressCell_(r.progress));
+    clearCache_(form);
   }
 
   /**
@@ -192,7 +258,9 @@ var ResponsesRepository = (function () {
    * @return {string} The reference, such as `TR-2026-0007`.
    */
   function nextRef_(form) {
-    var count = Math.max(0, responsesSheet(form).getLastRow() - 1);
+    var count = RequestMemo.hasTable(RAW_PREFIX_ + form.sheetId)
+      ? rawRows_(form).length
+      : Math.max(0, responsesSheet(form).getLastRow() - 1);
     var year = new Date().getUTCFullYear();
     return (
       (REF_PREFIX_[form.type] || "FM") +
@@ -206,6 +274,9 @@ var ResponsesRepository = (function () {
   return {
     RESPONSE_COLS,
     readResponses,
+    readSlotCounts: readSlotCounts_,
+    findByKeyHash: findByKeyHash_,
+    clearCache: clearCache_,
     saveResponse: saveResponse_,
     writeProgress: writeProgress_,
     SUBMISSION_STATUSES,

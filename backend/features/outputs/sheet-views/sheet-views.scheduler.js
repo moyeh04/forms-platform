@@ -34,7 +34,7 @@ var SheetViewsScheduler = (function () {
     SheetViewsLayout.styleFormTabs(ss);
     var build = SheetViewsBuilder.VIEW_BUILDERS[form.type];
     if (!build) return false;
-    build(FormsPublic.validationForm(form), ss);
+    build(form, ss);
     return true;
   }
 

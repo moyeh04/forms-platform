@@ -79,6 +79,7 @@ var TeamNumbers = (function () {
       values[r._row - 2][0] = String(r.number);
     });
     column.setNumberFormat("@").setValues(values);
+    ResponsesRepository.clearCache(form);
   }
 
   /**

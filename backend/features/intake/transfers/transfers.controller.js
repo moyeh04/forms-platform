@@ -9,10 +9,9 @@ var TransfersController = (function () {
    */
   function transferDecide(req) {
     var form = FormsService.requireForm(String(req.slug || ""));
-    var vform = FormsPublic.validationForm(form);
     var found = KeysService.findByKey(form, req.key);
     var out = Lock.withLock(function () {
-      return TransferDecision.decide(vform, req.id, {
+      return TransferDecision.decide(form, req.id, {
         approve: !!req.approve,
         by: "leader",
         fromId: found.id,
@@ -20,11 +19,11 @@ var TransfersController = (function () {
       });
     });
     ResponsesNotify.afterChange(form);
-    TransfersMail.mailDecision(vform, out);
+    TransfersMail.mailDecision(form, out);
     var fresh = TransfersService.findTeam(form, found.id);
     return {
       submission: SubmissionsService.publicSubmission(fresh),
-      transfers: TransfersView.teamTransfers(vform, fresh),
+      transfers: TransfersView.teamTransfers(form, fresh),
       underMin: out.underMin,
     };
   }
@@ -37,12 +36,11 @@ var TransfersController = (function () {
    */
   function cancel(req) {
     var form = FormsService.requireForm(String(req.slug || ""));
-    var vform = FormsPublic.validationForm(form);
     var found = KeysService.findByKey(form, req.key);
     Lock.withLock(function () {
       TransfersService.cancelTransfer(form, req.id, found.id);
     });
-    return { transfers: TransfersView.teamTransfers(vform, found) };
+    return { transfers: TransfersView.teamTransfers(form, found) };
   }
 
   /**
@@ -53,9 +51,8 @@ var TransfersController = (function () {
    */
   function adminTransferDecide(req) {
     var form = FormsService.requireForm(req.slug || req.id);
-    var vform = FormsPublic.validationForm(form);
     var out = Lock.withLock(function () {
-      return TransferDecision.decide(vform, req.transfer, {
+      return TransferDecision.decide(form, req.transfer, {
         approve: !!req.approve,
         by: "admin",
         fromId: "",
@@ -63,7 +60,7 @@ var TransfersController = (function () {
       });
     });
     ResponsesNotify.afterChange(form);
-    TransfersMail.mailDecision(vform, out);
+    TransfersMail.mailDecision(form, out);
     return {
       transfers: TransfersView.adminTransfers(form),
       underMin: out.underMin,

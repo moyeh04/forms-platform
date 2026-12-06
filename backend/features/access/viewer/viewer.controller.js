@@ -29,7 +29,6 @@ var ViewerController = (function () {
    */
   function data(req, client) {
     var form = ViewerService.requireClientForm(client, req.slug);
-    var vform = FormsPublic.validationForm(form);
     var kind = ViewerRules.viewKind(form);
     var mode = req.mode === "today" || req.mode === "day" ? req.mode : "all";
     var out = {
@@ -45,13 +44,13 @@ var ViewerController = (function () {
       out.days = (form.slots?.days || []).map(function (d) {
         return { id: d.id, label: d.label, date: d.date };
       });
-      out.rows = ViewerService.reservationRows(vform, client, mode, String(req.dayId || ""));
+      out.rows = ViewerService.reservationRows(form, client, mode, String(req.dayId || ""));
     } else if (kind === "team") {
-      out.groups = ViewerService.teamGroups(vform, client);
+      out.groups = ViewerService.teamGroups(form, client);
       out.sizeAlerts = ViewerService.viewerSizeAlerts(form, client);
       Object.assign(out, ViewerService.progressOf(form, client));
     } else {
-      out.rows = ViewerService.whatsappRows(vform, client);
+      out.rows = ViewerService.whatsappRows(form, client);
     }
     return out;
   }

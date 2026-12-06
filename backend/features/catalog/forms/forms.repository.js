@@ -37,6 +37,9 @@ var FormsRepository = (function () {
   /** The first row of data, under the header. */
   var FIRST_ROW_ = 2;
 
+  /** The per-request memo key for the Forms tab. */
+  var FORMS_CACHE_KEY_ = "forms";
+
   /**
    * Opens the Forms tab of the registry.
    *
@@ -87,7 +90,9 @@ var FormsRepository = (function () {
    * @return {!Array<!Object>} The forms.
    */
   function readForms() {
-    return Table.readTable(formsSheet(), FORM_COLS).map(rowToForm_);
+    return RequestMemo.getTable(FORMS_CACHE_KEY_, function () {
+      return Table.readTable(formsSheet(), FORM_COLS).map(rowToForm_);
+    });
   }
 
   /**
@@ -149,6 +154,7 @@ var FormsRepository = (function () {
     var at = formRow_(sh, form.id);
     if (at) Table.writeRow(sh, at, FORM_COLS, formToRow_(form));
     else Table.appendPlain(sh, Table.rowValues(FORM_COLS, formToRow_(form)));
+    RequestMemo.clearTable(FORMS_CACHE_KEY_);
     return form;
   }
 
@@ -160,6 +166,7 @@ var FormsRepository = (function () {
   function deleteForm(id) {
     var sh = formsSheet();
     sh.deleteRow(formRow_(sh, id));
+    RequestMemo.clearTable(FORMS_CACHE_KEY_);
   }
 
   return {
