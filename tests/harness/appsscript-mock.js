@@ -306,8 +306,8 @@ class MockSheet {
     return this.proxy;
   }
   deleteRows(rowPosition, howMany) {
-    if (rowPosition < 1) throw new Error("Starting row is out of bounds.");
-    if (howMany < 1) throw new Error("The number of rows in the range must be at least 1.");
+    if (!(rowPosition >= 1)) throw new Error("Starting row is out of bounds.");
+    if (!(howMany >= 1)) throw new Error("The number of rows in the range must be at least 1.");
     this.noteWrite();
     this.ss.world.bumpMetric("deleteRows");
     this.cells = shiftCellMap(this.cells, rowPosition, howMany);

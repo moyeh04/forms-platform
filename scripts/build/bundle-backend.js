@@ -110,7 +110,7 @@ function listBackend() {
  */
 function commentGap(source, comment) {
   if (comment.type === "Line") return "";
-  if (source.slice(comment.start, comment.end).includes("\n")) return "\n";
+  if (/[\n\r\u2028\u2029]/.test(source.slice(comment.start, comment.end))) return "\n";
   const before = comment.start > 0 ? source[comment.start - 1] : "";
   const after = comment.end < source.length ? source[comment.end] : "";
   return before && after && !/\s/.test(before) && !/\s/.test(after) ? " " : "";

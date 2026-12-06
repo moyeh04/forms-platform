@@ -99,7 +99,6 @@ var Table = (function () {
           .getRange(1, i + 1)
           .setValue(name)
           .setFontWeight("bold");
-        RequestMemo.clearHeaders(key);
       }
     });
     RequestMemo.markHeaders(key);

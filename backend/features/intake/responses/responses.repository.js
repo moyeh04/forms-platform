@@ -2,29 +2,10 @@
 
 var ResponsesRepository = (function () {
   /** The columns of the Responses tab, in sheet order. */
-  var RESPONSE_COLS = [
-    "id",
-    "ref",
-    "created",
-    "updated",
-    "status",
-    "review",
-    "email",
-    "name",
-    "code",
-    "phone",
-    "title",
-    "link",
-    "slot",
-    "members",
-    "data",
-    "keyHash",
-    "keyExpires",
-    "deleted",
-    "keySeal",
-    "number",
-    "progress",
-  ];
+  var RESPONSE_COLS = (
+    "id,ref,created,updated,status,review,email,name,code,phone,title," +
+    "link,slot,members,data,keyHash,keyExpires,deleted,keySeal,number,progress"
+  ).split(",");
 
   /** The statuses a submission can have. */
   var SUBMISSION_STATUSES = ["new", "in_review", "approved", "rejected", "done"];
@@ -43,8 +24,11 @@ var ResponsesRepository = (function () {
   /** Per-request memo key prefix for raw response rows. */
   var RAW_PREFIX_ = "resp_raw:";
 
-  /** Per-request memo key prefix for parsed responses. */
+  /** Per-request memo key prefix for parsed live responses. */
   var PARSED_PREFIX_ = "resp:";
+
+  /** Per-request memo key prefix for all parsed responses including deleted. */
+  var PARSED_ALL_PREFIX_ = "resp_all:";
 
   /**
    * Opens the Responses tab of a form.
@@ -65,6 +49,7 @@ var ResponsesRepository = (function () {
   function clearCache_(form) {
     RequestMemo.clearTable(RAW_PREFIX_ + form.sheetId);
     RequestMemo.clearTable(PARSED_PREFIX_ + form.sheetId);
+    RequestMemo.clearTable(PARSED_ALL_PREFIX_ + form.sheetId);
   }
 
   /**
@@ -80,8 +65,7 @@ var ResponsesRepository = (function () {
   }
 
   /**
-   * Turns a row of the tab into a response. Soft-deleted rows skip JSON
-   * parsing for `review`, `data` and `progress`.
+   * Turns a row of the tab into a response.
    *
    * @param {!Object} r The row, by column name.
    * @return {!Object} The response, with its `_row`.
@@ -95,7 +79,7 @@ var ResponsesRepository = (function () {
       created: String(r.created),
       updated: String(r.updated),
       status: String(r.status || "new"),
-      review: deleted ? {} : Json.parseJson(r.review, {}),
+      review: Json.parseJson(r.review, {}),
       email: String(r.email),
       name: String(r.name),
       code: String(r.code),
@@ -104,32 +88,52 @@ var ResponsesRepository = (function () {
       link: String(r.link),
       slot: String(r.slot),
       members: String(r.members),
-      data: deleted ? {} : Json.parseJson(r.data, {}),
+      data: Json.parseJson(r.data, {}),
       keyHash: String(r.keyHash),
       keyExpires: String(r.keyExpires),
       deleted: deleted,
       keySeal: String(r.keySeal || ""),
       number: parseInt(r.number, 10) || 0,
-      progress: deleted ? {} : Rules.readProgress(r.progress),
+      progress: Rules.readProgress(r.progress),
     };
   }
 
   /**
-   * Reads the responses of a form.
+   * Reads the responses of a form. Live-only reads filter soft-deleted rows
+   * before parsing JSON; `includeDeleted: true` parses every row in full.
    *
    * @param {!Object} form The form.
    * @param {boolean=} includeDeleted True to keep cancelled ones.
    * @return {!Array<!Object>} The responses.
    */
   function readResponses(form, includeDeleted) {
-    var rows = RequestMemo.getTable(PARSED_PREFIX_ + form.sheetId, function () {
-      return rawRows_(form).map(rowToResponse_);
+    if (includeDeleted) {
+      return RequestMemo.getTable(PARSED_ALL_PREFIX_ + form.sheetId, function () {
+        return rawRows_(form).map(rowToResponse_);
+      });
+    }
+    return RequestMemo.getTable(PARSED_PREFIX_ + form.sheetId, function () {
+      return rawRows_(form)
+        .filter(function (r) {
+          return !Cell.readFlag(r.deleted, false);
+        })
+        .map(rowToResponse_);
     });
-    return includeDeleted
-      ? rows
-      : rows.filter(function (r) {
-          return !r.deleted;
-        });
+  }
+
+  /**
+   * Finds the highest stored team number across all rows (including cancelled
+   * ones) without parsing JSON cells.
+   *
+   * @param {!Object} form The form.
+   * @return {number} The highest stored team number, or 0 when none.
+   */
+  function maxTeamNumber_(form) {
+    var top = 0;
+    rawRows_(form).forEach(function (r) {
+      top = Math.max(top, parseInt(r.number, 10) || 0);
+    });
+    return top;
   }
 
   /**
@@ -258,9 +262,8 @@ var ResponsesRepository = (function () {
    * @return {string} The reference, such as `TR-2026-0007`.
    */
   function nextRef_(form) {
-    var count = RequestMemo.hasTable(RAW_PREFIX_ + form.sheetId)
-      ? rawRows_(form).length
-      : Math.max(0, responsesSheet(form).getLastRow() - 1);
+    var cached = RequestMemo.tableLength(RAW_PREFIX_ + form.sheetId);
+    var count = cached >= 0 ? cached : Math.max(0, responsesSheet(form).getLastRow() - 1);
     var year = new Date().getUTCFullYear();
     return (
       (REF_PREFIX_[form.type] || "FM") +
@@ -274,6 +277,7 @@ var ResponsesRepository = (function () {
   return {
     RESPONSE_COLS,
     readResponses,
+    maxTeamNumber: maxTeamNumber_,
     readSlotCounts: readSlotCounts_,
     findByKeyHash: findByKeyHash_,
     clearCache: clearCache_,

@@ -40,7 +40,9 @@ var RequestMemo = (function () {
    */
   function cloneValue_(v) {
     if (!v || typeof v !== "object") return v;
-    if (v instanceof Date) return new Date(v.getTime());
+    if (v instanceof Date || Object.prototype.toString.call(v) === "[object Date]") {
+      return new Date(v.getTime());
+    }
     if (Array.isArray(v)) return v.map(cloneValue_);
     var out = {};
     var keys = Object.keys(v);
@@ -127,6 +129,19 @@ var RequestMemo = (function () {
   }
 
   /**
+   * Returns the cached array length of a table key without cloning it, or -1
+   * when the key is not cached in the active scope.
+   *
+   * @param {string} key The cache key.
+   * @return {number} The array length, or -1 when missing.
+   */
+  function tableLength(key) {
+    var f = frame_();
+    if (!f || !hasOwn_(f.tables, key) || !Array.isArray(f.tables[key])) return -1;
+    return f.tables[key].length;
+  }
+
+  /**
    * Says whether a table key is currently cached in the active scope.
    *
    * @param {string} key The cache key.
@@ -161,7 +176,7 @@ var RequestMemo = (function () {
    */
   function hasHeaders(key) {
     var f = frame_();
-    return !!(f && f.headers[key]);
+    return !!(f && hasOwn_(f.headers, key));
   }
 
   /**
@@ -205,6 +220,7 @@ var RequestMemo = (function () {
     prop,
     clearProps,
     getTable,
+    tableLength,
     hasTable,
     clearTable,
     clearTables,
