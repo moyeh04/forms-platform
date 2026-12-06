@@ -12,7 +12,7 @@ var AdminSubmissionsService = (function () {
    * @return {!Object} The view.
    */
   function adminView_(r) {
-    var o = Json.clone(r);
+    var o = Object.assign({}, r);
     o.keyKnown = !!(r.keyHash && r.keySeal);
     delete o._row;
     delete o.keyHash;
@@ -50,7 +50,7 @@ var AdminSubmissionsService = (function () {
     return TeamNumbers.numberedResponses(form, includeDeleted).map(function (r) {
       var view = adminView_(r);
       if (noMembers) {
-        view.data.members = [];
+        view.data = Object.assign({}, view.data, { members: [] });
         view.members = "";
       }
       return view;

@@ -21,10 +21,11 @@
   function fieldByRole(form, role) {
     var f = form || {};
     var fields = f.fields || [];
-    var found = fields.filter(function (field) {
-      return field.role === role;
-    });
-    return found.length ? found[0] : null;
+    return (
+      fields.find(function (field) {
+        return field.role === role;
+      }) || null
+    );
   }
 
   /**
