@@ -15,13 +15,15 @@ var MatchingRepository = (function () {
   }
 
   /**
-   * Reads the pasted join requests of a form.
+   * Reads the pasted join requests of a form without creating the tab on reads.
    *
    * @param {!Object} form The form.
    * @return {!Array<!Object>} One request for each row, with its `_row`.
    */
   function readRequests_(form) {
-    return Table.readTable(requestsSheet_(form), REQUEST_COLS_).map(function (r) {
+    var sh = RequestMemo.openById(form.sheetId).getSheetByName("Requests");
+    if (!sh) return [];
+    return Table.readTable(sh, REQUEST_COLS_).map(function (r) {
       return {
         _row: r._row,
         id: String(r.id),
