@@ -196,7 +196,7 @@
   }
 
   /**
-   * Calls the backend, using readCache for reads and clearing caches on writes.
+   * Calls the backend, using readCache for reads and scoped invalidation on writes.
    * @param {!Object} payload The request, with its `action`.
    * @param {!Object=} opts Optional cache and boot controls.
    * @return {!Promise<!Object>} The answer, when `ok` is true.
@@ -214,11 +214,13 @@
       );
     }
     clearBoot();
-    if (cache) cache.clear();
-    var out = await fetchLive(payload, { retry: false, useBoot: false, bg: false });
-    clearBoot();
-    if (cache) cache.clear();
-    return out;
+    if (cache) (cache.invalidateForWrite || cache.clear)(payload);
+    try {
+      return await fetchLive(payload, { retry: false, useBoot: false, bg: false });
+    } finally {
+      clearBoot();
+      if (cache) (cache.invalidateForWrite || cache.clear)(payload);
+    }
   }
 
   /**
@@ -266,7 +268,7 @@
    */
   function admin(action, extra, pin, opts) {
     var adm = { pin: pin ?? getPin(), device: getDevice() };
-    return call(Object.assign({ action: action, admin: adm }, extra || {}), opts);
+    return call(Object.assign({}, extra || {}, { action: action, admin: adm }), opts);
   }
 
   /**
@@ -278,7 +280,7 @@
    * @return {!Promise<!Object>} The answer.
    */
   function viewer(action, token, extra, opts) {
-    return call(Object.assign({ action: action, token: token }, extra || {}), opts);
+    return call(Object.assign({}, extra || {}, { action: action, token: token }), opts);
   }
 
   App.api = {

@@ -504,3 +504,107 @@ test(
     assert.equal(dom.window.localStorage.getItem(prefix + "tampered"), null);
   },
 );
+
+test(
+  "Read cache: seeding, isFresh, 5-minute SWR window, " + "and scoped write invalidation",
+  async (t) => {
+    const { w, form } = bootReservation();
+    const other = w.admin({
+      action: "admin.forms.create",
+      type: "team_registration",
+      title: "Other Teams",
+      term: "Fall 2027",
+    }).form;
+    const dom = await openPage("admin.html", w);
+    t.after(() => dom.window.close());
+    const { api, readCache: rc } = dom.window.App;
+    api.setPin("4321");
+
+    let clock = dom.window.Date.now();
+    const realNow = dom.window.Date.now;
+    dom.window.Date.now = () => clock;
+    t.after(() => {
+      dom.window.Date.now = realNow;
+    });
+
+    const calls = [];
+    let releaseSubBg;
+    dom.window.fetch = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      calls.push(body.action + ":" + (body.slug || body.id || ""));
+      if (body.action === "admin.submissions" && body.slug === form.slug && releaseSubBg === null) {
+        return {
+          json: () =>
+            new Promise((r) => {
+              releaseSubBg = () => r(w.api(body));
+            }),
+        };
+      }
+      return { json: async () => w.api(body) };
+    };
+
+    const adm = { pin: "4321", device: "" };
+    const listPayload = { action: "admin.forms.list", admin: adm };
+    assert.equal(rc.isFresh(listPayload), false);
+    rc.seed(listPayload, { ok: true, forms: [form, other] });
+    assert.equal(rc.isFresh(listPayload), true);
+    const seeded = await api.admin("admin.forms.list");
+    assert.equal(seeded.forms.length, 2);
+    assert.equal(calls.length, 0, "seeded admin.forms.list serves without network");
+
+    // Warm submissions for both forms and clients list.
+    await api.admin("admin.submissions", { slug: form.slug });
+    await api.admin("admin.submissions", { slug: other.slug });
+    await api.admin("admin.clients.list");
+    assert.equal(calls.length, 3);
+
+    // Editing a client invalidates only admin.clients.list, keeping forms & submissions warm.
+    calls.length = 0;
+    await api.admin("admin.clients.create", { name: "Prof", forms: [form.slug], withKey: false });
+    await api.admin("admin.forms.list");
+    await api.admin("admin.submissions", { slug: form.slug });
+    await api.admin("admin.clients.list");
+    assert.deepEqual(
+      calls,
+      ["admin.clients.create:", "admin.clients.list:"],
+      "client write invalidates only admin.clients.list",
+    );
+
+    // Editing a submission on form A invalidates form A but keeps forms list and form B warm.
+    // Also cancels any in-flight SWR onFresh for form A.
+    clock += rc.FRESH_TTL_MS + 1000;
+    let staleOnFresh = 0;
+    releaseSubBg = null;
+    await api.admin("admin.submissions", { slug: form.slug }, undefined, {
+      onFresh: () => staleOnFresh++,
+    });
+    await settle(2);
+    assert.equal(typeof releaseSubBg, "function", "stale hit triggered background SWR");
+
+    calls.length = 0;
+    await assert.rejects(
+      () =>
+        api.admin("admin.submission.update", {
+          slug: form.slug,
+          submissionId: "missing",
+          patch: { status: "done" },
+        }),
+      (e) => e.code === "submission_not_found",
+    );
+    releaseSubBg();
+    await settle(4);
+    assert.equal(staleOnFresh, 0, "scoped write invalidation suppressed stale onFresh");
+
+    // 4 minutes later (< 5m STALE_TTL_MS), form B and forms list still hit SWR immediately.
+    clock += 200000;
+    calls.length = 0;
+    const staleOther = await api.admin("admin.submissions", { slug: other.slug });
+    assert.equal(staleOther.ok, true, "entry within 5-minute stale window serves immediately");
+    await settle(4);
+    assert.deepEqual(
+      calls,
+      ["admin.submissions:" + other.slug],
+      "stale hit revalidates in background",
+    );
+  },
+);
