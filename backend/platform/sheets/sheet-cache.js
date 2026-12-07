@@ -8,8 +8,9 @@
  */
 
 var SheetCache = (function () {
-  /** Default time to live, in seconds: three minutes. */
+  /** Default TTL (3 min) and long TTL for trigger-invalidated tables (30 min). */
   var TTL_S_ = 180;
+  var LONG_TTL_S_ = 1800;
 
   /** Maximum UTF-8 bytes per cache entry, well inside Google's 100 KB cap. */
   var MAX_CHUNK_BYTES_ = 85000;
@@ -26,7 +27,6 @@ var SheetCache = (function () {
 
   /**
    * Measures the UTF-8 byte length of a string.
-   *
    * @param {string} str The text.
    * @return {number} Its byte length in UTF-8.
    */
@@ -36,7 +36,6 @@ var SheetCache = (function () {
 
   /**
    * Moves a cut point back by one unit when it lands inside a surrogate pair.
-   *
    * @param {string} str The full text.
    * @param {number} start The chunk start index.
    * @param {number} end The candidate exclusive end index.
@@ -50,7 +49,6 @@ var SheetCache = (function () {
 
   /**
    * Finds the largest end index whose UTF-8 slice fits within `maxBytes`.
-   *
    * @param {string} str The full text.
    * @param {number} start The chunk start index.
    * @param {number} maxBytes The per-chunk byte ceiling.
@@ -71,7 +69,6 @@ var SheetCache = (function () {
 
   /**
    * Splits text into UTF-8 chunks each fitting within `maxBytes`.
-   *
    * @param {string} str The serialized text.
    * @param {number} maxBytes The per-chunk byte budget.
    * @return {?Array<string>} The chunks, or null when over `MAX_CHUNKS_`.
@@ -91,7 +88,6 @@ var SheetCache = (function () {
 
   /**
    * Says whether a parsed value is a versioned chunk manifest.
-   *
    * @param {*} value The parsed value under the base key.
    * @return {boolean} True when it describes two or more versioned chunks.
    */
@@ -104,7 +100,6 @@ var SheetCache = (function () {
 
   /**
    * Builds chunk keys from `from` (inclusive) to `to` (exclusive).
-   *
    * @param {string} key The base cache key.
    * @param {number} from First chunk index.
    * @param {number} to Exclusive upper chunk index.
@@ -118,7 +113,6 @@ var SheetCache = (function () {
 
   /**
    * Reads a cached JSON value, reassembling version-verified chunks.
-   *
    * @param {string} key The cache key.
    * @return {*} The parsed value, or null on miss, eviction or mismatch.
    */
@@ -142,7 +136,6 @@ var SheetCache = (function () {
 
   /**
    * Stores an oversized serialized JSON string across versioned chunks.
-   *
    * @param {!CacheService.Cache} cache The script cache.
    * @param {string} key The base cache key.
    * @param {string} str The serialized JSON string.
@@ -175,7 +168,6 @@ var SheetCache = (function () {
 
   /**
    * Stores a JSON value, chunking across versioned entries when needed.
-   *
    * @param {string} key The cache key.
    * @param {*} value The JSON-serializable value.
    * @param {number=} ttl Optional TTL in seconds; defaults to 180.
@@ -202,7 +194,6 @@ var SheetCache = (function () {
 
   /**
    * Removes a cached entry and all of its chunk keys in one batch call.
-   *
    * @param {string} key The cache key.
    */
   function remove(key) {
@@ -211,7 +202,6 @@ var SheetCache = (function () {
 
   /**
    * Removes several cached entries and all of their chunk keys in one batch.
-   *
    * @param {!Array<string>} keys The cache keys to clear.
    */
   function clearAll(keys) {
@@ -225,7 +215,6 @@ var SheetCache = (function () {
 
   /**
    * Reads the current monotonic write revision for a cached table.
-   *
    * @param {string} propKey The `Constants.PROPS.REV_*` key.
    * @return {string} The current revision string.
    */
@@ -235,7 +224,6 @@ var SheetCache = (function () {
 
   /**
    * Reads a revision-stamped entry, returning null on revision mismatch.
-   *
    * @param {string} cacheKey The script-cache key.
    * @param {string} rev The expected write revision.
    * @return {*} The cached data when revisions match, or null.
@@ -247,8 +235,7 @@ var SheetCache = (function () {
   }
 
   /**
-   * Writes a revision-stamped entry only if the live revision still matches.
-   *
+   * Writes a revision-stamped entry (180s TTL) if the live revision matches.
    * @param {string} cacheKey The script-cache key.
    * @param {string} propKey The `Constants.PROPS.REV_*` key.
    * @param {string} rev The revision captured before reading Sheets.
@@ -257,13 +244,24 @@ var SheetCache = (function () {
    */
   function putVersioned(cacheKey, propKey, rev, data) {
     var live = PropertiesService.getScriptProperties().getProperty(propKey) || "0";
-    if (live !== rev) return false;
-    return putJson(cacheKey, { __sv: 1, r: rev, d: data });
+    return live === rev && putJson(cacheKey, { __sv: 1, r: rev, d: data });
+  }
+
+  /**
+   * Writes a revision-stamped entry (30m TTL) for trigger-invalidated tables.
+   * @param {string} cacheKey The script-cache key.
+   * @param {string} propKey The `Constants.PROPS.REV_*` key.
+   * @param {string} rev The revision captured before reading Sheets.
+   * @param {*} data The rows to cache.
+   * @return {boolean} True when written.
+   */
+  function putLongVersioned(cacheKey, propKey, rev, data) {
+    var live = PropertiesService.getScriptProperties().getProperty(propKey) || "0";
+    return live === rev && putJson(cacheKey, { __sv: 1, r: rev, d: data }, LONG_TTL_S_);
   }
 
   /**
    * Bumps a monotonic write revision so older cached entries miss.
-   *
    * @param {string} propKey The `Constants.PROPS.REV_*` key.
    */
   function bumpRevision(propKey) {
@@ -273,7 +271,6 @@ var SheetCache = (function () {
 
   /**
    * Bumps a table's write revision and removes its script-cache keys.
-   *
    * @param {string} cacheKey The script-cache key.
    * @param {string} propKey The `Constants.PROPS.REV_*` key.
    */
@@ -284,6 +281,7 @@ var SheetCache = (function () {
 
   return {
     TTL_S: TTL_S_,
+    LONG_TTL_S: LONG_TTL_S_,
     MAX_CHUNK_BYTES: MAX_CHUNK_BYTES_,
     MAX_CHUNKS: MAX_CHUNKS_,
     getJson,
@@ -293,6 +291,7 @@ var SheetCache = (function () {
     readRevision,
     getVersioned,
     putVersioned,
+    putLongVersioned,
     bumpRevision,
     invalidate,
   };

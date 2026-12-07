@@ -28,10 +28,10 @@
   /**
    * Draws the head of the page and the button that makes a link.
    *
-   * @param {!Array<!Object>} forms Every form.
+   * @param {!Object} st Mounted clients view state holding live `forms`.
    * @return {!Element} The head.
    */
-  function pageHead(forms) {
+  function pageHead(st) {
     return h(
       "div",
       { class: "page-head" },
@@ -43,7 +43,7 @@
           class: "btn btn-primary",
           name: "newClient",
           onclick: function () {
-            A.clientDialog(null, forms);
+            A.clientDialog(null, st.forms);
           },
         },
         ui.icon("plus", A.ICON_SIZE.BUTTON),
@@ -146,20 +146,42 @@
   };
 
   /**
-   * Draws the Clients page.
+   * Draws the Clients page in one request using `forms` returned inline by
+   * `admin.clients.list`, falling back to `admin.forms.list` only when absent.
    *
    * @param {!Element} mount Where the page goes.
    * @return {!Promise} Settles once it is drawn.
    */
   A.views.clients = async function (mount) {
-    var both = await Promise.all([A.call("admin.clients.list"), A.call("admin.forms.list")]);
-    current = {
-      clients: both[0].clients,
-      forms: both[1].forms,
-      host: h("div"),
-    };
+    var st = null;
+    var snap = "";
+    var res = await A.call("admin.clients.list", undefined, {
+      onFresh: function (fresh) {
+        if (!st || !st.host.isConnected || current !== st) return;
+        if (document.querySelector(".overlay, dialog[open]")) return;
+        var nextSnap = JSON.stringify(fresh);
+        if (nextSnap === snap) return;
+        snap = nextSnap;
+        st.clients = fresh.clients || [];
+        if (Array.isArray(fresh.forms)) {
+          st.forms = fresh.forms;
+          A.seed("admin.forms.list", null, { ok: true, forms: fresh.forms });
+        }
+        paintList(st);
+      },
+    });
+    if (!mount.isConnected) return;
+    snap = JSON.stringify(res);
+    var forms = Array.isArray(res.forms) ? res.forms : (await A.call("admin.forms.list")).forms;
+    if (!mount.isConnected) return;
+    if (Array.isArray(res.forms)) {
+      var at = A.fetchedAt("admin.clients.list");
+      A.seed("admin.forms.list", null, { ok: true, forms: res.forms }, at);
+    }
+    st = { clients: res.clients, forms: forms, host: h("div") };
+    current = st;
     ui.clear(mount);
-    mount.appendChild(pageHead(current.forms));
+    mount.appendChild(pageHead(current));
     mount.appendChild(
       h(
         "p",

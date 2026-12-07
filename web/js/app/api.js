@@ -73,11 +73,11 @@
    * Checks whether a boot prefetch entry matches a request payload.
    * @param {!Object} e The boot entry.
    * @param {!Object} p The request payload.
-   * @return {boolean} True when action, slug, token, key, pin and device match.
+   * @return {boolean} True when action, slug, id, token, key, pin and device match.
    */
   function matchesBoot(e, p) {
-    var want = [p.action, p.slug, p.token, p.accessKey, p.admin?.pin, p.admin?.device];
-    var got = [e.action, e.slug, e.token, e.key, e.pin, e.device];
+    var want = [p.action, p.slug, p.id, p.token, p.accessKey, p.admin?.pin, p.admin?.device];
+    var got = [e.action, e.slug, e.id, e.token, e.key, e.pin, e.device];
     return want.every(function (v, i) {
       return (v || "") === (got[i] || "");
     });
@@ -196,7 +196,7 @@
   }
 
   /**
-   * Calls the backend, using readCache for reads and clearing caches on writes.
+   * Calls the backend, using readCache for reads and scoped invalidation on writes.
    * @param {!Object} payload The request, with its `action`.
    * @param {!Object=} opts Optional cache and boot controls.
    * @return {!Promise<!Object>} The answer, when `ok` is true.
@@ -214,11 +214,13 @@
       );
     }
     clearBoot();
-    if (cache) cache.clear();
-    var out = await fetchLive(payload, { retry: false, useBoot: false, bg: false });
-    clearBoot();
-    if (cache) cache.clear();
-    return out;
+    if (cache) (cache.invalidateForWrite || cache.clear)(payload);
+    try {
+      return await fetchLive(payload, { retry: false, useBoot: false, bg: false });
+    } finally {
+      clearBoot();
+      if (cache) (cache.invalidateForWrite || cache.clear)(payload);
+    }
   }
 
   /**
@@ -266,7 +268,7 @@
    */
   function admin(action, extra, pin, opts) {
     var adm = { pin: pin ?? getPin(), device: getDevice() };
-    return call(Object.assign({ action: action, admin: adm }, extra || {}), opts);
+    return call(Object.assign({}, extra || {}, { action: action, admin: adm }), opts);
   }
 
   /**
@@ -278,7 +280,7 @@
    * @return {!Promise<!Object>} The answer.
    */
   function viewer(action, token, extra, opts) {
-    return call(Object.assign({ action: action, token: token }, extra || {}), opts);
+    return call(Object.assign({}, extra || {}, { action: action, token: token }), opts);
   }
 
   App.api = {

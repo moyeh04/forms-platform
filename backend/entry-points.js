@@ -67,18 +67,27 @@ function clearRegistryCache_() {
         SheetCache.invalidate(Constants.CACHE.SC_LISTS, Constants.PROPS.REV_LISTS);
         SheetCache.invalidate(Constants.CACHE.SC_CLIENTS, Constants.PROPS.REV_CLIENTS);
         SheetCache.bumpRevision(Constants.PROPS.REV_SLOTS);
+        SheetCache.bumpRevision(Constants.PROPS.REV_STATS);
       });
     });
   } catch (e) {
-    SheetCache.clearAll([
-      Constants.CACHE.SC_FORMS,
-      Constants.CACHE.SC_LISTS,
-      Constants.CACHE.SC_CLIENTS,
-    ]);
     try {
+      SheetCache.bumpRevision(Constants.PROPS.REV_FORMS);
+      SheetCache.bumpRevision(Constants.PROPS.REV_LISTS);
+      SheetCache.bumpRevision(Constants.PROPS.REV_CLIENTS);
       SheetCache.bumpRevision(Constants.PROPS.REV_SLOTS);
+      SheetCache.bumpRevision(Constants.PROPS.REV_STATS);
     } catch (err) {
       /* revision stays untouched when properties fail */
+    }
+    try {
+      SheetCache.clearAll([
+        Constants.CACHE.SC_FORMS,
+        Constants.CACHE.SC_LISTS,
+        Constants.CACHE.SC_CLIENTS,
+      ]);
+    } catch (err) {
+      /* revision bumps already invalidated every versioned entry */
     }
   }
 }

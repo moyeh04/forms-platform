@@ -12,11 +12,19 @@ var AdminSubmissionsController = (function () {
    */
   function submissions(req) {
     var form = FormsService.requireForm(req.slug || req.id);
-    return {
+    var out = {
       form: form,
       submissions: AdminSubmissionsService.adminRows(form, !!req.includeDeleted),
       transfers: TransfersView.adminTransfers(form),
     };
+    if (form.matching?.enabled) {
+      var match = MatchingService.matchList(form);
+      out.matching = {
+        requests: match.requests,
+        notRequested: match.notRequested,
+      };
+    }
+    return out;
   }
 
   /**

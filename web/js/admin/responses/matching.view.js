@@ -157,10 +157,17 @@
   R.matching = async function (form, host, page) {
     if (page?.matchState && host.childNodes.length) return;
     ui.clear(host);
+    var seeded = page?.seedMatching
+      ? {
+          requests: page.seedMatching.requests || [],
+          submissions: page.all || [],
+          notRequested: page.seedMatching.notRequested || [],
+        }
+      : null;
     var m = page?.matchState || {
       form: form,
       page: page || null,
-      data: null,
+      data: seeded,
       filter: "all",
       sel: null,
       note: "",

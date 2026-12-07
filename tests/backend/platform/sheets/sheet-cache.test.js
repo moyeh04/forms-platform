@@ -403,3 +403,168 @@ test(
     assert.notEqual(w.props.get("REV_SLOTS"), revBeforeDelete, "deleting form bumps REV_SLOTS");
   },
 );
+
+test(
+  "SheetCache: admin form stats cache uses 0 Sheets RPCs with zero PII, " +
+    "invalidates on writes, and registry entries use 30-minute TTL",
+  () => {
+    const w = boot();
+    const team = w.admin({
+      action: "admin.forms.create",
+      type: "team_registration",
+      title: "Stats Teams",
+      term: "Fall 2027",
+    }).form;
+    const updated = w.admin({
+      action: "admin.forms.update",
+      id: team.id,
+      patch: {
+        status: "open",
+        progress: {
+          milestones: [{ id: "m1", label: { en: "Proposal", ar: "المقترح" } }],
+        },
+      },
+    });
+    assert.equal(updated.ok, true);
+    const sub = w.api({
+      action: "submit",
+      slug: team.slug,
+      data: {
+        team_size: "2",
+        email: "secret-student@example.com",
+        leader_name: "أحمد محمد محمود أحمد",
+        leader_code: "4231111",
+        phone: "01012345678",
+        major: "حاسبات",
+        level: "صفر / الأولى",
+        section: "4C-TH1",
+        curriculum: "2020",
+        members: [
+          {
+            name: "سارة خالد حسن علي",
+            phone: "01112345678",
+            code: "4231112",
+            level: "صفر / الأولى",
+            curriculum: "2020",
+            section: "4C-TH1",
+          },
+        ],
+        title: "Secret Project Title",
+      },
+    });
+    assert.equal(sub.ok, true);
+
+    const statsKey = "sc:stats:" + team.id;
+    const cold = w.admin({ action: "admin.forms.get", id: team.slug });
+    assert.equal(cold.ok, true);
+    assert.deepEqual(cold.teamSizes, { 2: 1 });
+    assert.deepEqual(cold.progressMarks, {});
+    assert.equal(w.cache.has(statsKey), true);
+    const rawStats = w.cache.get(statsKey).v;
+    assert.equal(rawStats.includes("4231111"), false, "zero student codes in stats cache");
+    assert.equal(rawStats.includes("secret-student"), false, "zero emails in stats cache");
+    assert.equal(rawStats.includes("01012345678"), false, "zero phones in stats cache");
+    assert.equal(rawStats.includes("أحمد"), false, "zero names in stats cache");
+
+    // Warm admin.forms.get does 0 Sheets reads and opens 0 spreadsheets.
+    w.resetMetrics();
+    const warm = w.admin({ action: "admin.forms.get", id: team.slug });
+    assert.equal(warm.ok, true);
+    assert.deepEqual(warm.teamSizes, { 2: 1 });
+    assert.equal(w.metrics.openById, 0, "warm admin.forms.get opens 0 spreadsheets");
+    assert.equal(w.metrics.getValues, 0, "warm admin.forms.get reads 0 Sheets ranges");
+
+    // Forms/Lists survive 20 minutes while Clients and stats stay bounded to 3 minutes.
+    w.admin({ action: "admin.clients.list" });
+    assert.ok(w.call("SheetCache.getJson", "sc:clients"), "clients cached after read");
+    w.setNow(w.nowMs + 190 * 1000);
+    assert.equal(w.call("SheetCache.getJson", statsKey), null, "stats expire after 180s");
+    assert.equal(w.call("SheetCache.getJson", "sc:clients"), null, "clients expire after 180s");
+    assert.ok(w.call("SheetCache.getJson", "sc:forms"), "registry forms stay cached past 180s");
+    assert.ok(w.call("SheetCache.getJson", "sc:lists"), "registry lists stay cached past 180s");
+    w.setNow(w.nowMs + 1700 * 1000);
+    assert.equal(w.call("SheetCache.getJson", "sc:forms"), null, "registry forms expire at 1800s");
+
+    // Progress mark immediately invalidates sc:stats:<formId> and updates progressMarks.
+    w.admin({ action: "admin.forms.get", id: team.slug });
+    assert.equal(w.cache.has(statsKey), true);
+    const revBeforeMark = w.props.get("REV_STATS");
+    const marked = w.admin({
+      action: "admin.progress.mark",
+      slug: team.slug,
+      submissionId: sub.id,
+      milestone: "m1",
+      state: "submitted",
+    });
+    assert.equal(marked.ok, true);
+    assert.equal(w.cache.has(statsKey), false, "progress mark invalidates stats cache");
+    assert.notEqual(w.props.get("REV_STATS"), revBeforeMark, "progress mark bumps REV_STATS");
+    assert.deepEqual(w.admin({ action: "admin.forms.get", id: team.slug }).progressMarks, {
+      m1: 1,
+    });
+
+    // onEdit and busy-lock fallback bump every registry revision including REV_STATS.
+    const revBeforeEdit = w.props.get("REV_STATS");
+    w.call("onEdit");
+    assert.notEqual(w.props.get("REV_STATS"), revBeforeEdit, "onEdit bumps REV_STATS");
+    const beforeBusy = {
+      forms: w.props.get("REV_FORMS"),
+      lists: w.props.get("REV_LISTS"),
+      clients: w.props.get("REV_CLIENTS"),
+      stats: w.props.get("REV_STATS"),
+    };
+    w.lock.busy = true;
+    try {
+      w.call("onChange");
+    } finally {
+      w.lock.busy = false;
+    }
+    assert.notEqual(w.props.get("REV_FORMS"), beforeBusy.forms, "busy fallback bumps REV_FORMS");
+    assert.notEqual(w.props.get("REV_LISTS"), beforeBusy.lists, "busy fallback bumps REV_LISTS");
+    assert.notEqual(
+      w.props.get("REV_CLIENTS"),
+      beforeBusy.clients,
+      "busy fallback bumps REV_CLIENTS",
+    );
+    assert.notEqual(w.props.get("REV_STATS"), beforeBusy.stats, "busy fallback bumps REV_STATS");
+
+    // setup() also bumps REV_STATS.
+    const revBeforeSetup = w.props.get("REV_STATS");
+    w.call("setup");
+    assert.notEqual(w.props.get("REV_STATS"), revBeforeSetup, "setup bumps REV_STATS");
+
+    // CacheService errors during onEdit never prevent all five REV_* bumps in fallback.
+    const beforeErr = {
+      forms: w.props.get("REV_FORMS"),
+      lists: w.props.get("REV_LISTS"),
+      clients: w.props.get("REV_CLIENTS"),
+      slots: w.props.get("REV_SLOTS"),
+      stats: w.props.get("REV_STATS"),
+    };
+    const origGetScriptCache = w.ctx.CacheService.getScriptCache;
+    w.ctx.CacheService.getScriptCache = () => ({
+      get: () => null,
+      getAll: () => ({}),
+      put: () => {},
+      putAll: () => {},
+      remove: () => {},
+      removeAll: () => {
+        throw new Error("cache quota");
+      },
+    });
+    try {
+      w.call("onEdit");
+    } finally {
+      w.ctx.CacheService.getScriptCache = origGetScriptCache;
+    }
+    assert.notEqual(w.props.get("REV_FORMS"), beforeErr.forms, "cache error still bumps REV_FORMS");
+    assert.notEqual(w.props.get("REV_LISTS"), beforeErr.lists, "cache error still bumps REV_LISTS");
+    assert.notEqual(
+      w.props.get("REV_CLIENTS"),
+      beforeErr.clients,
+      "cache error still bumps REV_CLIENTS",
+    );
+    assert.notEqual(w.props.get("REV_SLOTS"), beforeErr.slots, "cache error still bumps REV_SLOTS");
+    assert.notEqual(w.props.get("REV_STATS"), beforeErr.stats, "cache error still bumps REV_STATS");
+  },
+);

@@ -22,6 +22,9 @@
       res = await App.api.admin("admin.login", null, v.pin.value);
       App.api.setDevice(res.device);
       App.api.setPin(v.pin.value);
+      if (Array.isArray(res.forms)) {
+        A.seed("admin.forms.list", null, { ok: true, forms: res.forms });
+      }
       A.render();
     } catch (ex) {
       if (ex.code === "locked") {

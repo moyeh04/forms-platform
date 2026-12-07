@@ -44,6 +44,9 @@ const RPC_BUDGETS = {
   },
   lookup: { openById: 1, getValues: 1, formatOps: 0, lockWait: 1, propsGetAll: 2 },
   warmFormsList: { openById: 0, getValues: 0, formatOps: 0, lockWait: 1, propsGetAll: 1 },
+  warmFormsGet: { openById: 0, getValues: 0, formatOps: 0, lockWait: 1, propsGetAll: 1 },
+  warmClientsList: { openById: 0, getValues: 0, formatOps: 0, lockWait: 1, propsGetAll: 1 },
+  warmListsGet: { openById: 0, getValues: 0, formatOps: 0, lockWait: 1, propsGetAll: 1 },
   warmSubmissions: { openById: 1, getValues: 1, formatOps: 0, lockWait: 1, propsGetAll: 1 },
   warmViewerOpen: { openById: 1, getValues: 1, formatOps: 0, lockWait: 1, lockHoldOps: 4 },
   extendKeys: { openById: 1, getValues: 3, setValues: 2, lockHoldOps: 8 },
@@ -285,13 +288,16 @@ test("Performance: published site bundles and Code.gs stay within asset budgets"
 });
 
 test("Performance: core backend endpoints stay within Sheets and lock RPC budgets", () => {
-  const { w, admin, resForm, teamForm, sampleKey, client } = seedPerfWorld();
-  // Warm SheetCache entries for Forms, Lists, and Clients.
+  const { w, admin, resForm, teamForm, waForm, sampleKey, client } = seedPerfWorld();
+  // Warm SheetCache entries for Forms, Lists, Clients, and per-form stats.
   assert.equal(w.api({ action: "getForm", slug: resForm.slug }).ok, true);
   assert.equal(
     w.api({ action: "viewer.open", token: client.token, accessKey: client.accessKey }).ok,
     true,
   );
+  assert.equal(admin({ action: "admin.forms.get", id: resForm.slug }).ok, true);
+  assert.equal(admin({ action: "admin.forms.get", id: teamForm.slug }).ok, true);
+  assert.equal(admin({ action: "admin.forms.get", id: waForm.slug }).ok, true);
 
   w.resetMetrics();
   assert.equal(w.api({ action: "getForm", slug: resForm.slug }).ok, true);
@@ -300,6 +306,18 @@ test("Performance: core backend endpoints stay within Sheets and lock RPC budget
   w.resetMetrics();
   assert.equal(w.api({ action: "getForm", slug: teamForm.slug }).ok, true);
   assertWithin("warm getForm (team)", w.metrics, RPC_BUDGETS.warmGetFormTeam);
+
+  w.resetMetrics();
+  assert.equal(admin({ action: "admin.forms.get", id: teamForm.slug }).ok, true);
+  assertWithin("warm admin.forms.get (team)", w.metrics, RPC_BUDGETS.warmFormsGet);
+
+  w.resetMetrics();
+  assert.equal(admin({ action: "admin.forms.get", id: resForm.slug }).ok, true);
+  assertWithin("warm admin.forms.get (reservation)", w.metrics, RPC_BUDGETS.warmFormsGet);
+
+  w.resetMetrics();
+  assert.equal(admin({ action: "admin.forms.get", id: waForm.slug }).ok, true);
+  assertWithin("warm admin.forms.get (whatsapp)", w.metrics, RPC_BUDGETS.warmFormsGet);
 
   w.resetMetrics();
   const sub = w.api({
@@ -340,11 +358,43 @@ test("Performance: core backend endpoints stay within Sheets and lock RPC budget
   assert.equal(admin({ action: "admin.forms.list" }).ok, true);
   assertWithin("warm admin.forms.list", w.metrics, RPC_BUDGETS.warmFormsList);
 
+  const afterResGet = admin({ action: "admin.forms.get", id: resForm.slug });
+  assert.equal(afterResGet.ok, true);
+  assert.equal(
+    afterResGet.taken["week-1-sunday|11:00 - 11:30"],
+    1,
+    "submit invalidates cached slot counts",
+  );
+  assert.equal(
+    afterResGet.teammateCounts["0"],
+    SEED_TEAMS + 1,
+    "submit invalidates cached form stats",
+  );
+
+  w.resetMetrics();
+  const clientsRes = admin({ action: "admin.clients.list" });
+  assert.equal(clientsRes.ok, true);
+  assert.equal(Array.isArray(clientsRes.forms), true);
+  assertWithin("warm admin.clients.list", w.metrics, RPC_BUDGETS.warmClientsList);
+
+  w.resetMetrics();
+  const listsRes = admin({ action: "admin.lists.get" });
+  assert.equal(listsRes.ok, true);
+  assert.equal(Array.isArray(listsRes.forms), true);
+  assertWithin("warm admin.lists.get", w.metrics, RPC_BUDGETS.warmListsGet);
+
   w.resetMetrics();
   const subs = admin({ action: "admin.submissions", slug: teamForm.slug });
   assert.equal(subs.ok, true);
   assert.equal(subs.form.slug, teamForm.slug);
   assertWithin("warm admin.submissions", w.metrics, RPC_BUDGETS.warmSubmissions);
+
+  w.resetMetrics();
+  const waSubs = admin({ action: "admin.submissions", slug: waForm.slug });
+  assert.equal(waSubs.ok, true);
+  assert.equal(waSubs.form.slug, waForm.slug);
+  assert.ok(Array.isArray(waSubs.matching.requests), "WhatsApp submissions includes matching");
+  assertWithin("warm admin.submissions (whatsapp)", w.metrics, RPC_BUDGETS.warmSubmissions);
 
   w.resetMetrics();
   const opened = w.api({
@@ -432,5 +482,63 @@ test("Performance: viewer and admin Responses boot in one API round-trip", async
     calls,
     ["admin.submissions"],
     "admin Responses loads form and submissions in one call",
+  );
+});
+
+test("Performance: admin login, Clients, Lists, WhatsApp boot in one call", async (t) => {
+  const { w, waForm } = seedPerfWorld();
+  const calls = [];
+  const origApi = w.api;
+  w.api = (body) => {
+    calls.push(body.action);
+    return origApi(body);
+  };
+
+  // 1. Login paints the Forms list in a single admin.login call.
+  const loginDom = await openPage("admin.html", w, { hash: "#/" });
+  t.after(() => loginDom.window.close());
+  await loginDom.window.App.admin.start();
+  await settle(4);
+  const lh = helpers(loginDom.window);
+  calls.length = 0;
+  lh.type("#pin", PIN);
+  lh.submitForm("form");
+  await settle(10);
+  assert.deepEqual(calls, ["admin.login"], "login renders Forms list in one round-trip");
+  assert.ok(loginDom.window.document.querySelector(".card"), "form cards rendered after login");
+
+  // 2. Clients loads in one call and seeds admin.forms.list for instant Forms nav.
+  const clientsDom = await openPage("admin.html", w, { hash: "#/clients" });
+  t.after(() => clientsDom.window.close());
+  clientsDom.window.App.api.setPin(PIN);
+  calls.length = 0;
+  await clientsDom.window.App.admin.start();
+  await settle(8);
+  assert.deepEqual(calls, ["admin.clients.list"], "Clients loads in one round-trip");
+  calls.length = 0;
+  clientsDom.window.location.hash = "#/";
+  await settle(8);
+  assert.deepEqual(calls, [], "returning to Forms reuses inline-seeded forms list");
+
+  // 3. Lists loads in one call and seeds admin.forms.list.
+  const listsDom = await openPage("admin.html", w, { hash: "#/lists" });
+  t.after(() => listsDom.window.close());
+  listsDom.window.App.api.setPin(PIN);
+  calls.length = 0;
+  await listsDom.window.App.admin.start();
+  await settle(8);
+  assert.deepEqual(calls, ["admin.lists.get"], "Lists loads in one round-trip");
+
+  // 4. WhatsApp Responses loads submissions + matching in one call.
+  const waDom = await openPage("admin.html", w, { hash: `#/f/${waForm.slug}` });
+  t.after(() => waDom.window.close());
+  waDom.window.App.api.setPin(PIN);
+  calls.length = 0;
+  await waDom.window.App.admin.start();
+  await settle(10);
+  assert.deepEqual(
+    calls,
+    ["admin.submissions"],
+    "WhatsApp Responses hydrates matching inline in one round-trip",
   );
 });

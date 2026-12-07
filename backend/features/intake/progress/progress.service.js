@@ -84,21 +84,6 @@ var ProgressService = (function () {
   }
 
   /**
-   * Counts the teams with a mark on each milestone, so the Setup tab can
-   * say what a change of milestones hides.
-   *
-   * @param {!Object} form The form.
-   * @return {!Object<string, number>} The counts, by milestone id.
-   */
-  function markCounts_(form) {
-    return Rules.markCounts(
-      ResponsesRepository.readResponses(form).map(function (r) {
-        return r.progress;
-      }),
-    );
-  }
-
-  /**
    * Gives a team its progress with its key, even an expired one: the marks
    * are only read, and the answers stay behind a key that still works.
    *
@@ -113,5 +98,5 @@ var ProgressService = (function () {
     return Rules.studentProgress(form, r.progress);
   }
 
-  return { mark: mark_, markCounts: markCounts_, mine: mine_ };
+  return { mark: mark_, mine: mine_ };
 })();

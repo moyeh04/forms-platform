@@ -148,6 +148,13 @@ var TransfersView = (function () {
    * @return {!Array<!Object>} The requests.
    */
   function adminTransfers(form) {
+    if (
+      form.type === FormType.RESERVATION ||
+      form.type === FormType.WHATSAPP_REGISTRATION ||
+      !Rules.fieldByRole(form, "members")
+    ) {
+      return [];
+    }
     var waiting = TransfersRepository.readTransfers(form).filter(function (t) {
       return t.status === "pending";
     });

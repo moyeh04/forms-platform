@@ -40,7 +40,7 @@
       { class: "form-tabs", "aria-label": "Parts of this form" },
       ids.map(function (id) {
         var href = "#/f/" + encodeURIComponent(form.slug) + (id === "responses" ? "" : "/" + id);
-        return h(
+        var link = h(
           "a",
           {
             href: href,
@@ -55,6 +55,12 @@
             ? h("span", { class: "tab-alert", title: "Needs your attention" }, "!")
             : null,
         );
+        if (id !== active) {
+          if (id === "responses") A.bindPrefetch(link, "admin.submissions", { slug: form.slug });
+          else if (active === "responses")
+            A.bindPrefetch(link, "admin.forms.get", { id: form.slug });
+        }
+        return link;
       }),
     );
   };

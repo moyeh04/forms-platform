@@ -77,9 +77,9 @@ the lock.
 
 ### Sign in
 
-| Action        | Lock | Writes                                                                                                                                                                                                                                                                                                             |
-| ------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `admin.login` | no   | Says whether the PIN is right. Answers `device`, the browser's trusted-device pass: the one `admin.device` carried when it is known, otherwise a new one stored as `admin_device:<hash>`. Every admin request may send `admin.device`; see [SECURITY.md](SECURITY.md) for the `locked` and `device_locked` answers |
+| Action        | Lock | Writes                                                                                                                                                                                                                                                                                                                                                                                  |
+| ------------- | ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `admin.login` | no   | Says whether the PIN is right. Answers `device`, the browser's trusted-device pass (the one `admin.device` carried when known, otherwise a new one stored as `admin_device:<hash>`), and `forms` so the dashboard can render the Forms list in one round-trip. Every admin request may send `admin.device`; see [SECURITY.md](SECURITY.md) for the `locked` and `device_locked` answers |
 
 ### Forms
 
@@ -95,19 +95,19 @@ the lock.
 
 ### Lists
 
-| Action               | Lock | Writes                                                            |
-| -------------------- | ---- | ----------------------------------------------------------------- |
-| `admin.lists.get`    | no   | Nothing                                                           |
-| `admin.lists.set`    | yes  | The values of one list, in the Lists tab                          |
-| `admin.lists.create` | yes  | A new list and its name and kind in the `_info` row               |
-| `admin.lists.rename` | yes  | The name of a list in the `_info` row                             |
-| `admin.lists.delete` | yes  | Removes a list no form asks for, and its entry in the `_info` row |
+| Action               | Lock | Writes                                                                                         |
+| -------------------- | ---- | ---------------------------------------------------------------------------------------------- |
+| `admin.lists.get`    | no   | Nothing. Returns `lists`, `info`, and `forms` inline so the Lists page loads in one round-trip |
+| `admin.lists.set`    | yes  | The values of one list, in the Lists tab                                                       |
+| `admin.lists.create` | yes  | A new list and its name and kind in the `_info` row                                            |
+| `admin.lists.rename` | yes  | The name of a list in the `_info` row                                                          |
+| `admin.lists.delete` | yes  | Removes a list no form asks for, and its entry in the `_info` row                              |
 
 ### Registrations
 
 | Action                      | Lock | Writes                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      |
 | --------------------------- | ---- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `admin.submissions`         | no   | Nothing. Returns the `form`, its registrations with their team numbers and their `progress`, and the member requests that wait                                                                                                                                                                                                                                                                                                                                                                                                              |
+| `admin.submissions`         | no   | Nothing. Returns the `form`, its registrations with their team numbers and their `progress`, the member requests that wait, and (when WhatsApp matching is on) `matching` (`requests` and `notRequested`) so WhatsApp forms load in one round-trip                                                                                                                                                                                                                                                                                          |
 | `admin.submission.update`   | yes  | The status, the review steps or the answers of one registration. Marks the views                                                                                                                                                                                                                                                                                                                                                                                                                                                            |
 | `admin.submission.delete`   | yes  | Marks the row deleted and clears its key; closes its member requests. Marks the views                                                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | `admin.submission.key`      | no   | Nothing. Opens the sealed copy of a student's key                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
@@ -121,7 +121,7 @@ the lock.
 
 | Action                     | Lock | Writes                                                                                                                                                                                                                                             |
 | -------------------------- | ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `admin.clients.list`       | no   | Nothing                                                                                                                                                                                                                                            |
+| `admin.clients.list`       | no   | Nothing. Returns `clients` and `forms` inline so the Clients page loads in one round-trip                                                                                                                                                          |
 | `admin.clients.create`     | yes  | A new row in the Clients tab, with `showSizeAlerts` on unless sent `false` and `progress` (`hidden`, `see` or `mark`) `see` unless sent. The token and the access key are returned once; only their hashes and a sealed copy of the key are stored |
 | `admin.clients.update`     | yes  | The name, forms, hidden columns, review rights, whether it shows the warnings about small teams (`showSizeAlerts`), end date or on/off state of a link                                                                                             |
 | `admin.clients.regenerate` | yes  | A new token for a link; the old address stops working                                                                                                                                                                                              |

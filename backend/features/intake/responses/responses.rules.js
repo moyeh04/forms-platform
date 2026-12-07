@@ -188,53 +188,69 @@ var ResponsesRules = (function () {
   }
 
   /**
-   * Counts the saved responses that give each number.
+   * Computes non-PII admin summary counters (`teamSizes`, `teammateCounts`,
+   * `progressMarks`) in a single pass over live responses.
    *
    * @param {!Object} form The form.
-   * @param {function(!Object): number} numberOf Reads the number of one
-   *     response.
-   * @return {!Object<string, number>} The count of each number, such as
-   *     `{ "3": 2, "5": 7 }`.
+   * @param {?Object} sizeField The `team_size` field, or null.
+   * @param {?Object} membersField The reservation `members` field, or null.
+   * @param {boolean} trackProgress True for team registration forms.
+   * @return {!Object} Non-PII integer bucket maps for the form editor.
    */
-  function countResponses_(form, numberOf) {
-    var counts = {};
-    ResponsesRepository.readResponses(form).forEach(function (r) {
-      var n = numberOf(r);
-      counts[n] = (counts[n] || 0) + 1;
+  function countFormStats_(form, sizeField, membersField, trackProgress) {
+    var rows = ResponsesRepository.readResponses(form);
+    var out = {};
+    var sizes = sizeField ? {} : null;
+    var mates = membersField ? {} : null;
+    var marks = trackProgress ? [] : null;
+    rows.forEach(function (r) {
+      if (sizes) {
+        var n = parseInt(r.data[sizeField.id], 10) || 0;
+        sizes[n] = (sizes[n] || 0) + 1;
+      }
+      if (mates) {
+        var list = r.data[membersField.id];
+        var m = Array.isArray(list) ? list.length : 0;
+        mates[m] = (mates[m] || 0) + 1;
+      }
+      if (marks) marks.push(r.progress);
     });
-    return counts;
+    if (sizes) out.teamSizes = sizes;
+    if (mates) out.teammateCounts = mates;
+    if (marks) out.progressMarks = Rules.markCounts(marks);
+    return out;
   }
 
   /**
-   * Counts the saved teams of each size. A team with no size counts under 0.
+   * Reads non-PII admin summary counters for `admin.forms.get`, serving from
+   * revision-guarded `SheetCache` when unlocked and live Sheets inside locks.
    *
    * @param {!Object} form The form.
-   * @return {!Object<string, number>} The count of each size.
+   * @return {!Object} Zero or more of `teamSizes`, `teammateCounts`,
+   *     and `progressMarks`.
    */
-  function teamSizes_(form) {
-    var field = Rules.fieldByRole(form, "team_size");
-    return countResponses_(form, function (r) {
-      return parseInt(r.data[field.id], 10) || 0;
-    });
-  }
-
-  /**
-   * Counts the saved bookings with each number of teammates.
-   *
-   * @param {!Object} form The form.
-   * @return {!Object<string, number>} The count of each number.
-   */
-  function teammateCounts_(form) {
-    var field = Rules.fieldByRole(form, "members");
-    return countResponses_(form, function (r) {
-      var list = r.data[field.id];
-      return Array.isArray(list) ? list.length : 0;
+  function formStats_(form) {
+    var sizeField = Rules.fieldByRole(form, "team_size");
+    var membersField =
+      form.type === FormType.RESERVATION ? Rules.fieldByRole(form, "members") : null;
+    var trackProgress = form.type === FormType.TEAM_REGISTRATION;
+    if (!sizeField && !membersField && !trackProgress) return {};
+    return RequestMemo.getTable(ResponsesRepository.STATS_MEMO_PREFIX + form.sheetId, function () {
+      var cacheable = !Lock.isLocked() && !!form.id;
+      var key = cacheable ? Constants.CACHE.SC_STATS_PREFIX + form.id : "";
+      var rev = cacheable ? SheetCache.readRevision(Constants.PROPS.REV_STATS) : "";
+      if (cacheable) {
+        var cached = SheetCache.getVersioned(key, rev);
+        if (cached) return cached;
+      }
+      var stats = countFormStats_(form, sizeField, membersField, trackProgress);
+      if (cacheable) SheetCache.putVersioned(key, Constants.PROPS.REV_STATS, rev, stats);
+      return stats;
     });
   }
 
   return {
-    teamSizes: teamSizes_,
-    teammateCounts: teammateCounts_,
+    formStats: formStats_,
     assertAcceptingSubmissions: assertAcceptingSubmissions_,
     checkLimits: checkLimits_,
   };

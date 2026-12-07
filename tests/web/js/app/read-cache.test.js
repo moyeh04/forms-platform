@@ -504,3 +504,231 @@ test(
     assert.equal(dom.window.localStorage.getItem(prefix + "tampered"), null);
   },
 );
+
+test(
+  "Read cache: seeding, isFresh, 5-minute SWR window, " + "and scoped write invalidation",
+  async (t) => {
+    const { w, form } = bootReservation();
+    const other = w.admin({
+      action: "admin.forms.create",
+      type: "team_registration",
+      title: "Other Teams",
+      term: "Fall 2027",
+    }).form;
+    const dom = await openPage("admin.html", w);
+    t.after(() => dom.window.close());
+    const { api, readCache: rc } = dom.window.App;
+    api.setPin("4321");
+
+    let clock = dom.window.Date.now();
+    const realNow = dom.window.Date.now;
+    dom.window.Date.now = () => clock;
+    t.after(() => {
+      dom.window.Date.now = realNow;
+    });
+
+    const calls = [];
+    let releaseSubBg;
+    dom.window.fetch = async (_url, opts) => {
+      const body = JSON.parse(opts.body);
+      calls.push(body.action + ":" + (body.slug || body.id || ""));
+      if (body.action === "admin.submissions" && body.slug === form.slug && releaseSubBg === null) {
+        return {
+          json: () =>
+            new Promise((r) => {
+              releaseSubBg = () => r(w.api(body));
+            }),
+        };
+      }
+      return { json: async () => w.api(body) };
+    };
+
+    const adm = { pin: "4321", device: "" };
+    const listPayload = { action: "admin.forms.list", admin: adm };
+    assert.equal(rc.isFresh(listPayload), false);
+    rc.seed(listPayload, { ok: true, forms: [form, other] });
+    assert.equal(rc.isFresh(listPayload), true);
+    const seeded = await api.admin("admin.forms.list");
+    assert.equal(seeded.forms.length, 2);
+    assert.equal(calls.length, 0, "seeded admin.forms.list serves without network");
+
+    // Warm submissions for both forms and clients list.
+    await api.admin("admin.submissions", { slug: form.slug });
+    await api.admin("admin.submissions", { slug: other.slug });
+    await api.admin("admin.clients.list");
+    assert.equal(calls.length, 3);
+
+    // Editing a client invalidates only admin.clients.list, keeping forms & submissions warm.
+    calls.length = 0;
+    await api.admin("admin.clients.create", { name: "Prof", forms: [form.slug], withKey: false });
+    await api.admin("admin.forms.list");
+    await api.admin("admin.submissions", { slug: form.slug });
+    await api.admin("admin.clients.list");
+    assert.deepEqual(
+      calls,
+      ["admin.clients.create:", "admin.clients.list:"],
+      "client write invalidates only admin.clients.list",
+    );
+
+    // Editing a submission on form A invalidates form A but keeps forms list and form B warm.
+    // Also cancels any in-flight SWR onFresh for form A.
+    clock += rc.FRESH_TTL_MS + 1000;
+    let staleOnFresh = 0;
+    releaseSubBg = null;
+    await api.admin("admin.submissions", { slug: form.slug }, undefined, {
+      onFresh: () => staleOnFresh++,
+    });
+    await settle(2);
+    assert.equal(typeof releaseSubBg, "function", "stale hit triggered background SWR");
+
+    calls.length = 0;
+    await assert.rejects(
+      () =>
+        api.admin("admin.submission.update", {
+          slug: form.slug,
+          submissionId: "missing",
+          patch: { status: "done" },
+        }),
+      (e) => e.code === "submission_not_found",
+    );
+    releaseSubBg();
+    await settle(4);
+    assert.equal(staleOnFresh, 0, "scoped write invalidation suppressed stale onFresh");
+
+    // 4 minutes later (< 5m STALE_TTL_MS), form B and forms list still hit SWR immediately.
+    clock += 200000;
+    calls.length = 0;
+    const staleOther = await api.admin("admin.submissions", { slug: other.slug });
+    assert.equal(staleOther.ok, true, "entry within 5-minute stale window serves immediately");
+    await settle(4);
+    assert.deepEqual(
+      calls,
+      ["admin.submissions:" + other.slug],
+      "stale hit revalidates in background",
+    );
+
+    // Non-mutating reads/exports keep warm caches intact; ID-addressed writes still invalidate.
+    calls.length = 0;
+    rc.seed(listPayload, { ok: true, forms: [form, other] });
+    const newerAt = rc.fetchedAt(listPayload);
+    rc.seed(listPayload, { ok: true, forms: [form] }, newerAt - 5000);
+    rc.seed(listPayload, { ok: true, forms: [form] }, Number.NaN);
+    assert.equal(
+      (await api.admin("admin.forms.list")).forms.length,
+      2,
+      "older or non-finite companion timestamp cannot overwrite newer cache entry",
+    );
+    rc.invalidateForWrite({ action: "admin.keys.list", slug: other.slug });
+    rc.invalidateForWrite({ action: "admin.submission.key", slug: other.slug });
+    rc.invalidateForWrite({ action: "admin.clients.showKey" });
+    rc.invalidateForWrite({ action: "admin.print.teamList", slug: other.slug });
+    rc.invalidateForWrite({ action: "admin.download.team", slug: other.slug });
+    rc.invalidateForWrite({ action: "admin.views.rebuild", slug: other.slug });
+    assert.equal(
+      rc.isFresh({ action: "admin.submissions", slug: other.slug, admin: adm }),
+      true,
+      "non-mutating actions keep form cache warm",
+    );
+    rc.invalidateForWrite({ action: "admin.submission.delete", id: other.id });
+    assert.equal(
+      rc.isFresh({ action: "admin.submissions", slug: other.slug, admin: adm }),
+      false,
+      "ID-addressed form write invalidates slug-keyed cache entry",
+    );
+
+    // Backward clock jumps invalidate future-dated entries instead of treating them as fresh.
+    clock -= 5000;
+    assert.equal(rc.isFresh(listPayload), false, "negative age is never treated as fresh");
+  },
+);
+
+test("Hover prefetch: single-flight cap, auth pause, touch and detached guards", async (t) => {
+  const { w } = bootReservation();
+  const dom = await openPage("admin.html", w);
+  t.after(() => dom.window.close());
+  const { api, admin } = dom.window.App;
+  api.setPin("4321");
+
+  const pending = [];
+  const calls = [];
+  dom.window.fetch = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    calls.push(body.action);
+    return new Promise((resolve) => {
+      pending.push(() => resolve({ json: async () => w.api(body) }));
+    });
+  };
+
+  // Single-flight cap: second prefetch while first is in flight is skipped.
+  admin.prefetch("admin.clients.list");
+  admin.prefetch("admin.lists.get");
+  await settle(2);
+  assert.deepEqual(calls, ["admin.clients.list"], "at most one hover prefetch in flight");
+  pending.shift()();
+  await settle(4);
+
+  // bindPrefetch ignores touch pointers and detached elements, and honors A.unsaved.
+  calls.length = 0;
+  const link = dom.window.document.createElement("a");
+  dom.window.document.body.appendChild(link);
+  admin.bindPrefetch(link, "admin.lists.get");
+  const touchEv = new dom.window.Event("pointerenter");
+  Object.defineProperty(touchEv, "pointerType", { value: "touch" });
+  link.dispatchEvent(touchEv);
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepEqual(calls, [], "touch pointerenter never triggers hover prefetch");
+
+  const mouseEv = new dom.window.Event("pointerenter");
+  Object.defineProperty(mouseEv, "pointerType", { value: "mouse" });
+  link.dispatchEvent(mouseEv);
+  link.remove();
+  await new Promise((r) => setTimeout(r, 150));
+  assert.deepEqual(calls, [], "detached link never triggers hover prefetch");
+
+  // Stale SWR entries stay strictly single-flight and keep cached data available on click.
+  let clock = dom.window.Date.now();
+  const realNow = dom.window.Date.now;
+  dom.window.Date.now = () => clock;
+  t.after(() => {
+    dom.window.Date.now = realNow;
+  });
+  const rc = dom.window.App.readCache;
+  admin.seed("admin.forms.list", null, { ok: true, forms: [] });
+  admin.seed("admin.clients.list", null, { ok: true, clients: [], forms: [] });
+  admin.seed("admin.lists.get", null, { ok: true, lists: {}, info: {}, forms: [] });
+  clock += rc.FRESH_TTL_MS + 1000;
+  calls.length = 0;
+  pending.length = 0;
+  admin.prefetch("admin.forms.list");
+  admin.prefetch("admin.clients.list");
+  admin.prefetch("admin.lists.get");
+  await settle(2);
+  assert.deepEqual(
+    calls,
+    ["admin.forms.list"],
+    "stale-window hover prefetches stay single-flight while network POST is pending",
+  );
+  pending.shift()();
+  await settle(4);
+
+  // Rotated PIN on stale entries sends at most one bad_pin, logs out, and pauses further hovers.
+  w.call("setAdminPin", "9999");
+  clock += rc.FRESH_TTL_MS + 1000;
+  calls.length = 0;
+  pending.length = 0;
+  admin.prefetch("admin.forms.list");
+  admin.prefetch("admin.clients.list");
+  admin.prefetch("admin.lists.get");
+  await settle(2);
+  assert.deepEqual(
+    calls,
+    ["admin.forms.list"],
+    "stale hover sweep after PIN rotation sends at most one request before settling",
+  );
+  pending.shift()();
+  await settle(6);
+  assert.equal(api.getPin(), "", "bad_pin signs tab out immediately");
+  admin.prefetch("admin.clients.list");
+  await settle(2);
+  assert.equal(calls.length, 1, "subsequent hover prefetches stay suppressed");
+});

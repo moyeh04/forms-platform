@@ -6,6 +6,102 @@
   "use strict";
 
   var A = App.admin;
+  var HOVER_PREFETCH_MS = 120;
+  var prefetchBusy = false;
+  var prefetchPaused = false;
+
+  /**
+   * Builds an admin read payload without allowing `extra` to shadow `action`
+   * or `admin`.
+   *
+   * @param {string} action The action name.
+   * @param {?Object=} extra Optional request fields.
+   * @return {?Object} Payload with active PIN and device, or null signed out.
+   */
+  function adminPayload(action, extra) {
+    var pin = App.api.getPin();
+    if (!pin) return null;
+    var adm = { pin: pin, device: App.api.getDevice() };
+    return Object.assign({}, extra || {}, { action: action, admin: adm });
+  }
+
+  /**
+   * Seeds the in-memory read cache for an admin action using the active PIN.
+   *
+   * @param {string} action The action name.
+   * @param {?Object} extra Request fields, or null.
+   * @param {?Object} data The response snapshot to cache.
+   * @param {number=} at Optional source fetch timestamp in ms.
+   */
+  A.seed = function (action, extra, data, at) {
+    var payload = adminPayload(action, extra);
+    if (!payload || !data || !App.readCache?.seed) return;
+    if (at === undefined) prefetchPaused = false;
+    App.readCache.seed(payload, data, at);
+  };
+
+  /**
+   * Returns the cached fetch timestamp of an admin read in ms, or 0 if absent.
+   *
+   * @param {string} action The action name.
+   * @param {?Object=} extra Request fields.
+   * @return {number} Cached timestamp in ms, or 0.
+   */
+  A.fetchedAt = function (action, extra) {
+    var payload = adminPayload(action, extra);
+    return payload && App.readCache?.fetchedAt ? App.readCache.fetchedAt(payload) : 0;
+  };
+
+  /**
+   * Warms the in-memory read cache for one admin read at a time when it is
+   * neither fresh nor in flight, pausing automatically after auth failures.
+   *
+   * @param {string} action The action name.
+   * @param {?Object=} extra Request fields.
+   */
+  A.prefetch = function (action, extra) {
+    if (A.unsaved || prefetchBusy || prefetchPaused || !App.readCache?.isRead(action)) return;
+    var payload = adminPayload(action, extra);
+    if (!payload || App.readCache.isFresh(payload)) return;
+    prefetchBusy = true;
+    void A.call(action, extra, { waitRefresh: true })
+      .catch(function () {})
+      .finally(function () {
+        prefetchBusy = false;
+      });
+  };
+
+  /**
+   * Attaches debounced pointer-hover intent prefetching to a navigation link.
+   *
+   * @param {!Element} el The link element.
+   * @param {string} action The admin action to warm.
+   * @param {?Object=} extra Optional request fields.
+   * @return {!Element} The same element.
+   */
+  A.bindPrefetch = function (el, action, extra) {
+    var timer = 0;
+
+    /** Cancels a queued hover prefetch when the pointer leaves or clicks. */
+    function cancel() {
+      if (!timer) return;
+      window.clearTimeout(timer);
+      timer = 0;
+    }
+
+    el.addEventListener("pointerenter", function (e) {
+      if (e.pointerType && e.pointerType !== "mouse" && e.pointerType !== "pen") return;
+      cancel();
+      if (typeof window.setTimeout !== "function") return;
+      timer = window.setTimeout(function () {
+        timer = 0;
+        if (el.isConnected) A.prefetch(action, extra);
+      }, HOVER_PREFETCH_MS);
+    });
+    el.addEventListener("pointerleave", cancel);
+    el.addEventListener("pointerdown", cancel);
+    return el;
+  };
 
   /**
    * Calls an admin action. A wrong PIN signs this window out. A lock is
@@ -18,12 +114,16 @@
    */
   A.call = async function (action, extra, opts) {
     try {
-      return await App.api.admin(action, extra, undefined, opts);
+      var res = await App.api.admin(action, extra, undefined, opts);
+      prefetchPaused = false;
+      return res;
     } catch (e) {
       if (e.code === "bad_pin") {
+        prefetchPaused = true;
         App.api.setPin("");
         A.start();
       } else if (e.code === "locked" || e.code === "device_locked") {
+        prefetchPaused = true;
         if (App.readCache) App.readCache.clear();
         if (App.api.clearBoot) App.api.clearBoot();
       }
@@ -35,9 +135,11 @@
     App.api.onAuthError(function (e, info) {
       if (!info?.background) return;
       if (e.code === "bad_pin" && App.api.getPin()) {
+        prefetchPaused = true;
         App.api.setPin("");
         A.start();
       } else if (e.code === "locked" || e.code === "device_locked") {
+        prefetchPaused = true;
         if (App.readCache) App.readCache.clear();
         A.fail(e);
       }

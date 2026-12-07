@@ -62,7 +62,7 @@ var ListsRepository = (function () {
       var sh = listsSheet_();
       var rows = sh ? Table.readTable(sh, COLS_) : [];
       if (sh && !Lock.isLocked()) {
-        SheetCache.putVersioned(Constants.CACHE.SC_LISTS, Constants.PROPS.REV_LISTS, rev, rows);
+        SheetCache.putLongVersioned(Constants.CACHE.SC_LISTS, Constants.PROPS.REV_LISTS, rev, rows);
       }
       return rows;
     });

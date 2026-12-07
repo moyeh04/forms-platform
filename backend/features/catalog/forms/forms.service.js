@@ -232,16 +232,7 @@ var FormsService = (function () {
         return { id: s.id, title: s.title, term: FormMetadata.slug(s) };
       });
     }
-    if (Rules.fieldByRole(form, "team_size")) {
-      out.teamSizes = ResponsesRules.teamSizes(form);
-    }
-    if (reservation && Rules.fieldByRole(form, "members")) {
-      out.teammateCounts = ResponsesRules.teammateCounts(form);
-    }
-    if (form.type === FormType.TEAM_REGISTRATION) {
-      out.progressMarks = ProgressService.markCounts(form);
-    }
-    return out;
+    return Object.assign(out, ResponsesRules.formStats(form));
   }
 
   return {
