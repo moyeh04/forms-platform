@@ -73,11 +73,11 @@
    * Checks whether a boot prefetch entry matches a request payload.
    * @param {!Object} e The boot entry.
    * @param {!Object} p The request payload.
-   * @return {boolean} True when action, slug, token, key, pin and device match.
+   * @return {boolean} True when action, slug, id, token, key, pin and device match.
    */
   function matchesBoot(e, p) {
-    var want = [p.action, p.slug, p.token, p.accessKey, p.admin?.pin, p.admin?.device];
-    var got = [e.action, e.slug, e.token, e.key, e.pin, e.device];
+    var want = [p.action, p.slug, p.id, p.token, p.accessKey, p.admin?.pin, p.admin?.device];
+    var got = [e.action, e.slug, e.id, e.token, e.key, e.pin, e.device];
     return want.every(function (v, i) {
       return (v || "") === (got[i] || "");
     });

@@ -44,9 +44,13 @@ const BOOT_PREFETCH_BY_PAGE = {
     'var pin=window.sessionStorage.getItem("fp_admin_pin")||"";if(!pin)return;var dev="";' +
     'try{dev=window.localStorage.getItem("fp_admin_device")||"";}catch{}var adm={pin:pin,' +
     'device:dev},h=(window.location.hash||"").replace(/^#\\/?/,"").split("/").filter(Boolean);' +
-    'if(!h.length||h[0]==="clients"||h[0]==="lists")send("admin.forms.list",{pin:pin,device:dev}' +
-    ',{action:"admin.forms.list",admin:adm});else if(h[0]==="f"&&h[1]&&h[2]!=="settings"&&' +
-    'h[2]!=="questions"&&h[2]!=="timetable"){var slug=decodeURIComponent(h[1]);send(' +
+    'try{h=h.map(decodeURIComponent);}catch{return;}if(!h.length)send("admin.forms.list",' +
+    '{pin:pin,device:dev},{action:"admin.forms.list",admin:adm});else if(h[0]==="clients")' +
+    'send("admin.clients.list",{pin:pin,device:dev},{action:"admin.clients.list",admin:adm});' +
+    'else if(h[0]==="lists")send("admin.lists.get",{pin:pin,device:dev},' +
+    '{action:"admin.lists.get",admin:adm});else if(h[0]==="f"&&h[1]){var slug=h[1];' +
+    'if(h[2]==="settings"||h[2]==="questions"||h[2]==="timetable")send("admin.forms.get",' +
+    '{id:slug,pin:pin,device:dev},{action:"admin.forms.get",id:slug,admin:adm});else send(' +
     '"admin.submissions",{slug:slug,pin:pin,device:dev},{action:"admin.submissions",slug:slug,' +
     "admin:adm});}",
   "viewer.html":
