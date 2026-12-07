@@ -24,7 +24,9 @@ var ListsController = (function () {
    * @return {*} The answer, sent back as JSON.
    */
   function get() {
-    return ListsService.listsView();
+    return Object.assign(ListsService.listsView(), {
+      forms: FormsService.listForms(),
+    });
   }
 
   /**

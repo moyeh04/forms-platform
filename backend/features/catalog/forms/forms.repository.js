@@ -43,7 +43,7 @@ var FormsRepository = (function () {
   /**
    * Opens the Forms tab of the registry.
    *
-   * @return {!SpreadsheetApp.Sheet} The tab.
+   * @return {?SpreadsheetApp.Sheet} The tab, or null before setup.
    */
   function formsSheet() {
     return RegistryRepository.registry().getSheetByName(Constants.TABS.forms);
@@ -96,8 +96,9 @@ var FormsRepository = (function () {
         var cached = SheetCache.getVersioned(Constants.CACHE.SC_FORMS, rev);
         if (cached) return cached;
       }
-      var forms = Table.readTable(formsSheet(), FORM_COLS).map(rowToForm_);
-      if (!Lock.isLocked()) {
+      var sh = formsSheet();
+      var forms = sh ? Table.readTable(sh, FORM_COLS).map(rowToForm_) : [];
+      if (sh && !Lock.isLocked()) {
         SheetCache.putLongVersioned(
           Constants.CACHE.SC_FORMS,
           Constants.PROPS.REV_FORMS,

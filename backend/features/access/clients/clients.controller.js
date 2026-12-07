@@ -10,7 +10,10 @@ var ClientsController = (function () {
    * @return {*} The answer, sent back as JSON.
    */
   function list() {
-    return { clients: ClientsLinks.listLinks() };
+    return {
+      clients: ClientsLinks.listLinks(),
+      forms: FormsService.listForms(),
+    };
   }
 
   /**
