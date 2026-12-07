@@ -30,17 +30,13 @@
    */
   function paintStats(p) {
     ui.clear(p.stats);
+    var tip = "Leaders and members. A student code is counted once.";
     p.stats.append(
       stat(p.all.length, "Total"),
-      stat(Rules.countPeople(p.form, p.all), "People", {
-        title: "Leaders and members. A student code is counted once.",
-        dataset: { stat: "people" },
-      }),
+      stat(Rules.countPeople(p.form, p.all), "People", { title: tip, dataset: { stat: "people" } }),
     );
-    A.SUB_STATUSES.forEach(function (st) {
-      var n = p.all.filter(function (s) {
-        return s.status === st;
-      }).length;
+    A.SUB_STATUSES.forEach((st) => {
+      var n = p.all.filter((s) => s.status === st).length;
       if (n) p.stats.appendChild(stat(n, A.SUB_LABEL[st]));
     });
   }
@@ -72,29 +68,6 @@
   }
 
   /**
-   * Draws the progress board of the teams shown.
-   * @param {!Object} p The page.
-   * @param {!Array<!Object>} rows Teams shown.
-   * @return {!Element} The board.
-   */
-  function progressBoard(p, rows) {
-    return App.progress.board({
-      milestones: Rules.milestonesOf(p.form),
-      teams: rows.slice().sort(function (a, b) {
-        return a.number - b.number;
-      }),
-      canMark: true,
-      view: p.boardView,
-      save: function (team, id, change, baseAt) {
-        var req = { slug: p.form.slug, submissionId: team.id, milestone: id, baseAt: baseAt };
-        return A.call("admin.progress.mark", Object.assign(req, change)).then(function (out) {
-          return out.progress;
-        });
-      },
-    });
-  }
-
-  /**
    * Draws the filtered submissions for the form's type.
    * @param {!Object} p The page.
    * @return {!Element} The list or empty state.
@@ -102,14 +75,12 @@
   function list(p) {
     var rows = p.filtered();
     if (!rows.length) {
-      var msg = p.all.length
-        ? "Nothing matches that search."
-        : "No submissions yet. Share the form link to start collecting.";
-      return h("div", { class: "empty" }, msg);
+      var empty = "No submissions yet. Share the form link to start collecting.";
+      return h("div", { class: "empty" }, p.all.length ? "Nothing matches that search." : empty);
     }
     if (p.form.type === FormType.RESERVATION) return R.bookings(p.form, rows, p);
     if (p.form.type === FormType.WHATSAPP_REGISTRATION) return R.registrations(p.form, rows, p);
-    if (p.state.view === "progress" && Rules.progressOn(p.form)) return progressBoard(p, rows);
+    if (p.state.view === "progress" && Rules.progressOn(p.form)) return R.progressBoard(p, rows);
     return R.teams(p.form, rows, p);
   }
 
@@ -134,14 +105,10 @@
       return;
     }
     ui.clear(p.tabsBox);
-    p.tabsBox.appendChild(
-      h(
-        "div",
-        { class: "actions", style: { marginBottom: "14px" }, role: "tablist" },
-        tabButton(p, "matching", "Match WhatsApp requests"),
-        tabButton(p, "list", "All registrations"),
-      ),
-    );
+    var bar = h("div", { class: "actions", style: { marginBottom: "14px" }, role: "tablist" });
+    bar.append(tabButton(p, "matching", "Match WhatsApp requests"));
+    bar.append(tabButton(p, "list", "All registrations"));
+    p.tabsBox.appendChild(bar);
     var isMatch = p.state.tab === "matching";
     p.stats.hidden = p.needsBox.hidden = p.listBox.hidden = isMatch;
     p.matchBox.hidden = !isMatch;
@@ -155,9 +122,7 @@
    * @param {boolean} wasEmpty Whether `p.all` was empty before the update.
    */
   function repaintAllMeta(p, wasEmpty) {
-    if (wasEmpty !== (p.all.length === 0) && p.toolbar?.isConnected) {
-      p.toolbar.replaceWith(R.toolbar(p));
-    }
+    if (wasEmpty !== !p.all.length && p.toolbar?.isConnected) p.toolbar.replaceWith(R.toolbar(p));
     paintStats(p);
     R.paintNeeds(p);
   }
@@ -168,6 +133,7 @@
    */
   function invalidateMatching(p) {
     p.matchState = null;
+    p.seedMatching = null;
     ui.clear(p.matchBox);
   }
 
@@ -202,15 +168,36 @@
    */
   function onDelete(p, s) {
     var wasEmpty = p.all.length === 0;
-    p.all = p.all.filter(function (x) {
-      return x.id !== s.id;
-    });
-    p.transfers = p.transfers.filter(function (t) {
-      return t.from !== s.ref && t.to !== s.ref;
-    });
+    p.all = p.all.filter((x) => x.id !== s.id);
+    p.transfers = p.transfers.filter((t) => t.from !== s.ref && t.to !== s.ref);
     invalidateMatching(p);
     repaintAllMeta(p, wasEmpty);
     paintList(p);
+  }
+
+  /**
+   * Applies a fresh `admin.submissions` payload onto a mounted page `p`.
+   * @param {!Object} p The page.
+   * @param {!Object} subRes The `admin.submissions` response.
+   */
+  function applyResponse(p, subRes) {
+    var wasEmpty = p.all.length === 0;
+    p.snap = JSON.stringify(subRes);
+    if (subRes.form) {
+      p.form = subRes.form;
+      if (p.head?.isConnected) {
+        var next = A.formHead(p.form);
+        p.head.replaceWith(next);
+        p.head = next;
+      }
+    }
+    p.all = subRes.submissions || [];
+    p.transfers = subRes.transfers || [];
+    invalidateMatching(p);
+    p.seedMatching = subRes.matching || null;
+    R.indexAll(p.form, p.all);
+    repaintAllMeta(p, wasEmpty);
+    paintTabs(p);
   }
 
   /**
@@ -219,46 +206,40 @@
    * @return {!Promise} Settles once repainted.
    */
   async function reloadInPlace(p) {
-    var wasEmpty = p.all.length === 0;
-    var subRes;
     try {
-      subRes = await A.call("admin.submissions", { slug: p.form.slug }, { force: true });
+      applyResponse(p, await A.call("admin.submissions", { slug: p.form.slug }, { force: true }));
     } catch (e) {
       A.fail(e);
-      return;
     }
-    if (subRes.form) p.form = subRes.form;
-    p.all = subRes.submissions || [];
-    p.transfers = subRes.transfers || [];
-    invalidateMatching(p);
-    R.indexAll(p.form, p.all);
-    repaintAllMeta(p, wasEmpty);
-    paintTabs(p);
   }
 
   /**
-   * Returns the filtered submissions for page `p`.
-   * @param {!Object} p The page.
-   * @return {!Array<!Object>} Filtered submissions.
+   * Applies background SWR only when no dialog, progress popover, or active
+   * WhatsApp matching edit/selection is open.
+   * @param {?Object} p The page.
+   * @param {!Object} fresh Fresh `admin.submissions` response.
    */
-  function filteredOf(p) {
-    return R.filtered(p.form, p.all, p.state);
+  function onFreshResponse(p, fresh) {
+    if (!p?.content.isConnected) return;
+    if (document.querySelector(".overlay, dialog[open], details.more[open]")) return;
+    if (p.matchState?.note || p.matchState?.sel) return;
+    if (p.matchBox.querySelector('[name="paste"]')?.value.trim()) return;
+    if (JSON.stringify(fresh) !== p.snap) applyResponse(p, fresh);
   }
 
   /**
-   * Draws the Responses page, using `res.form` from `admin.submissions` and
-   * falling back to `admin.forms.get` only when absent.
-   * @param {!Element} mount Where the page goes.
-   * @param {string} slug The form.
-   * @return {!Promise} Settles once drawn.
+   * Builds the page state object from the form and `admin.submissions` answer.
+   * @param {!Object} form The form.
+   * @param {!Object} subRes The `admin.submissions` payload.
+   * @return {!Object} Initialized page state.
    */
-  A.views.responses = async function (mount, slug) {
-    var subRes = await A.call("admin.submissions", { slug: slug });
-    var form = subRes.form || (await A.call("admin.forms.get", { id: slug })).form;
+  function makePage(form, subRes) {
     var p = {
       form,
       all: subRes.submissions || [],
       transfers: subRes.transfers || [],
+      seedMatching: subRes.matching || null,
+      snap: JSON.stringify(subRes),
       tabsBox: h("div"),
       needsBox: h("div"),
       listBox: h("div"),
@@ -266,15 +247,15 @@
       stats: h("div", { class: "stats" }),
       boardView: {},
       matchState: null,
+      state: {
+        q: "",
+        status: "all",
+        tab: R.hasMatching(form) ? "matching" : "list",
+        view: App.progress.savedView(form.slug),
+      },
     };
     p.content = h("div", null, p.tabsBox, p.needsBox, p.listBox, p.matchBox);
-    p.state = {
-      q: "",
-      status: "all",
-      tab: R.hasMatching(p.form) ? "matching" : "list",
-      view: App.progress.savedView(p.form.slug),
-    };
-    Object.assign(p, {
+    return Object.assign(p, {
       paint: paintList.bind(null, p),
       refreshNeeds: R.paintNeeds.bind(null, p),
       onStatusChange: onStatusChange.bind(null, p),
@@ -282,12 +263,32 @@
       syncSubmissions: syncSubmissions.bind(null, p),
       onDelete: onDelete.bind(null, p),
       reload: reloadInPlace.bind(null, p),
-      filtered: filteredOf.bind(null, p),
+      filtered: () => R.filtered(p.form, p.all, p.state),
     });
+  }
+
+  /**
+   * Draws the Responses page, using `form` and `matching` returned inline by
+   * `admin.submissions` and refreshing seamlessly when background SWR finishes.
+   * @param {!Element} mount Where the page goes.
+   * @param {string} slug The form.
+   * @return {!Promise} Settles once drawn.
+   */
+  A.views.responses = async function (mount, slug) {
+    var p = null;
+    var subRes = await A.call(
+      "admin.submissions",
+      { slug: slug },
+      { onFresh: (f) => onFreshResponse(p, f) },
+    );
+    if (!mount.isConnected) return;
+    var form = subRes.form || (await A.call("admin.forms.get", { id: slug })).form;
+    if (!mount.isConnected) return;
+    p = makePage(form, subRes);
+    p.head = A.formHead(p.form);
     R.indexAll(p.form, p.all);
     ui.clear(mount);
-    var head = [A.formHead(p.form), A.formTabs(p.form, "responses"), p.stats, R.toolbar(p)];
-    mount.append(...head, p.content);
+    mount.append(p.head, A.formTabs(p.form, "responses"), p.stats, R.toolbar(p), p.content);
     paintStats(p);
     R.paintNeeds(p);
     paintTabs(p);

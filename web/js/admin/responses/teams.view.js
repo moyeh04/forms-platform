@@ -174,4 +174,24 @@
       }),
     );
   };
+
+  /**
+   * Draws the progress board of the teams shown.
+   *
+   * @param {!Object} p The Responses page state.
+   * @param {!Array<!Object>} rows Teams shown.
+   * @return {!Element} The board.
+   */
+  R.progressBoard = function (p, rows) {
+    return App.progress.board({
+      milestones: Rules.milestonesOf(p.form),
+      teams: rows.slice().sort((a, b) => a.number - b.number),
+      canMark: true,
+      view: p.boardView,
+      save: function (team, id, change, baseAt) {
+        var req = { slug: p.form.slug, submissionId: team.id, milestone: id, baseAt: baseAt };
+        return A.call("admin.progress.mark", Object.assign(req, change)).then((o) => o.progress);
+      },
+    });
+  };
 })(window.App);

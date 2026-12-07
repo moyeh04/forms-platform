@@ -20,12 +20,15 @@
 
   /**
    * Loads a form and builds its settings state.
-   *
    * @param {string} slug The form.
+   * @param {function(!Object)=} onFresh Optional background SWR update hook.
    * @return {!Promise<!Object>} The settings page state.
    */
-  async function load(slug) {
-    return A.settingsState(await A.call("admin.forms.get", { id: slug }), slug);
+  async function load(slug, onFresh) {
+    return A.settingsState(
+      await A.call("admin.forms.get", { id: slug }, onFresh ? { onFresh } : undefined),
+      slug,
+    );
   }
 
   /**
@@ -185,21 +188,17 @@
       .filter(function (x) {
         return x.alert?.();
       })
-      .map(function (x) {
-        return x.id;
-      });
+      .map((x) => x.id);
     ui.clear(s.tabBar);
     s.tabBar.appendChild(
       A.formTabs(
         s.f,
         tab.id,
         function (id) {
-          var next = s.tabs.find(function (x) {
-            return x.id === id;
-          });
+          var next = s.tabs.find((x) => x.id === id);
           if (!next) return false;
           A.setHash("#/f/" + encodeURIComponent(s.slug) + "/" + id);
-          show(s, next);
+          showTab(s, next);
           return true;
         },
         alerts,
@@ -209,19 +208,18 @@
 
   /**
    * Re-mounts settings with an updated saved form returned by the server.
-   *
    * @param {!Element} mount Where the page goes.
    * @param {!Object} s Current settings state.
    * @param {!Object} form Saved form returned by `admin.forms.update`.
    */
   function applySavedForm(mount, s, form) {
     var nextRes = Object.assign({}, s.res, { form: form });
-    mountSettings(mount, A.settingsState(nextRes, form.slug), s.activeTab);
+    A.seed("admin.forms.get", { id: form.slug }, nextRes);
+    mountSettings(mount, A.settingsState(nextRes, form.slug), s.activeTab, s.ref);
   }
 
   /**
    * Restores the last saved snapshot in place without a network reload.
-   *
    * @param {!Element} mount Where the page goes.
    * @param {!Object} s Current settings state.
    */
@@ -229,12 +227,11 @@
     var prev = JSON.parse(s.savedSnapshot);
     prev.form.status = s.f.status;
     prev.form.updatedAt = s.f.updatedAt;
-    mountSettings(mount, A.settingsState(prev, prev.form.slug), s.activeTab);
+    mountSettings(mount, A.settingsState(prev, prev.form.slug), s.activeTab, s.ref);
   }
 
   /**
    * Shows a tab and records its id on `s` so saves stay on the same tab.
-   *
    * @param {!Object} s Settings state.
    * @param {!Object} tab Tab descriptor.
    */
@@ -247,12 +244,14 @@
    * Renders the settings panels and save bar into `mount` from a loaded
    * settings state `s`, wiring debounced `input` and immediate `change`/`click`
    * dirty checks.
-   *
    * @param {!Element} mount Where the page goes.
    * @param {!Object} s Settings state.
    * @param {string=} activeTab The tab to show.
+   * @param {!Object=} ref Mutable holder tracking the latest mounted state.
    */
-  function mountSettings(mount, s, activeTab) {
+  function mountSettings(mount, s, activeTab, ref) {
+    if (ref) ref.s = s;
+    s.ref = ref || null;
     s.activeTab = activeTab;
     s.savedSnapshot = JSON.stringify(s.res);
     s.applySaved = applySavedForm.bind(null, mount, s);
@@ -269,28 +268,32 @@
     host.addEventListener("change", bar.refresh);
     host.addEventListener("click", bar.refresh);
     host.appendChild(s.tabBar);
-    s.sections.forEach(function (n) {
-      host.appendChild(n);
-    });
+    s.sections.forEach((n) => host.appendChild(n));
     host.appendChild(bar.node);
     mount.appendChild(host);
-    s.show(
-      s.tabs.find(function (tab) {
-        return tab.id === activeTab;
-      }) || s.tabs[s.tabs.length - 1],
-    );
+    s.show(s.tabs.find((tab) => tab.id === activeTab) || s.tabs[s.tabs.length - 1]);
     bar.refresh();
   }
 
   /**
-   * Draws the settings page of a form.
-   *
+   * Draws the settings page of a form, applying background SWR updates only
+   * while the page has no unsaved edits (checked synchronously) or open dialog.
    * @param {!Element} mount Where the page goes.
    * @param {string} slug The form.
    * @param {string=} startTab The tab to open; Setup when absent.
    * @return {!Promise} Settles once it is drawn.
    */
   A.views.settings = async function (mount, slug, startTab) {
-    mountSettings(mount, await load(slug), startTab);
+    var ref = { s: null };
+    var initial = await load(slug, function (fresh) {
+      var cur = ref.s;
+      if (!cur || !mount.isConnected || A.unsaved) return;
+      if (document.querySelector(".overlay, dialog[open], details.more[open]")) return;
+      if (JSON.stringify(A.settingsPatch(cur)) !== cur.saved) return;
+      if (JSON.stringify(fresh) === cur.savedSnapshot) return;
+      mountSettings(mount, A.settingsState(fresh, slug), cur.activeTab || startTab, ref);
+    });
+    if (!mount.isConnected) return;
+    mountSettings(mount, initial, startTab, ref);
   };
 })(window.App);

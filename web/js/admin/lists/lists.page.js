@@ -1,13 +1,7 @@
 /**
- * Admin: the shared lists behind dropdown questions. The admin can make
- * more lists (another set of sections) and pick, per form, which list a
- * question reads. The save bar exists only while the open list differs
- * from its saved copy.
- *
- * The parts of the page share one object, `p`: the lists, their names and
- * the forms; the open list (key, rows, sections, draft, order, renaming)
- * and whether the pane is open or making a new list; the elements every
- * part draws into; and what draws the page again.
+ * Admin shared lists behind dropdown questions. The save bar exists only while
+ * the open list differs from its saved copy. Parts share one state object `p`
+ * holding lists, metadata, forms, editor state, and DOM hosts.
  */
 (function (App) {
   "use strict";
@@ -16,11 +10,11 @@
   var L = A.lists;
   var ui = App.ui;
   var h = ui.h;
+  var ADD_INPUTS = '[name="new-value"], [name="new-en"], [name="paste-list"]';
 
   /**
    * Whether the open list may be left: it has no changes, or the admin
    * confirms leaving them.
-   *
    * @param {!Object} p The page.
    * @return {!Promise<boolean>} True to leave.
    */
@@ -36,7 +30,6 @@
 
   /**
    * Opens a list, after asking when the open one has changes.
-   *
    * @param {!Object} p The page.
    * @param {string} key The list.
    * @return {!Promise} Settles once it is open or not.
@@ -53,7 +46,6 @@
 
   /**
    * Opens the New list pane, after asking when the open list has changes.
-   *
    * @param {!Object} p The page.
    * @return {!Promise} Settles once it is open or not.
    */
@@ -64,14 +56,11 @@
     p.open = true;
     A.setHash("#/lists/new");
     p.paint();
-    var el = p.pane.querySelector('[name="list-name"]');
-    if (el?.focus) el.focus();
+    p.pane.querySelector('[name="list-name"]')?.focus?.();
   }
 
   /**
-   * Takes new rows. `keep`: the editor already shows the change (a
-   * stepper), so only the list of every section is drawn again.
-   *
+   * Takes new rows. `keep`: the editor already shows the change (a stepper).
    * @param {!Object} p The page.
    * @param {!Array<!Object>} rows The rows.
    * @param {boolean=} keep True to keep the editor as it is.
@@ -85,7 +74,6 @@
 
   /**
    * Removes a row.
-   *
    * @param {!Object} p The page.
    * @param {number} i The row.
    */
@@ -97,17 +85,18 @@
   }
 
   /**
-   * Draws the editor the kind of the open list needs. A number list that
-   * is not a run falls back to the choices editor.
-   *
+   * Draws the editor the kind of the open list needs.
    * @param {!Object} p The page.
    */
   function paintRows(p) {
     var k = L.kindOf(p);
-    var ed = null;
+    var ed =
+      k === ListKind.SECTIONS
+        ? L.sectionsEditor(p)
+        : k === ListKind.NUMBERS
+          ? L.numbersEditor(p)
+          : null;
     ui.clear(p.rowsBox);
-    if (k === ListKind.SECTIONS) ed = L.sectionsEditor(p);
-    else if (k === ListKind.NUMBERS) ed = L.numbersEditor(p);
     p.preview = null;
     p.rowsBox.appendChild(ed || L.choicesEditor(p));
     if (k === ListKind.SECTIONS) {
@@ -118,9 +107,7 @@
   }
 
   /**
-   * Draws every section of the list, folded: the values a save would
-   * store. It stays open when it was.
-   *
+   * Draws every section of the list, folded; stays open when it was.
    * @param {!Object} p The page.
    */
   function paintPreview(p) {
@@ -136,9 +123,7 @@
         h(
           "ul",
           { class: "value-chips" },
-          p.rows.map(function (r) {
-            return h("li", { class: "value-chip plain" }, r.value);
-          }),
+          p.rows.map((r) => h("li", { class: "value-chip plain" }, r.value)),
         ),
       ),
     );
@@ -146,7 +131,6 @@
 
   /**
    * Draws the pane: the New list pane, or the open list with its editor.
-   *
    * @param {!Object} p The page.
    */
   function paintPane(p) {
@@ -170,17 +154,15 @@
       ),
     );
     if (p.creating) {
-      L.createPane(p).forEach(function (n) {
-        if (n) pane.appendChild(n);
-      });
+      L.createPane(p).forEach((n) => n && pane.appendChild(n));
       return;
     }
     pane.dataset.list = p.key;
     pane.appendChild(L.headPane(p));
     paintRows(p);
-    pane.appendChild(p.rowsBox);
-    pane.appendChild(p.problemBox);
-    pane.appendChild(
+    pane.append(
+      p.rowsBox,
+      p.problemBox,
       h(
         "p",
         { class: "muted-note" },
@@ -195,7 +177,6 @@
 
   /**
    * Draws the page again.
-   *
    * @param {!Object} p The page.
    */
   function paint(p) {
@@ -206,10 +187,7 @@
   }
 
   /**
-   * Makes the page object with the list the address names. `open` is
-   * false while the address names no list: a phone then shows only the
-   * lists.
-   *
+   * Makes the page object with the list the address names.
    * @param {!Object} saved The lists and their names.
    * @param {!Array<!Object>} forms Every form.
    * @param {string=} picked The list in the address, or 'new'.
@@ -228,39 +206,81 @@
       rows: [],
       order: false,
       renaming: false,
-      index: h("nav", {
-        class: "l-side lists-index l-stack",
-        "aria-label": "Lists",
-      }),
+      index: h("nav", { class: "l-side lists-index l-stack", "aria-label": "Lists" }),
       pane: h("section", { class: "l-main panel list-pane" }),
       rowsBox: h("div", { class: "list-rows" }),
       problemBox: h("p", { class: "error", role: "alert", hidden: true }),
     };
     p.wrap = h("div", { class: "lists l-split" }, p.index, p.pane);
-    p.paint = paint.bind(null, p);
-    p.paintRows = paintRows.bind(null, p);
-    p.changed = L.changed.bind(null, p);
-    p.setRows = setRows.bind(null, p);
-    p.removeRow = removeRow.bind(null, p);
-    p.select = select.bind(null, p);
-    p.startNew = startNew.bind(null, p);
-    p.bar = L.saveBar(p);
-    return p;
+    return Object.assign(p, {
+      paint: paint.bind(null, p),
+      paintRows: paintRows.bind(null, p),
+      changed: L.changed.bind(null, p),
+      setRows: setRows.bind(null, p),
+      removeRow: removeRow.bind(null, p),
+      select: select.bind(null, p),
+      startNew: startNew.bind(null, p),
+      bar: L.saveBar(p),
+    });
   }
 
   /**
-   * Draws the Lists page.
-   *
+   * Applies background SWR updates to `p` when the editor has no active input
+   * and falls back to `#/lists` if the open custom list was deleted elsewhere.
+   * @param {?Object} p The page.
+   * @param {!Object} fresh Fresh `admin.lists.get` response.
+   */
+  function applyFreshLists(p, fresh) {
+    if (!p?.wrap.isConnected || L.dirty(p) || p.creating || p.renaming || p.draft || p.order)
+      return;
+    if (
+      document.querySelector(".overlay, dialog[open]") ||
+      p.pane.querySelector("input.sec-letter")
+    )
+      return;
+    if (Array.from(p.pane.querySelectorAll(ADD_INPUTS)).some((el) => el.value.trim())) return;
+    var nextSnap = JSON.stringify(fresh);
+    if (nextSnap === p.snap) return;
+    p.snap = nextSnap;
+    p.lists = fresh.lists;
+    p.info = fresh.info || {};
+    if (Array.isArray(fresh.forms)) {
+      p.forms = fresh.forms;
+      A.seed("admin.forms.list", null, { ok: true, forms: fresh.forms });
+    }
+    if (!(p.key in p.lists)) {
+      p.key = Object.keys(p.lists)[0];
+      p.open = false;
+      A.setHash("#/lists");
+    }
+    L.load(p, p.key);
+    p.paint();
+  }
+
+  /**
+   * Draws the Lists page in one request using `forms` returned inline by
+   * `admin.lists.get`, falling back to `admin.forms.list` only when absent.
    * @param {!Element} mount Where the page goes.
    * @param {string=} picked The list in the address, or 'new'.
    * @return {!Promise} Settles once it is drawn.
    */
   A.views.lists = async function (mount, picked) {
-    var data = await Promise.all([A.call("admin.lists.get"), A.call("admin.forms.list")]);
-    var p = pageOf(data[0], data[1].forms, picked);
+    var p = null;
+    var res = await A.call("admin.lists.get", undefined, {
+      onFresh: (fresh) => applyFreshLists(p, fresh),
+    });
+    if (!mount.isConnected) return;
+    var forms = Array.isArray(res.forms) ? res.forms : (await A.call("admin.forms.list")).forms;
+    if (!mount.isConnected) return;
+    if (Array.isArray(res.forms)) {
+      var at = A.fetchedAt("admin.lists.get");
+      A.seed("admin.forms.list", null, { ok: true, forms: res.forms }, at);
+    }
+    p = pageOf(res, forms, picked);
+    p.snap = JSON.stringify(res);
     ui.clear(mount);
-    mount.appendChild(h("div", { class: "page-head" }, h("h2", null, "Lists")));
-    mount.appendChild(
+    mount.append(
+      h("div", { class: "page-head" }, h("h2", null, "Lists")),
       h(
         "p",
         { class: "help" },
@@ -269,10 +289,10 @@
           " as another set of sections, and pick one for a question in the" +
           " Questions tab of a form.",
       ),
+      p.wrap,
+      p.bar,
     );
     L.load(p, p.key);
-    mount.appendChild(p.wrap);
-    mount.appendChild(p.bar);
     p.paint();
   };
 })(window.App);

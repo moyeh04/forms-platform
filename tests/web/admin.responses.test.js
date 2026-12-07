@@ -523,8 +523,8 @@ test(
     assert.equal(actions.includes("admin.forms.get"), false, "no separate admin.forms.get call");
     assert.equal(
       actions.filter((a) => a === "admin.matching.list").length,
-      1,
-      "matching loads once on open",
+      0,
+      "matching hydrates from inline admin.submissions payload with zero extra calls",
     );
     p.click('[name="tab-list"]');
     await settle(4);
@@ -532,7 +532,7 @@ test(
     await settle(4);
     assert.equal(
       actions.filter((a) => a === "admin.matching.list").length,
-      1,
+      0,
       "toggling back to Matching reuses cached matching data",
     );
     dom.window.close();

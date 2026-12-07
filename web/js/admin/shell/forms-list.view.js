@@ -11,6 +11,40 @@
   var SIZE = A.ICON_SIZE;
 
   /**
+   * Draws the action buttons on a form card with hover prefetching.
+   *
+   * @param {!Object} f The form.
+   * @param {string} page The base hash path of the form.
+   * @param {string} link The public form URL.
+   * @return {!Element} The action bar.
+   */
+  function cardActions(f, page, link) {
+    return h(
+      "div",
+      { class: "actions card-actions" },
+      A.bindPrefetch(
+        h("a", { class: "btn btn-primary sm", href: page }, "Responses"),
+        "admin.submissions",
+        {
+          slug: f.slug,
+        },
+      ),
+      A.bindPrefetch(
+        h("a", { class: "btn btn-quiet sm", href: page + "/settings" }, "Setup"),
+        "admin.forms.get",
+        { id: f.slug },
+      ),
+      h(
+        "a",
+        { class: "btn btn-quiet sm", href: link, target: "_blank", rel: "noopener" },
+        "Open form",
+      ),
+      A.copyLinkButton(f, link),
+      A.formMore(f),
+    );
+  }
+
+  /**
    * Draws the card of a form.
    *
    * @param {!Object} f The form.
@@ -40,24 +74,7 @@
         h("span", { class: "muted-note" }, type.label),
         f.type === FormType.RESERVATION ? A.daysNote(f) : null,
       ),
-      h(
-        "div",
-        { class: "actions card-actions" },
-        h("a", { class: "btn btn-primary sm", href: page }, "Responses"),
-        h("a", { class: "btn btn-quiet sm", href: page + "/settings" }, "Setup"),
-        h(
-          "a",
-          {
-            class: "btn btn-quiet sm",
-            href: link,
-            target: "_blank",
-            rel: "noopener",
-          },
-          "Open form",
-        ),
-        A.copyLinkButton(f, link),
-        A.formMore(f),
-      ),
+      cardActions(f, page, link),
       A.series(f, kids),
     );
   }
@@ -177,6 +194,18 @@
   };
 
   /**
+   * Sorts forms newest-first for dashboard display.
+   *
+   * @param {!Array<!Object>} list The forms.
+   * @return {!Array<!Object>} Sorted shallow copy.
+   */
+  function sortForms(list) {
+    return list.slice().sort(function (a, b) {
+      return String(b.createdAt).localeCompare(String(a.createdAt));
+    });
+  }
+
+  /**
    * Draws the forms list: grouped by status, and inside a status the
    * newest form first. A booking opened with the keys of a form is listed
    * under that form, not as a card of its own.
@@ -184,10 +213,21 @@
    * @param {!Element} mount Where the page is drawn.
    */
   A.views.forms = async function (mount) {
-    var res = await A.call("admin.forms.list");
-    var forms = res.forms.slice().sort(function (a, b) {
-      return String(b.createdAt).localeCompare(String(a.createdAt));
+    var snap = "";
+    var res = await A.call("admin.forms.list", undefined, {
+      onFresh: function (fresh) {
+        if (!mount.isConnected || !current || current.mount !== mount) return;
+        if (document.querySelector(".overlay, dialog[open]")) return;
+        var nextSnap = JSON.stringify(fresh.forms);
+        if (nextSnap === snap || mount.querySelector("details.more[open]")) return;
+        snap = nextSnap;
+        current.forms = sortForms(fresh.forms);
+        paintForms(mount, current.forms);
+      },
     });
+    if (!mount.isConnected) return;
+    snap = JSON.stringify(res.forms);
+    var forms = sortForms(res.forms);
     current = { mount: mount, forms: forms };
     paintForms(mount, forms);
   };

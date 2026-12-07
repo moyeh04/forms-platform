@@ -43,15 +43,17 @@
   }
 
   /**
-   * Draws a link of the bar.
+   * Draws a link of the bar, with hover prefetch when inactive.
    *
    * @param {string} href Its address.
    * @param {string} text Its words.
    * @param {boolean} active True when its section is shown.
+   * @param {string=} prefetchAction Optional admin read action to warm on hover.
    * @return {!Element} The link.
    */
-  function navLink(href, text, active) {
-    return h("a", { href: href, "aria-current": active ? "page" : null }, text);
+  function navLink(href, text, active, prefetchAction) {
+    var link = h("a", { href: href, "aria-current": active ? "page" : null }, text);
+    return !active && prefetchAction ? A.bindPrefetch(link, prefetchAction) : link;
   }
 
   /**
@@ -76,9 +78,9 @@
       h(
         "nav",
         { class: "admin-nav", "aria-label": "Sections" },
-        navLink("#/", "Forms", group === "forms"),
-        navLink("#/clients", "Clients", group === "clients"),
-        navLink("#/lists", "Lists", group === "lists"),
+        navLink("#/", "Forms", group === "forms", "admin.forms.list"),
+        navLink("#/clients", "Clients", group === "clients", "admin.clients.list"),
+        navLink("#/lists", "Lists", group === "lists", "admin.lists.get"),
       ),
       App.ui.themeButton(),
       h(
