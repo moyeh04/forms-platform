@@ -677,3 +677,66 @@ test(
     assert.ok(tp.$('[name="download-all"]'), "Download all reappears after Refresh loads a team");
   },
 );
+
+test("Responses SWR: preserves WhatsApp paste input and syncs form header", async (t) => {
+  const w = boot();
+  const wa = w.make("whatsapp_registration", "Group A");
+  const dom = await openPage("admin.html", w, { hash: `#/f/${wa.slug}` });
+  t.after(() => dom.window.close());
+  const p = helpers(dom.window);
+  let clock = dom.window.Date.now();
+  const realNow = dom.window.Date.now;
+  dom.window.Date.now = () => clock;
+  t.after(() => {
+    dom.window.Date.now = realNow;
+  });
+
+  let releaseBg = null;
+  dom.window.fetch = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    if (body.action === "admin.submissions" && releaseBg === "hold") {
+      return {
+        json: () =>
+          new Promise((r) => {
+            releaseBg = () => r(w.api(body));
+          }),
+      };
+    }
+    return { json: async () => w.api(body) };
+  };
+
+  dom.window.App.api.setPin("4321");
+  await dom.window.App.admin.start();
+  await settle(8);
+
+  // Server closes form while local cache is stale and admin pastes join numbers.
+  w.admin({ action: "admin.forms.update", id: wa.id, patch: { status: "closed" } });
+  clock += dom.window.App.readCache.FRESH_TTL_MS + 1000;
+  releaseBg = "hold";
+  await dom.window.App.admin.render();
+  await settle(4);
+  assert.equal(typeof releaseBg, "function");
+
+  p.type('[name="paste"]', "01012345678");
+  releaseBg();
+  await settle(6);
+  assert.equal(
+    p.$('[name="paste"]').value,
+    "01012345678",
+    "onFresh must not wipe pasted WhatsApp numbers",
+  );
+
+  // Clearing paste box and refreshing updates the mounted formHead status selector.
+  p.type('[name="paste"]', "");
+  clock += dom.window.App.readCache.FRESH_TTL_MS + 1000;
+  releaseBg = "hold";
+  await dom.window.App.admin.render();
+  await settle(4);
+  releaseBg();
+  await settle(8);
+  assert.equal(
+    p.$('select[name="status"]').value,
+    "closed",
+    "onFresh replaces formHead so Status reflects latest server form",
+  );
+});

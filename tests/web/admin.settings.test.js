@@ -778,3 +778,71 @@ test(
     assert.ok(pSum().includes("unique Drive links"));
   },
 );
+
+test("Setup SWR: skips onFresh during typing debounce and keeps active tab", async (t) => {
+  const w = boot();
+  const f = w.make("team_registration", "Projects");
+  const dom = await openPage("admin.html", w, { hash: `#/f/${f.slug}/settings` });
+  t.after(() => dom.window.close());
+  const p = helpers(dom.window);
+  let clock = dom.window.Date.now();
+  const realNow = dom.window.Date.now;
+  dom.window.Date.now = () => clock;
+  t.after(() => {
+    dom.window.Date.now = realNow;
+  });
+
+  let releaseBg = null;
+  dom.window.fetch = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    if (body.action === "admin.forms.get" && releaseBg === "hold") {
+      return {
+        json: () =>
+          new Promise((r) => {
+            releaseBg = () => r(w.api(body));
+          }),
+      };
+    }
+    return { json: async () => w.api(body) };
+  };
+
+  dom.window.App.api.setPin("4321");
+  await dom.window.App.admin.start();
+  await settle(8);
+
+  // Server title changes elsewhere while local cache enters stale window.
+  w.admin({ action: "admin.forms.update", id: f.id, patch: { title: "Server Renamed" } });
+  clock += dom.window.App.readCache.FRESH_TTL_MS + 1000;
+  releaseBg = "hold";
+  await dom.window.App.admin.render();
+  await settle(4);
+  assert.equal(typeof releaseBg, "function", "stale hit started background SWR");
+
+  // Type into title immediately (within 150ms debounce, before A.unsaved flips true).
+  const titleInput = p.$('[name="title"]');
+  titleInput.value = "Draft Typing";
+  p.fire(titleInput, "input");
+  releaseBg();
+  await settle(6);
+  assert.equal(
+    p.$('[name="title"]').value,
+    "Draft Typing",
+    "onFresh must not wipe in-progress typing during dirty debounce",
+  );
+
+  // After Discard + switching to Questions, a clean SWR repaint keeps Questions active.
+  p.click('[name="discard"]');
+  await settle(2);
+  p.click('[name="tab-questions"]');
+  await settle(2);
+  clock += dom.window.App.readCache.FRESH_TTL_MS + 1000;
+  releaseBg = null;
+  await dom.window.App.admin.render();
+  await settle(8);
+  assert.equal(
+    p.$('[name="tab-questions"]').getAttribute("aria-current"),
+    "page",
+    "tab selection stays on Questions after SWR refresh",
+  );
+  assert.equal(p.$('[name="title"]').value, "Server Renamed");
+});

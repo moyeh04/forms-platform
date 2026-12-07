@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { settle } = require("../harness/dom.js");
+const { openPage, helpers, settle } = require("../harness/dom.js");
 const { boot, openAdmin } = require("../harness/admin-page.js");
 
 test("Clients: create a private link, see it once, and it opens the instructor view", async () => {
@@ -180,3 +180,50 @@ test(
     assert.ok(f);
   },
 );
+
+test("Clients SWR: New private link dialog sees forms added during onFresh", async (t) => {
+  const w = boot();
+  w.make("reservation", "First Form");
+  const dom = await openPage("admin.html", w, { hash: "#/clients" });
+  t.after(() => dom.window.close());
+  const p = helpers(dom.window);
+  let clock = dom.window.Date.now();
+  const realNow = dom.window.Date.now;
+  dom.window.Date.now = () => clock;
+  t.after(() => {
+    dom.window.Date.now = realNow;
+  });
+
+  let releaseBg = null;
+  dom.window.fetch = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    if (body.action === "admin.clients.list" && releaseBg === "hold") {
+      return {
+        json: () =>
+          new Promise((r) => {
+            releaseBg = () => r(w.api(body));
+          }),
+      };
+    }
+    return { json: async () => w.api(body) };
+  };
+
+  dom.window.App.api.setPin("4321");
+  await dom.window.App.admin.start();
+  await settle(8);
+
+  w.make("team_registration", "Freshly Added Form");
+  clock += dom.window.App.readCache.FRESH_TTL_MS + 1000;
+  releaseBg = "hold";
+  await dom.window.App.admin.render();
+  await settle(4);
+  releaseBg();
+  await settle(8);
+
+  p.click('[name="newClient"]');
+  await settle(2);
+  assert.ok(
+    p.$(".dialog").textContent.includes("Freshly Added Form"),
+    "New private link dialog reads updated forms list after SWR onFresh",
+  );
+});

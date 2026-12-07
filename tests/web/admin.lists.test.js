@@ -1,6 +1,6 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { settle } = require("../harness/dom.js");
+const { openPage, helpers, settle } = require("../harness/dom.js");
 const { boot, openAdmin } = require("../harness/admin-page.js");
 
 test(
@@ -482,3 +482,72 @@ test(
     assert.ok(p.$(".savebar").hidden, "back to the saved milestones");
   },
 );
+
+test("Lists SWR: guards choice adder input and falls back on deleted list", async (t) => {
+  const w = boot();
+  const created = w.admin({ action: "admin.lists.create", name: "Custom List", kind: "choices" });
+  assert.equal(created.ok, true);
+  const dom = await openPage("admin.html", w, { hash: "#/lists/" + created.key });
+  t.after(() => dom.window.close());
+  const p = helpers(dom.window);
+  let clock = dom.window.Date.now();
+  const realNow = dom.window.Date.now;
+  dom.window.Date.now = () => clock;
+  t.after(() => {
+    dom.window.Date.now = realNow;
+  });
+
+  let releaseBg = null;
+  dom.window.fetch = async (_url, opts) => {
+    const body = JSON.parse(opts.body);
+    if (body.action === "admin.lists.get" && releaseBg === "hold") {
+      return {
+        json: () =>
+          new Promise((r) => {
+            releaseBg = () => r(w.api(body));
+          }),
+      };
+    }
+    return { json: async () => w.api(body) };
+  };
+
+  dom.window.App.api.setPin("4321");
+  await dom.window.App.admin.start();
+  await settle(8);
+
+  // Server updates the list while client enters stale window and user types into new-value.
+  assert.equal(
+    w.admin({ action: "admin.lists.set", key: created.key, values: ["Server Item"] }).ok,
+    true,
+  );
+  clock += dom.window.App.readCache.FRESH_TTL_MS + 1000;
+  releaseBg = "hold";
+  await dom.window.App.admin.render();
+  await settle(4);
+  assert.equal(typeof releaseBg, "function");
+
+  p.type('[name="new-value"]', "Unsaved Entry");
+  releaseBg();
+  await settle(6);
+  assert.equal(
+    p.$('[name="new-value"]').value,
+    "Unsaved Entry",
+    "onFresh must not wipe uncommitted adder input",
+  );
+
+  // Deleting the open custom list elsewhere makes a clean SWR refresh fall back to #/lists.
+  assert.equal(w.admin({ action: "admin.lists.delete", key: created.key }).ok, true);
+  p.type('[name="new-value"]', "");
+  clock += dom.window.App.readCache.FRESH_TTL_MS + 1000;
+  releaseBg = "hold";
+  await dom.window.App.admin.render();
+  await settle(4);
+  releaseBg();
+  await settle(8);
+  assert.equal(dom.window.location.hash, "#/lists", "deleted open list falls back to #/lists");
+  assert.notEqual(
+    p.$(".list-pane").dataset.list,
+    "custom_list",
+    "pane no longer renders deleted list key",
+  );
+});
