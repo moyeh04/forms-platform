@@ -35,3 +35,39 @@ test("Stylelint check: a refused property becomes a finding with its line", () =
     .map((f) => `${f.file}:${f.line} ${f.rule}`);
   assert.deepEqual(found, ["css/side.css:3 stylelint/property-disallowed-list"]);
 });
+
+test("Stylelint config: font-size-adjust is refused in base and picture stylesheets", async () => {
+  const { default: lint } = await import("stylelint");
+  const { default: config } = await import("../../../../stylelint.config.mjs");
+  const root = path.join(__dirname, "..", "..", "..", "..");
+
+  for (const [file, prop] of [
+    ["web/css/theme.css", "font-size-adjust: from-font;"],
+    ["web/css/admin/layout.css", "FONT-SIZE-ADJUST: 0.5;"],
+    ["web/css/app/ticket.css", "font-size-adjust: from-font;"],
+    ["web/css/app/route.css", "Font-Size-Adjust: 0.5;"],
+  ]) {
+    const result = await lint.lint({
+      code: `body {\n  ${prop}\n}\n`,
+      codeFilename: path.join(root, file),
+      config,
+      cwd: root,
+    });
+    const match = result.results[0].warnings.find((w) => w.rule === "property-disallowed-list");
+    assert.ok(match, `${file} must refuse font-size-adjust`);
+    assert.match(match.text, /mixed font stacks/i, `${file} must explain the mixed-stack bug`);
+  }
+
+  const pictureOk = await lint.lint({
+    code:
+      "/* font-size-adjust: from-font; */\n" +
+      '.pin {\n  left: 0;\n  content: "font-size-adjust: 0.5";\n}\n',
+    codeFilename: path.join(root, "web/css/app/ticket.css"),
+    config,
+    cwd: root,
+  });
+  const disallowed = pictureOk.results[0].warnings.filter(
+    (w) => w.rule === "property-disallowed-list",
+  );
+  assert.deepEqual(disallowed, []);
+});
