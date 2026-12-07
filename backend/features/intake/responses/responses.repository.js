@@ -25,13 +25,18 @@ var ResponsesRepository = (function () {
       ",",
     );
   var DERIVED_ROLES_ = ["email", "name", "code", "phone", "title", "link"];
-  var MEMO_ = { raw: "resp_raw:", parsed: "resp:", all: "resp_all:", slots: "resp_slots:" };
+  var MEMO_ = {
+    raw: "resp_raw:",
+    parsed: "resp:",
+    all: "resp_all:",
+    slots: "resp_slots:",
+    stats: "resp_stats:",
+  };
   var UPDATED_COL_ = RESPONSE_COLS.indexOf("updated") + 1;
   var KEY_EXPIRES_COL_ = RESPONSE_COLS.indexOf("keyExpires") + 1;
 
   /**
    * Opens the Responses tab of a form.
-   *
    * @param {!Object} form The form.
    * @return {?SpreadsheetApp.Sheet} The tab.
    */
@@ -42,7 +47,6 @@ var ResponsesRepository = (function () {
 
   /**
    * Drops memoized raw and parsed responses for a form.
-   *
    * @param {!Object} form The form.
    */
   function clearCache_(form) {
@@ -51,7 +55,6 @@ var ResponsesRepository = (function () {
 
   /**
    * Reads the raw rows of a form's Responses tab, memoized per request.
-   *
    * @param {!Object} form The form.
    * @return {!Array<!Object>} The raw rows by column name.
    */
@@ -63,7 +66,6 @@ var ResponsesRepository = (function () {
 
   /**
    * Turns a row of the tab into a response.
-   *
    * @param {!Object} r The row, by column name.
    * @return {!Object} The response, with its `_row`.
    */
@@ -85,7 +87,6 @@ var ResponsesRepository = (function () {
   /**
    * Reads the responses of a form. Live-only reads skip soft-deleted rows
    * before parsing JSON.
-   *
    * @param {!Object} form The form.
    * @param {boolean=} includeDeleted True to keep cancelled ones.
    * @return {!Array<!Object>} The responses.
@@ -101,7 +102,6 @@ var ResponsesRepository = (function () {
 
   /**
    * Finds the highest stored team number across all rows without parsing JSON.
-   *
    * @param {!Object} form The form.
    * @return {number} The highest stored team number, or 0 when none.
    */
@@ -114,7 +114,6 @@ var ResponsesRepository = (function () {
   /**
    * Counts bookings per slot from scalar columns, reading through `SheetCache`
    * when unlocked and always reading live Sheets inside `Lock.withLock`.
-   *
    * @param {!Object} form The form.
    * @return {!Object<string, number>} The count by `day|time` key.
    */
@@ -141,7 +140,6 @@ var ResponsesRepository = (function () {
   /**
    * Finds the live response matching a hashed edit key, parsing JSON only
    * for the matched row.
-   *
    * @param {!Object} form The form.
    * @param {string} hash The hashed edit key.
    * @return {?Object} The matched response, or null.
@@ -156,7 +154,6 @@ var ResponsesRepository = (function () {
 
   /**
    * Gives the marks of a team as its progress cell keeps them.
-   *
    * @param {?Object} progress The marks, by milestone id.
    * @return {string} JSON, or '' when there is none.
    */
@@ -166,7 +163,6 @@ var ResponsesRepository = (function () {
 
   /**
    * Turns a response into the values of its row.
-   *
    * @param {!Object} r The response.
    * @return {!Object} The row, by column name.
    */
@@ -182,7 +178,6 @@ var ResponsesRepository = (function () {
 
   /**
    * Saves a response to its row, or adds a row for a new one.
-   *
    * @param {!Object} form The form.
    * @param {!Object} r The response; its time of change and `_row` are set.
    * @return {!Object} The same response.
@@ -194,8 +189,11 @@ var ResponsesRepository = (function () {
     if (r._row) Table.writeRow(sh, r._row, RESPONSE_COLS, responseToRow_(r));
     else r._row = Table.appendPlain(sh, Table.rowValues(RESPONSE_COLS, responseToRow_(r)));
     clearCache_(form);
-    if (form.type === FormType.RESERVATION && form.id) {
-      SheetCache.invalidate(Constants.CACHE.SC_SLOTS_PREFIX + form.id, Constants.PROPS.REV_SLOTS);
+    if (form.id) {
+      SheetCache.invalidate(Constants.CACHE.SC_STATS_PREFIX + form.id, Constants.PROPS.REV_STATS);
+      if (form.type === FormType.RESERVATION) {
+        SheetCache.invalidate(Constants.CACHE.SC_SLOTS_PREFIX + form.id, Constants.PROPS.REV_SLOTS);
+      }
     }
     return r;
   }
@@ -203,7 +201,6 @@ var ResponsesRepository = (function () {
   /**
    * Updates `keyExpires` and `updated` for target rows in two column writes.
    * Call it inside Lock.withLock.
-   *
    * @param {!Object} form The form.
    * @param {!Array<{_row: number, keyExpires: string}>} updates Target rows.
    */
@@ -237,7 +234,6 @@ var ResponsesRepository = (function () {
 
   /**
    * Saves only the progress cell of a response without touching `updated`.
-   *
    * @param {!Object} form The form.
    * @param {!Object} r The response, with its `_row` and `progress`.
    */
@@ -246,6 +242,9 @@ var ResponsesRepository = (function () {
     Table.ensureHeaders(sh, RESPONSE_COLS);
     sh.getRange(r._row, RESPONSE_COLS.indexOf("progress") + 1).setValue(progressCell_(r.progress));
     clearCache_(form);
+    if (form.id) {
+      SheetCache.invalidate(Constants.CACHE.SC_STATS_PREFIX + form.id, Constants.PROPS.REV_STATS);
+    }
   }
 
   /**
@@ -283,6 +282,7 @@ var ResponsesRepository = (function () {
 
   return {
     RESPONSE_COLS,
+    STATS_MEMO_PREFIX: MEMO_.stats,
     readResponses,
     maxTeamNumber: maxTeamNumber_,
     readSlotCounts: readSlotCounts_,

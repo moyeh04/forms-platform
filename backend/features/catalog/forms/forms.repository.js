@@ -98,7 +98,12 @@ var FormsRepository = (function () {
       }
       var forms = Table.readTable(formsSheet(), FORM_COLS).map(rowToForm_);
       if (!Lock.isLocked()) {
-        SheetCache.putVersioned(Constants.CACHE.SC_FORMS, Constants.PROPS.REV_FORMS, rev, forms);
+        SheetCache.putLongVersioned(
+          Constants.CACHE.SC_FORMS,
+          Constants.PROPS.REV_FORMS,
+          rev,
+          forms,
+        );
       }
       return forms;
     });
@@ -165,6 +170,9 @@ var FormsRepository = (function () {
     else Table.appendPlain(sh, Table.rowValues(FORM_COLS, formToRow_(form)));
     RequestMemo.clearTable(FORMS_CACHE_KEY_);
     SheetCache.invalidate(Constants.CACHE.SC_FORMS, Constants.PROPS.REV_FORMS);
+    if (form.id) {
+      SheetCache.invalidate(Constants.CACHE.SC_STATS_PREFIX + form.id, Constants.PROPS.REV_STATS);
+    }
     return form;
   }
 
@@ -178,6 +186,9 @@ var FormsRepository = (function () {
     sh.deleteRow(formRow_(sh, id));
     RequestMemo.clearTable(FORMS_CACHE_KEY_);
     SheetCache.invalidate(Constants.CACHE.SC_FORMS, Constants.PROPS.REV_FORMS);
+    if (id) {
+      SheetCache.invalidate(Constants.CACHE.SC_STATS_PREFIX + id, Constants.PROPS.REV_STATS);
+    }
   }
 
   return {

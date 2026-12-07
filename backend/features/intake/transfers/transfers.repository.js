@@ -30,6 +30,8 @@ var TransfersRepository = (function () {
   function transfersOn_(form) {
     var rules = form.rules || {};
     return !!(
+      form.type !== FormType.RESERVATION &&
+      form.type !== FormType.WHATSAPP_REGISTRATION &&
       rules.transfers &&
       rules.uniqueBy &&
       rules.uniqueAcrossForm &&

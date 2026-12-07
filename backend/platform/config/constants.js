@@ -23,11 +23,12 @@ var Constants = (function () {
     LOCKED_MESSAGE: "LOCKED_MESSAGE",
     /** Followed by a form id: when the form's sheet views went out of date. */
     DIRTY_PREFIX: "dirty:",
-    /** Monotonic write revisions for registry and slot script-cache invalidation. */
+    /** Monotonic write revisions for registry, slot, and form-stats caches. */
     REV_FORMS: "REV_FORMS",
     REV_LISTS: "REV_LISTS",
     REV_CLIENTS: "REV_CLIENTS",
     REV_SLOTS: "REV_SLOTS",
+    REV_STATS: "REV_STATS",
   });
 
   /** The keys of the script cache. A prefix is followed by an id. */
@@ -44,6 +45,8 @@ var Constants = (function () {
     SC_CLIENTS: "sc:clients",
     /** Followed by a form id: cached reservation slot counts. */
     SC_SLOTS_PREFIX: "sc:slots:",
+    /** Followed by a form id: cached non-PII admin form summary counts. */
+    SC_STATS_PREFIX: "sc:stats:",
     /** Followed by a link id: the wrong access keys of the link. */
     CLIENT_KEY_PREFIX: "client_key:",
     /** Followed by a form id: the wrong edit keys of the form. */

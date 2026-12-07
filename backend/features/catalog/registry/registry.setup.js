@@ -28,6 +28,7 @@ var RegistrySetup = (function () {
     SheetCache.invalidate(Constants.CACHE.SC_LISTS, Constants.PROPS.REV_LISTS);
     SheetCache.invalidate(Constants.CACHE.SC_CLIENTS, Constants.PROPS.REV_CLIENTS);
     SheetCache.bumpRevision(Constants.PROPS.REV_SLOTS);
+    SheetCache.bumpRevision(Constants.PROPS.REV_STATS);
     var blank = ss.getSheetByName("Sheet1");
     if (blank && blank.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(blank);
     styleRegistryTabs();
