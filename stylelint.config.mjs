@@ -17,6 +17,9 @@ const PHYSICAL = [
   "scroll-padding-left",
   "scroll-padding-right",
 ];
+const FONT_SIZE_ADJUST = "/^font-size-adjust$/i";
+const NO_FONT_SIZE_ADJUST =
+  '"font-size-adjust" inherits across mixed font stacks and rescales Special Elite (~1.68x)';
 
 /** @type {import("stylelint").Config} */
 export default {
@@ -58,12 +61,15 @@ export default {
       },
     ],
     // Every page also runs right to left in Arabic, so sides are logical: margin-inline-start,
-    // inset-inline-end, border-inline-start, text-align: start.
+    // inset-inline-end, border-inline-start, text-align: start. font-size-adjust is also
+    // disallowed because it inherits across mixed font stacks (Amiri / IM Fell / Special Elite).
     "property-disallowed-list": [
-      PHYSICAL,
+      [...PHYSICAL, FONT_SIZE_ADJUST],
       {
         message: (property) =>
-          `"${property}" is physical; use its logical form (inline-start or inline-end)`,
+          property.toLowerCase() === "font-size-adjust"
+            ? NO_FONT_SIZE_ADJUST
+            : `"${property}" is physical; use its logical form (inline-start or inline-end)`,
       },
     ],
     "declaration-property-value-disallowed-list": [
@@ -74,9 +80,12 @@ export default {
   overrides: [
     {
       // The ticket and the island trail place their parts on a picture, measured from its left
-      // edge; the picture does not mirror in Arabic, so neither do they.
+      // edge; the picture does not mirror in Arabic, so neither do they. font-size-adjust still
+      // stays disallowed because it inherits across font stacks.
       files: ["web/css/app/ticket.css", "web/css/app/route.css"],
-      rules: { "property-disallowed-list": null },
+      rules: {
+        "property-disallowed-list": [[FONT_SIZE_ADJUST], { message: NO_FONT_SIZE_ADJUST }],
+      },
     },
     {
       // The tokens hold the raw values.
