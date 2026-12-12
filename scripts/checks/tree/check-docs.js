@@ -6,8 +6,8 @@
  */
 const fs = require("node:fs");
 const path = require("node:path");
-const Module = require("node:module");
 const { select, read } = require("../lib/files.js");
+const { parse } = require("../lib/parse.js");
 
 const ROUTE = /\baction: (['"])([A-Za-z.]+)\1,\s*access: Access\.([A-Z]+)/g;
 const SECTION = /^## (.*)$/;
@@ -105,33 +105,40 @@ function apiFindings(root, files, config) {
 }
 
 /**
- * Makes a stand-in for node:test that counts calls to it and runs nothing.
+ * Counts `test(...)` calls inside an AST node, multiplying static `for..of`
+ * array loops so loop-generated tests count accurately without importing files.
  *
- * @param {function()} count Called once for each test.
- * @return {!Function} The stand-in.
+ * @param {?Object} node An AST node.
+ * @param {number} mult Multiplier from enclosing static array loops.
+ * @return {number} Number of tests defined in this subtree.
  */
-function standInForTest(count) {
-  return new Proxy(count, { get: () => () => {} });
+function countAstTests(node, mult) {
+  if (!node || typeof node !== "object") return 0;
+  if (
+    node.type === "CallExpression" &&
+    node.callee.type === "Identifier" &&
+    node.callee.name === "test"
+  ) {
+    return mult;
+  }
+  if (node.type === "ForOfStatement" && node.right.type === "ArrayExpression") {
+    return countAstTests(node.body, mult * node.right.elements.length);
+  }
+  let count = 0;
+  for (const [key, value] of Object.entries(node)) {
+    if (key === "loc" || key === "start" || key === "end") continue;
+    if (Array.isArray(value)) {
+      for (const child of value) count += countAstTests(child, mult);
+    } else if (value && typeof value === "object" && value.type) {
+      count += countAstTests(value, mult);
+    }
+  }
+  return count;
 }
 
 /**
- * Wraps Node's module loader so one module name loads a given value instead.
- *
- * @param {!Function} load Node's own `Module._load`.
- * @param {string} name The module to replace.
- * @param {*} value What `require(name)` returns.
- * @return {!Function} The wrapped loader.
- */
-function loaderWith(load, name, value) {
-  return function (request, ...rest) {
-    return request === name ? value : load.call(this, request, ...rest);
-  };
-}
-
-/**
- * Counts the tests each test file defines. The files are loaded with a
- * stand-in for node:test that counts calls and runs nothing, so a test made
- * in a loop counts too.
+ * Counts the tests each test file defines by walking its syntax tree, without
+ * loading jsdom, esbuild or the mock world.
  *
  * @param {string} dir The tests folder, absolute.
  * @return {!Object<string, number>} Count per file, relative to the folder.
@@ -143,20 +150,9 @@ function testCounts(dir) {
     .filter((file) => file.endsWith(".test.js"))
     .toSorted();
   const counts = {};
-  const load = Module._load;
-  let current = "";
-  const counter = standInForTest(() => {
-    counts[current]++;
-  });
-  Module._load = loaderWith(load, "node:test", counter);
-  try {
-    for (const file of files) {
-      current = file;
-      counts[file] = 0;
-      require(path.join(dir, file));
-    }
-  } finally {
-    Module._load = load;
+  for (const file of files) {
+    const source = fs.readFileSync(path.join(dir, file), "utf8");
+    counts[file] = countAstTests(parse(source).ast, 1);
   }
   return counts;
 }
