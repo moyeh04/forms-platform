@@ -93,7 +93,7 @@
    */
   function reservationPanels(s) {
     if (s.members) s.teammates = A.teammatesPanel(s);
-    s.timetable = A.timetable(s.f, s.res.taken);
+    s.timetable = A.timetable(s.f, s.res.taken, { today: s.res.today, clockNow: s.res.clockNow });
     s.timetablePanel = A.panel(
       "Timetable",
       "Choose the days, set the hours once, and check the result. Students" +

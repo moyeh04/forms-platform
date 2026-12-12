@@ -65,7 +65,7 @@ function boot(patch = {}) {
         {
           label: "Sunday",
           date: "2027-11-14",
-          times: ["12:30 - 12:50", "12:55 - 1:15"],
+          times: ["12:30 - 12:50", "12:55 - 13:15"],
         },
       ],
       capacity: 1,

@@ -70,6 +70,8 @@ const PAIRS = [
   ["field-line", "desk", 3, "outlines on the page background"],
   ["field-line", "sheet-2", 3, "outlines on raised panels"],
   ["focus", "sheet", 3, "focus ring"],
+  ["gold", "tint-b", 3, "midnight divider accent on overnight tint"],
+  ["sea", "sheet-2", 4.5, "copy pill state text on raised panels"],
 ];
 
 for (const [name, theme] of /** @type {const} */ ([

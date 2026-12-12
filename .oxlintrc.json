@@ -49,7 +49,6 @@
       "files": [
         "backend/features/catalog/templates/templates.service.js",
         "web/js/admin/questions/questions.model.js",
-        "web/js/admin/settings/timetable.model.js",
         "web/js/admin/keys/extend-keys.view.js",
         "web/js/teams/progress-board.view.js",
         "scripts/deploy/setup-deployment.js",
