@@ -174,11 +174,12 @@ var TransfersService = (function () {
    *
    * @param {!Object} form The form.
    * @param {string} teamId The id of the team.
+   * @param {string=} excludeId Optional transfer id being approved right now.
    */
-  function closeTransfersOf_(form, teamId) {
+  function closeTransfersOf_(form, teamId, excludeId) {
     TransfersRepository.readTransfers(form).forEach(function (t) {
       var mine = t.toId === teamId || t.fromId === teamId;
-      if (t.status === "pending" && mine) {
+      if (t.status === "pending" && mine && t.id !== excludeId) {
         t.status = "closed";
         TransfersRepository.saveTransfer(form, t);
       }

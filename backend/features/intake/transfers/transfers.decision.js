@@ -47,17 +47,17 @@ var TransferDecision = (function () {
   }
 
   /**
-   * Says whether a list of members holds the student of a request.
+   * Says whether a team (leader or teammates) already holds the student of a
+   * request.
    *
    * @param {!Object} form The form.
-   * @param {!Array<!Object>} list The members.
+   * @param {!Object} team The team registration.
    * @param {!Object} t The request.
-   * @return {boolean} True when the student is in it.
+   * @return {boolean} True when the student is already in the team.
    */
-  function holds_(form, list, t) {
-    var codeId = TransferMembers.codeId(form);
-    return list.some(function (m) {
-      return String(m[codeId]) === t.code;
+  function holds_(form, team, t) {
+    return Rules.membersOf(form, team.data).some(function (m) {
+      return String(m.code) === t.code;
     });
   }
 
@@ -65,14 +65,15 @@ var TransferDecision = (function () {
    * Refuses a request when the team that asked is full.
    *
    * @param {!Object} form The form.
+   * @param {!Object} to The team that asked.
    * @param {!Array<!Object>} toList The members of the team that asked.
    * @param {!Object} t The request.
    * @throws {ApiError} `transfer_full` when there is no room.
    */
-  function checkRoom_(form, toList, t) {
+  function checkRoom_(form, to, toList, t) {
     var mf = Rules.fieldByRole(form, "members");
     var most = mf.max == null ? Rules.teamSizeRange(form).max - 1 : mf.max;
-    if (!holds_(form, toList, t) && toList.length >= most) {
+    if (!holds_(form, to, t) && toList.length >= most) {
       ApiError.fail("transfer_full", "The team that asked is full now.");
     }
   }
@@ -90,55 +91,63 @@ var TransferDecision = (function () {
   }
 
   /**
-   * Says whether a move leaves a team with nobody, so the admin's approval
-   * cancels that team instead of handing it over.
+   * Cancels a team whose lone leader is moving, only when the admin
+   * explicitly confirmed cancelling that exact source team.
    *
    * @param {!Object} form The form.
    * @param {!Object} r The registration the student leaves.
-   * @param {!Object} mine The student as a member of it.
-   * @param {!Object} answer The answer, with `by`.
-   * @return {boolean} True when the admin moves a leader who is alone.
+   * @param {!Object} t The transfer request.
+   * @param {!Object} answer The answer, with `by`, `cancelEmpty`, and `next`.
+   * @return {{ref: string, email: string}} Cancelled ref and former email.
+   * @throws {ApiError} `transfer_leader` or `transfer_empty_confirm`.
    */
-  function emptiesTeam_(form, r, mine, answer) {
-    return answer.by === "admin" && mine.leader && !TransferMembers.listOf(form, r.data).length;
+  function cancelLoneTeam_(form, r, t, answer) {
+    if (answer.by !== "admin" || r.id !== t.fromId) {
+      ApiError.fail("transfer_leader", "This student leads a team alone and cannot be moved.");
+    }
+    if (!answer.cancelEmpty || answer.next) {
+      ApiError.fail(
+        "transfer_empty_confirm",
+        "Nobody is left in " + r.ref + ". Confirm cancelling that team to move its leader.",
+      );
+    }
+    var email = String(Rules.valueByRole(form, r.data, "email") || "");
+    SubmissionsService.cancelResponse(form, r.id, undefined, t.id);
+    return { ref: r.ref, email: email };
   }
 
   /**
    * Takes the student out of every team but the one that asked. A team the
-   * admin empties by moving its only member is cancelled.
+   * admin empties by moving its only member is cancelled only on explicit
+   * confirmation.
    *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} rows The live registrations.
    * @param {!Object} t The request.
-   * @param {!Object} answer The answer, with `by`, and `next`: who leads a
-   *     team whose leader moves.
-   * @return {{underMin: boolean, handed: boolean, cancelled: string}}
-   *     Whether a team is now under its smallest size, whether a leader
-   *     moved, and the ref of a team cancelled because nobody was left.
+   * @param {!Object} answer The answer, with `by`, `cancelEmpty`, and `next`.
+   * @return {{underMin: boolean, handed: boolean, cancelled: string,
+   *     cancelledEmail: string}} Outcome flags and cancelled team info.
    */
   function takeFromOthers_(form, rows, t, answer) {
     var mf = Rules.fieldByRole(form, "members");
     var codeId = TransferMembers.codeId(form);
     var min = Rules.teamSizeRange(form).min;
-    var out = { underMin: false, handed: false, cancelled: "" };
+    var out = { underMin: false, handed: false, cancelled: "", cancelledEmail: "" };
     rows.forEach(function (r) {
       if (r.id === t.toId) return;
-      var mine = Rules.membersOf(form, r.data).find(function (m) {
-        return m.code === t.code;
-      });
+      var mine = Rules.membersOf(form, r.data).find((m) => m.code === t.code);
       if (!mine) return;
-      if (emptiesTeam_(form, r, mine, answer)) {
-        SubmissionsService.cancelResponse(form, r.id);
-        out.cancelled = r.ref;
+      if (mine.leader && !TransferMembers.listOf(form, r.data).length) {
+        var gone = cancelLoneTeam_(form, r, t, answer);
+        out.cancelled = gone.ref;
+        out.cancelledEmail = gone.email;
         return;
       }
       if (mine.leader) {
         TransferMembers.handOver(form, r.data, answer.next);
         out.handed = true;
       } else {
-        r.data[mf.id] = (r.data[mf.id] || []).filter(function (m) {
-          return String(m[codeId]) !== t.code;
-        });
+        r.data[mf.id] = (r.data[mf.id] || []).filter((m) => String(m[codeId]) !== t.code);
       }
       TransferMembers.setTeamSize(form, r.data);
       out.underMin = out.underMin || r.data[mf.id].length + 1 < min;
@@ -170,29 +179,36 @@ var TransferDecision = (function () {
    * @param {!Object} form The form.
    * @param {!Array<!Object>} all Every request.
    * @param {!Object} t The request.
-   * @param {!Object} answer The answer: `by` and `next`.
+   * @param {!Object} answer The answer: `by`, `cancelEmpty`, and `next`.
    * @return {{transfer: !Object, underMin: boolean, handed: boolean,
-   *     cancelled: string}} The approved request and what the move did.
+   *     cancelled: string, cancelledEmail: string}} Outcome of the move.
    */
   function approve_(form, all, t, answer) {
     var rows = ResponsesRepository.readResponses(form);
     var to = requireAsker_(form, rows, t);
     var toList = TransferMembers.listOf(form, to.data);
-    checkRoom_(form, toList, t);
+    checkRoom_(form, to, toList, t);
+    TeamNumbers.keepTeamNumbers(form, rows);
     var moved = takeFromOthers_(form, rows, t, answer);
-    if (!holds_(form, toList, t)) {
+    if (moved.cancelled) {
+      to = requireAsker_(form, ResponsesRepository.readResponses(form), t);
+      toList = TransferMembers.listOf(form, to.data);
+    }
+    if (!holds_(form, to, t)) {
       to.data[Rules.fieldByRole(form, "members").id] = toList.concat([t.member]);
       saveTeam_(form, to);
     }
     t.status = "approved";
     t.decidedBy = answer.by;
     TransfersRepository.saveTransfer(form, t);
-    closeOthers_(form, all, t);
+    var freshTransfers = moved.cancelled ? TransfersRepository.readTransfers(form) : all;
+    closeOthers_(form, freshTransfers, t);
     return {
       transfer: t,
       underMin: moved.underMin,
       handed: moved.handed,
       cancelled: moved.cancelled,
+      cancelledEmail: moved.cancelledEmail,
     };
   }
 

@@ -246,27 +246,26 @@ var SubmissionsService = (function () {
 
   /**
    * Cancels a live registration: the row stays, marked deleted, without its
-   * key, and its member requests are closed. A team keeps its number, so the
-   * teams after it do not move up. Call it inside Lock.withLock.
+   * key, its member requests are closed, and any child key-bookings are
+   * cancelled too. Call it inside Lock.withLock.
    *
    * @param {!Object} form The form.
    * @param {string} id The id of the registration.
    * @param {string=} keyHash Optional verified key hash to re-check in lock.
-   * @return {?Object} The row, or null when there is no matching live
-   *     registration.
+   * @param {string=} skipTransferId Optional transfer id left open to approve.
+   * @return {?Object} The row, or null when there is no matching registration.
    */
-  function cancelResponse_(form, id, keyHash) {
+  function cancelResponse_(form, id, keyHash, skipTransferId) {
     var rows = ResponsesRepository.readResponses(form);
-    var r = rows.find(function (x) {
-      return x.id === id;
-    });
+    var r = rows.find((x) => x.id === id);
     if (!r || (keyHash !== undefined && r.keyHash !== keyHash)) return null;
     TeamNumbers.keepTeamNumbers(form, rows);
     r.deleted = true;
     r.keyHash = "";
     r.keySeal = "";
     ResponsesRepository.saveResponse(form, r);
-    TransfersService.closeTransfersOf(form, r.id);
+    TransfersService.closeTransfersOf(form, r.id, skipTransferId);
+    KeyBookingSeries.cancelChildBookings(form, r);
     return r;
   }
 

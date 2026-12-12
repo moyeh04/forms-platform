@@ -91,9 +91,35 @@ var KeyBookingSeries = (function () {
     return SlotsRules.normalizeSlots(nextSlots);
   }
 
+  /**
+   * Cancels live child key-bookings belonging to a cancelled registration and
+   * revokes their booking keys so a deleted team keeps no ghost slot.
+   *
+   * @param {!Object} source The registration form.
+   * @param {!Object} reg The cancelled registration.
+   */
+  function cancelChildBookings_(source, reg) {
+    if (source.type === FormType.RESERVATION || !KeyBookingService.issuesKeys(source)) return;
+    bookingsOf_(source).forEach(function (child) {
+      var changed = false;
+      ResponsesRepository.readResponses(child).forEach(function (b) {
+        var src = b.data?._source?.ref;
+        var match = src ? src === reg.ref : !!reg.code && b.code === reg.code;
+        if (!match) return;
+        b.deleted = true;
+        b.keyHash = "";
+        b.keySeal = "";
+        ResponsesRepository.saveResponse(child, b);
+        changed = true;
+      });
+      if (changed) ResponsesNotify.afterChange(child);
+    });
+  }
+
   return {
     bookingsOf: bookingsOf_,
     nextTitle: nextTitle_,
     nextWeekSlots: nextWeekSlots_,
+    cancelChildBookings: cancelChildBookings_,
   };
 })();

@@ -440,13 +440,78 @@ test(
       "transfer_leader",
     );
     assert.equal(
-      send(w, {
-        action: "transfer.decide",
-        key: a.key,
-        id: request.id,
-        approve: false,
+      w.admin({
+        action: "admin.transfer.decide",
+        slug: w.slug,
+        transfer: request.id,
+        approve: true,
+        handover: { leader: "4230002", email: "new@b.com" },
+      }).error.code,
+      "transfer_empty_confirm",
+      "stale handover must not silently cancel an emptied team",
+    );
+    assert.equal(
+      w.admin({
+        action: "admin.transfer.decide",
+        slug: w.slug,
+        transfer: request.id,
+        approve: true,
+      }).error.code,
+      "transfer_empty_confirm",
+      "explicit cancelEmpty confirmation is required",
+    );
+    const regForm = w.admin({ action: "admin.forms.get", id: w.slug }).form;
+    const child = w.admin({
+      action: "admin.forms.create",
+      type: "reservation",
+      title: "Booked",
+      term: "Fall 2027",
+    }).form;
+    w.admin({
+      action: "admin.forms.update",
+      id: child.id,
+      patch: {
+        status: "open",
+        keyBooking: { enabled: true, source: regForm.id },
+        slots: {
+          days: [{ label: "Sun", date: "2027-11-14", times: ["12:00 - 12:30"] }],
+          capacity: 1,
+        },
+      },
+    });
+    assert.equal(
+      w.api({
+        action: "submit",
+        slug: child.slug,
+        sourceKey: a.key,
+        data: { slot: { day: "sun", time: "12:00 - 12:30" } },
       }).ok,
       true,
+    );
+    const out = w.admin({
+      action: "admin.transfer.decide",
+      slug: w.slug,
+      transfer: request.id,
+      approve: true,
+      cancelEmpty: true,
+    });
+    assert.deepEqual([out.ok, out.cancelled], [true, a.ref]);
+    const liveTeams = rows(w).submissions;
+    assert.equal(liveTeams.length, 1);
+    assert.ok(liveTeams[0].number > 0, "receiving team keeps its assigned team number");
+    assert.equal(
+      w.admin({ action: "admin.submissions", slug: child.slug }).submissions.length,
+      0,
+      "child key-bookings of the cancelled team are cancelled too",
+    );
+    assert.equal(
+      w.api({ action: "lookup", slug: child.slug, key: a.key }).error.code,
+      "bad_key",
+      "revoked child booking key stops working",
+    );
+    assert.ok(
+      w.mail.some((m) => m.to === "l4230001@b.com" && m.subject.includes("team was cancelled")),
+      "the moved lone leader is notified of the cancellation",
     );
   },
 );
