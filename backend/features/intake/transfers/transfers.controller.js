@@ -65,6 +65,7 @@ var TransfersController = (function () {
     return {
       transfers: TransfersView.adminTransfers(form),
       underMin: out.underMin,
+      cancelled: out.cancelled || "",
     };
   }
 
