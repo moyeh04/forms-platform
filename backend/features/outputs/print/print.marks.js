@@ -81,18 +81,20 @@ var PrintMarks = (function () {
    * Makes the rows, their tints and the block of each booking.
    *
    * @param {!Object} form The form.
-   * @param {function(!Object): string} linkOf Gives the project link.
+   * @param {function(!Object): !Object} teamOf Gives the project link and
+   *     the team of a booking, as `KeyBookingService.bookingTeams` does.
    * @return {{values: !Array<!Array<*>>, shades: !Array<!Array<string>>,
    *     blocks: !Array<!Object>}} The rows, tints and blocks.
    */
-  function markRows_(form, linkOf) {
+  function markRows_(form, teamOf) {
     var out = { values: [], shades: [], blocks: [] };
     bookings_(form).forEach(function (b, g) {
-      var view = Rules.bookingMarksView(form, b.r.data, b.r.mark);
+      var behind = teamOf(b.r);
+      var view = Rules.bookingMarksView(form, behind.team, b.r.mark);
       if (!view.members.length) return;
       var tints = SheetStyle.PALETTE.groups[g % 2].shades;
       var start = out.values.length + PrintLayout.FIRST_ROW;
-      var link = linkOf(b.r);
+      var link = behind.link;
       var title = b.r.title || "—";
       var project = link ? SheetViewsLayout.hyperlink(link, title) : title;
       view.members.forEach(function (m, i) {
@@ -167,7 +169,7 @@ var PrintMarks = (function () {
     var caption = metadata ? "  -  " + metadata : "";
     PrintLayout.paintHeader(sh, form.title + caption + "  -  Marks", headers);
     PrintLayout.setWidths(sh, WIDTHS_);
-    var rows = markRows_(form, KeyBookingService.bookingLinks(form));
+    var rows = markRows_(form, KeyBookingService.bookingTeams(form));
     if (!rows.values.length) {
       PrintLayout.emptyNote(sh, COLS_, "No bookings yet.");
       return PrintLayout.printed(sh, 0);

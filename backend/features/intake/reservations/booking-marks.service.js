@@ -55,11 +55,12 @@ var BookingMarksService = (function () {
     if (!Rules.marksOn(form)) ApiError.fail("wrong_type", REFUSED_.wrong_type);
     return Lock.withLock(function () {
       var r = liveBooking_(form, req.submissionId);
-      var out = Rules.applyBookingMarks(form, r.data, r.mark, changeOf_(req));
+      var team = KeyBookingService.bookingTeams(form)(r).team;
+      var out = Rules.applyBookingMarks(form, team, r.mark, changeOf_(req));
       if (out.problem) ApiError.fail(out.problem, REFUSED_[out.problem]);
       r.mark = Rules.bookingMarksCell(out.marks);
       ResponsesRepository.saveResponse(form, r);
-      return Rules.bookingMarksView(form, r.data, r.mark);
+      return Rules.bookingMarksView(form, team, r.mark);
     });
   }
 

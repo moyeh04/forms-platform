@@ -231,31 +231,38 @@ var KeyBookingService = (function () {
   }
 
   /**
-   * Gives the project link of each booking: its own Drive link, or the one
-   * its team gave in the registration form the booking takes keys from,
-   * matched by the leader's code.
+   * Gives the team behind each booking: the registration the booking takes
+   * keys from, matched by the leader code, or the booking itself when it
+   * has none. A booking form asks only for the leader, so the members and
+   * the project Drive link live on that registration.
    *
    * @param {!Object} form The reservation form.
-   * @return {function(!Object): string} Gives a booking's link, or "".
+   * @return {function(!Object): {link: string, team: {form: !Object,
+   *     data: ?Object}}} Gives a booking's project link (or "") and the form
+   *     and answers that list its team.
    */
-  function bookingLinks_(form) {
+  function bookingTeams_(form) {
     var byCode = {};
     var source = keyBookingSource_(form);
     if (source) {
       ResponsesRepository.readResponses(source).forEach(function (r) {
         var code = String(Rules.valueByRole(source, r.data, "code") || "");
-        var link = r.link || Rules.driveLinkOf(source, r.data);
-        if (code && link && !byCode[code]) byCode[code] = link;
+        if (code && !byCode[code]) byCode[code] = r;
       });
     }
     return function (r) {
-      return r.link || Rules.driveLinkOf(form, r.data) || byCode[r.code] || "";
+      var parent = byCode[r.code];
+      var parentLink = parent ? parent.link || Rules.driveLinkOf(source, parent.data) : "";
+      return {
+        link: r.link || Rules.driveLinkOf(form, r.data) || parentLink || "",
+        team: parent ? { form: source, data: parent.data } : { form: form, data: r.data },
+      };
     };
   }
 
   return {
     keyBookingSources: keyBookingSources_,
-    bookingLinks: bookingLinks_,
+    bookingTeams: bookingTeams_,
     keyBookingSource: keyBookingSource_,
     normalizeKeyBooking: normalizeKeyBooking_,
     requireKeyBookingSource: requireKeyBookingSource_,

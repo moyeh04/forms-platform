@@ -98,15 +98,16 @@ var ViewerService = (function () {
     var today = Time.todayIso();
     var membersField = Rules.fieldByRole(form, "members");
     var includeMembers = !!membersField && membersField.enabled !== false;
-    var linkOf = KeyBookingService.bookingLinks(form);
+    var teamOf = KeyBookingService.bookingTeams(form);
     var rows = ResponsesRepository.readResponses(form)
       .filter(function (r) {
         return r.slot;
       })
       .map(function (r) {
         var row = reservationRow_(form, r, days, includeMembers);
-        var marks = Rules.bookingMarksView(form, r.data, r.mark);
-        row.titleLink = linkOf(r);
+        var behind = teamOf(r);
+        var marks = Rules.bookingMarksView(form, behind.team, r.mark);
+        row.titleLink = behind.link;
         row.mark = BookingMarksService.linkView(marks, client.hiddenColumns);
         return row;
       });
