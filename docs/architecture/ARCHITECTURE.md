@@ -1151,6 +1151,11 @@ Rules of the move:
   leader became alone meanwhile (`transfer_leader`), names nobody or somebody
   outside the team (`transfer_heir`), or carries a refused email
   (`transfer_email`); a refused approval changes nothing.
+- The admin may still approve a leader who is now alone in a team: the
+  student moves and that team is cancelled the same way as a cancel by its
+  leader (the row stays, marked deleted, keeps its number, loses its key, and
+  its other requests close). The answer names it in `cancelled`. A leader
+  answering with a key still gets `transfer_leader`.
 - A team that is full cannot receive (`transfer_full`).
 - A team left under the minimum size is allowed; the answer carries `underMin`
   and Responses lists every team under the minimum.

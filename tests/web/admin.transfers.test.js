@@ -238,14 +238,19 @@ test(
         .$(".request-row")
         .textContent.includes(
           `from ${asked.a.ref}, which they lead alone, to ${asked.b.ref}. ` +
-            `Nobody is left to lead ${asked.a.ref}, so they cannot move.`,
+            `Nobody is left in ${asked.a.ref}, so moving them cancels it.`,
         ),
     );
-    assert.equal(
-      q.$('[name="transfer-approve"]'),
-      null,
-      "approving is offered only while somebody can lead",
+    assert.equal(q.$('[name="transfer-approve"]').textContent, "Approve and cancel team");
+    q.click('[name="transfer-approve"]');
+    await settle(4);
+    q.click('[name="confirm-yes"]');
+    await settle(14);
+    const live = rows(lone).submissions;
+    assert.deepEqual(
+      live.map((r) => [r.ref, codesOf(r)]),
+      [[asked.b.ref, ["4230001"]]],
+      "the leader moved and the team left empty is cancelled",
     );
-    assert.ok(q.$('[name="transfer-reject"]'));
   },
 );

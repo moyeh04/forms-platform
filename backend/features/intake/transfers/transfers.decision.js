@@ -90,27 +90,48 @@ var TransferDecision = (function () {
   }
 
   /**
-   * Takes the student out of every team but the one that asked.
+   * Says whether a move leaves a team with nobody, so the admin's approval
+   * cancels that team instead of handing it over.
+   *
+   * @param {!Object} form The form.
+   * @param {!Object} r The registration the student leaves.
+   * @param {!Object} mine The student as a member of it.
+   * @param {!Object} answer The answer, with `by`.
+   * @return {boolean} True when the admin moves a leader who is alone.
+   */
+  function emptiesTeam_(form, r, mine, answer) {
+    return answer.by === "admin" && mine.leader && !TransferMembers.listOf(form, r.data).length;
+  }
+
+  /**
+   * Takes the student out of every team but the one that asked. A team the
+   * admin empties by moving its only member is cancelled.
    *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} rows The live registrations.
    * @param {!Object} t The request.
-   * @param {!Object} answer The answer, with `next`: who leads a team
-   *     whose leader moves.
-   * @return {{underMin: boolean, handed: boolean}} Whether a team is now
-   *     under its smallest size, and whether a leader moved.
+   * @param {!Object} answer The answer, with `by`, and `next`: who leads a
+   *     team whose leader moves.
+   * @return {{underMin: boolean, handed: boolean, cancelled: string}}
+   *     Whether a team is now under its smallest size, whether a leader
+   *     moved, and the ref of a team cancelled because nobody was left.
    */
   function takeFromOthers_(form, rows, t, answer) {
     var mf = Rules.fieldByRole(form, "members");
     var codeId = TransferMembers.codeId(form);
     var min = Rules.teamSizeRange(form).min;
-    var out = { underMin: false, handed: false };
+    var out = { underMin: false, handed: false, cancelled: "" };
     rows.forEach(function (r) {
       if (r.id === t.toId) return;
       var mine = Rules.membersOf(form, r.data).find(function (m) {
         return m.code === t.code;
       });
       if (!mine) return;
+      if (emptiesTeam_(form, r, mine, answer)) {
+        SubmissionsService.cancelResponse(form, r.id);
+        out.cancelled = r.ref;
+        return;
+      }
       if (mine.leader) {
         TransferMembers.handOver(form, r.data, answer.next);
         out.handed = true;
@@ -150,8 +171,8 @@ var TransferDecision = (function () {
    * @param {!Array<!Object>} all Every request.
    * @param {!Object} t The request.
    * @param {!Object} answer The answer: `by` and `next`.
-   * @return {{transfer: !Object, underMin: boolean, handed: boolean}} The
-   *     approved request and what the move did.
+   * @return {{transfer: !Object, underMin: boolean, handed: boolean,
+   *     cancelled: string}} The approved request and what the move did.
    */
   function approve_(form, all, t, answer) {
     var rows = ResponsesRepository.readResponses(form);
@@ -167,12 +188,18 @@ var TransferDecision = (function () {
     t.decidedBy = answer.by;
     TransfersRepository.saveTransfer(form, t);
     closeOthers_(form, all, t);
-    return { transfer: t, underMin: moved.underMin, handed: moved.handed };
+    return {
+      transfer: t,
+      underMin: moved.underMin,
+      handed: moved.handed,
+      cancelled: moved.cancelled,
+    };
   }
 
   /**
    * Answers a request. A leader may answer only a request for a member of
-   * their own team.
+   * their own team. Only the admin may move a leader who is alone, which
+   * cancels that team.
    *
    * @param {!Object} form The form as it validates.
    * @param {*} id The id of the request.

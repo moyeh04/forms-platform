@@ -58,11 +58,9 @@
     var who = t.name || t.code;
     if (!approve) return "Rejected. " + who + " stays in " + t.from + ".";
     return (
-      who +
-      " moved to " +
-      t.to +
-      "." +
+      `${who} moved to ${t.to}.` +
       (heir ? " " + (heir.name || heir.code) + " leads " + t.from + " now." : "") +
+      (out.cancelled ? " " + out.cancelled + " is cancelled, as nobody was left in it." : "") +
       (out.underMin ? " " + t.from + " is now under the minimum team size." : "")
     );
   }
@@ -78,11 +76,7 @@
     return ui.confirm({
       title: "Who leads " + t.from + " next?",
       body:
-        (t.name || t.code) +
-        " leads " +
-        t.from +
-        ". Moving them to " +
-        t.to +
+        `${t.name || t.code} leads ${t.from}. Moving them to ${t.to}` +
         " hands that team to one of its members.",
       content: next.node,
       ready: function () {
@@ -93,7 +87,24 @@
   }
 
   /**
-   * Answers a transfer, after asking who leads next when a leader moves.
+   * Confirms the cancel of the team a leader leaves alone.
+   *
+   * @param {!Object} t The transfer.
+   * @return {!Promise<boolean>} True to go on.
+   */
+  function confirmCancel(t) {
+    return ui.confirm({
+      title: "Cancel " + t.from + "?",
+      body:
+        `${t.name || t.code} is the only one in ${t.from}. Moving them to ${t.to}` +
+        ` cancels ${t.from}, as if they cancelled it.`,
+      confirmText: "Cancel team and move",
+    });
+  }
+
+  /**
+   * Answers a transfer, after asking who leads next when a leader moves,
+   * or confirming the cancel of a team its leader leaves alone.
    *
    * @param {!Object} p The page: form and reload.
    * @param {!Object} t The transfer.
@@ -103,7 +114,9 @@
    */
   async function decide(p, t, approve, e) {
     var button = e.currentTarget;
-    var next = approve && t.leader ? askNext(p.form, t) : null;
+    var alone = t.leader && !t.heirs.length;
+    if (approve && alone && !(await confirmCancel(t))) return;
+    var next = approve && t.leader && !alone ? askNext(p.form, t) : null;
     if (next && !(await confirmHandover(t, next))) return;
     A.busy(button, async function () {
       var out = await A.call("admin.transfer.decide", {
@@ -112,11 +125,7 @@
         approve: approve,
         handover: next ? next.value() : undefined,
       });
-      var heir = next
-        ? t.heirs.find(function (m) {
-            return m.code === next.value().leader;
-          })
-        : null;
+      var heir = next ? t.heirs.find((m) => m.code === next.value().leader) : null;
       ui.toast(doneText(t, approve, heir, out), "ok");
       if (!approve && Array.isArray(out.transfers) && p.refreshNeeds) {
         p.transfers = out.transfers;
@@ -159,13 +168,13 @@
         : null,
       muted(" to "),
       h("strong", null, t.to),
-      alone ? muted(". Nobody is left to lead " + t.from + ", so they cannot move.") : null,
+      alone ? muted(". Nobody is left in " + t.from + ", so moving them cancels it.") : null,
     );
   }
 
   /**
-   * Draws a transfer with its buttons. A leader with nobody to hand the
-   * team to cannot move, so only Reject is left.
+   * Draws a transfer with its buttons. Approving a leader with nobody to
+   * hand the team to cancels that team.
    *
    * @param {!Object} p The page: form and reload.
    * @param {!Object} t The transfer.
@@ -190,18 +199,16 @@
           },
           "Reject",
         ),
-        alone
-          ? null
-          : h(
-              "button",
-              {
-                type: "button",
-                class: "btn btn-primary sm",
-                name: "transfer-approve",
-                onclick: decide.bind(null, p, t, true),
-              },
-              "Approve and move",
-            ),
+        h(
+          "button",
+          {
+            type: "button",
+            class: "btn btn-primary sm",
+            name: "transfer-approve",
+            onclick: decide.bind(null, p, t, true),
+          },
+          alone ? "Approve and cancel team" : "Approve and move",
+        ),
       ),
     );
   }
@@ -258,11 +265,7 @@
    * @return {!Element} The line.
    */
   function underMinLine(small, min) {
-    var refs = small
-      .map(function (s) {
-        return s.ref;
-      })
-      .join(", ");
+    var refs = small.map((s) => s.ref).join(", ");
     var head = small.length === 1 ? "One team is" : small.length + " teams are";
     return h(
       "p",
