@@ -5,17 +5,32 @@
  */
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 const { JSDOM } = require("jsdom");
 const { sourceOf } = require("../../scripts/build/site-map.js");
 
 const root = path.resolve(__dirname, "..", "..");
+const pageCache = new Map();
 
 function scriptsOf(html) {
   return [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*><\/script>/g)].map((m) => m[1]);
 }
 
+function loadPageAssets(file) {
+  let cached = pageCache.get(file);
+  if (!cached) {
+    const html = fs.readFileSync(path.join(root, sourceOf(file)), "utf8");
+    const joined = scriptsOf(html)
+      .map((src) => fs.readFileSync(path.join(root, sourceOf(src)), "utf8"))
+      .join(";\n");
+    cached = { html, script: new vm.Script(joined, { filename: file }) };
+    pageCache.set(file, cached);
+  }
+  return cached;
+}
+
 async function openPage(file, world, { query = "", hash = "", lang } = {}) {
-  const html = fs.readFileSync(path.join(root, sourceOf(file)), "utf8");
+  const { html, script } = loadPageAssets(file);
   const dom = new JSDOM(html, {
     url: `http://localhost/${file}${query}${hash}`,
     runScripts: "outside-only",
@@ -54,16 +69,15 @@ async function openPage(file, world, { query = "", hash = "", lang } = {}) {
   };
   if (lang) window.localStorage.setItem("fp_lang", lang);
 
-  for (const src of scriptsOf(html)) {
-    window.eval(fs.readFileSync(path.join(root, sourceOf(src)), "utf8"));
-  }
+  script.runInContext(dom.getInternalVMContext());
   window.APP_CONFIG.API_URL = "http://api.test/exec";
   return dom;
 }
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const nextTurn = () => new Promise((r) => setImmediate(r));
 async function settle(n = 6) {
-  for (let i = 0; i < n; i++) await tick(0);
+  for (let i = 0; i < n; i++) await nextTurn();
 }
 
 function helpers(window) {

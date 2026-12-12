@@ -41,40 +41,55 @@ function readJson(name) {
 }
 
 /**
- * Runs every check over the files of this run.
+ * Runs every check over the files of this run concurrently, spawning external
+ * linters alongside the in-process AST and tree checks.
  *
  * @param {!Array<string>} files The files to look at.
  * @param {!Array<string>} tracked Every tracked file.
  * @param {{staged: boolean}} run Whether this is the staged run.
- * @return {!Array<!Object>} Every finding.
+ * @return {!Promise<!Array<!Object>>} Every finding.
  */
-function runAll(files, tracked, run) {
+async function runAll(files, tracked, run) {
   const config = { ...CONFIG, run };
-  return CHECKS.flatMap((check) =>
-    check.check(ROOT, check.wholeTree ? tracked : files, config, tracked),
-  );
+  const tasks = CHECKS.map((check) => {
+    const scope = check.wholeTree ? tracked : files;
+    return check.checkAsync
+      ? check.checkAsync(ROOT, scope, config, tracked)
+      : Promise.resolve(check.check(ROOT, scope, config, tracked));
+  });
+  const results = await Promise.all(tasks);
+  return results.flat();
 }
 
 /**
  * Runs the checks, prints what fails, and says whether the run passed.
  *
  * @param {!Array<string>} args The command-line arguments.
- * @return {boolean} True when nothing failed.
+ * @return {!Promise<boolean>} True when nothing failed.
  */
-function main(args) {
+async function main(args) {
   const staged = args.includes("--staged");
   const tracked = listFiles(ROOT, false);
   const files = staged ? listFiles(ROOT, true) : tracked;
   const allowed = readJson(CONFIG.exceptions);
-  const { kept, unused } = exceptions.apply(runAll(files, tracked, { staged }), allowed);
+  const findings = await runAll(files, tracked, { staged });
+  const { kept, unused } = exceptions.apply(findings, allowed);
   let problems = printBlock("Not allowed:", kept.map(formatFinding));
   problems += printBlock("Exceptions:", exceptions.weakReasons(allowed));
   if (!staged) problems += printBlock("Out of date:", unused);
   return problems === 0;
 }
 
-if (require.main === module && !main(process.argv.slice(2))) {
-  process.exitCode = 1;
+if (require.main === module) {
+  main(process.argv.slice(2)).then(
+    (ok) => {
+      if (!ok) process.exitCode = 1;
+    },
+    (err) => {
+      console.error(err);
+      process.exitCode = 1;
+    },
+  );
 }
 
 module.exports = { main };

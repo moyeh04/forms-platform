@@ -7,28 +7,21 @@
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 const { select } = require("../lib/files.js");
+const { runAsync } = require("../lib/process.js");
 
 const OXLINT = path.join(path.dirname(require.resolve("oxlint/package.json")), "bin", "oxlint");
-const FILES_PER_CALL = 200;
+const FILES_PER_CALL = 2000;
 const OUTPUT_LIMIT_BYTES = 268_435_456;
 
 /**
- * Runs Oxlint on some files and returns its diagnostics.
+ * Builds the CLI arguments for one Oxlint batch.
  *
- * @param {string} root The repository root, where .oxlintrc.json is.
  * @param {!Array<string>} files Paths relative to the root.
  * @param {boolean} typeAware True to run the rules that need types.
- * @return {!Array<!Object>} Oxlint's diagnostics.
+ * @return {!Array<string>} The Node arguments.
  */
-function diagnose(root, files, typeAware) {
-  const args = [OXLINT, "--format=json", ...(typeAware ? ["--type-aware"] : []), ...files];
-  const run = spawnSync(process.execPath, args, {
-    cwd: root,
-    encoding: "utf8",
-    maxBuffer: OUTPUT_LIMIT_BYTES,
-  });
-  if (!run.stdout) throw new Error(`Oxlint did not run: ${run.stderr}`);
-  return JSON.parse(run.stdout).diagnostics;
+function buildArgs(files, typeAware) {
+  return [OXLINT, "--format=json", ...(typeAware ? ["--type-aware"] : []), ...files];
 }
 
 /**
@@ -50,7 +43,32 @@ function toFinding(diagnostic) {
 }
 
 /**
- * Checks the files of a run with Oxlint.
+ * Parses one Oxlint run result into findings.
+ *
+ * @param {{stdout: string, stderr: string}} run The process result.
+ * @return {!Array<!Object>} The findings.
+ */
+function parseRun(run) {
+  if (!run.stdout) throw new Error(`Oxlint did not run: ${run.stderr}`);
+  return JSON.parse(run.stdout).diagnostics.map(toFinding);
+}
+
+/**
+ * Splits a file list into CLI-sized chunks.
+ *
+ * @param {!Array<string>} files The covered files.
+ * @return {!Array<!Array<string>>} The chunks.
+ */
+function chunksOf(files) {
+  const batches = [];
+  for (let i = 0; i < files.length; i += FILES_PER_CALL) {
+    batches.push(files.slice(i, i + FILES_PER_CALL));
+  }
+  return batches;
+}
+
+/**
+ * Checks the files of a run with Oxlint synchronously.
  *
  * @param {string} root The repository root.
  * @param {!Array<string>} files The files of the run.
@@ -61,14 +79,32 @@ function toFinding(diagnostic) {
 function check(root, files, config) {
   const covered = select(files, config.oxlint);
   const typeAware = !config.run?.staged;
-  const findings = [];
-  for (let i = 0; i < covered.length; i += FILES_PER_CALL) {
-    const part = covered.slice(i, i + FILES_PER_CALL);
-    for (const diagnostic of diagnose(root, part, typeAware)) {
-      findings.push(toFinding(diagnostic));
-    }
-  }
-  return findings;
+  return chunksOf(covered).flatMap((part) =>
+    parseRun(
+      spawnSync(process.execPath, buildArgs(part, typeAware), {
+        cwd: root,
+        encoding: "utf8",
+        maxBuffer: OUTPUT_LIMIT_BYTES,
+      }),
+    ),
+  );
 }
 
-module.exports = { check };
+/**
+ * Checks the files of a run with Oxlint asynchronously.
+ *
+ * @param {string} root The repository root.
+ * @param {!Array<string>} files The files of the run.
+ * @param {!Object} config The checks configuration.
+ * @return {!Promise<!Array<!Object>>} What Oxlint found.
+ */
+async function checkAsync(root, files, config) {
+  const covered = select(files, config.oxlint);
+  const typeAware = !config.run?.staged;
+  const runs = await Promise.all(
+    chunksOf(covered).map((part) => runAsync(process.execPath, buildArgs(part, typeAware), root)),
+  );
+  return runs.flatMap(parseRun);
+}
+
+module.exports = { check, checkAsync };

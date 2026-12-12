@@ -301,6 +301,7 @@ test(
 
 test("Download: big downloads are split into parts and the work folder keeps only the zips", () => {
   const w = boot();
+  w.ctx.DownloadsJobs.PART_BYTES = 200 * 1024;
   const f = w.make("task_submission", "Tasks");
   for (let i = 0; i < 3; i++) {
     const id = ID(String.fromCharCode(103 + i));
@@ -308,7 +309,7 @@ test("Download: big downloads are split into parts and the work folder keeps onl
       id,
       name: `t${i}.pdf`,
       mime: "application/pdf",
-      bytes: Buffer.alloc(18 * 1024 * 1024, i),
+      bytes: Buffer.alloc(100 * 1024, i),
     });
     w.api({
       action: "submit",
