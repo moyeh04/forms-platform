@@ -129,7 +129,8 @@ test(
           {
             label: "Week 11 - Sunday",
             date: "2027-11-14",
-            times: ["12:30 - 12:50", "12:55 - 1:15"],
+            times: ["12:30 - 12:50", "12:55 - 13:15", "00:30 - 01:00"],
+            overnightTimes: ["00:30 - 01:00"],
           },
           {
             label: "Week 11 - Tuesday",
@@ -147,17 +148,19 @@ test(
         data: person({ leader_code: code, title, slot: { day, time } }),
       });
     book("4230003", "week-11-tuesday", "12:30 - 12:50", "Third");
-    book("4230002", "week-11-sunday", "12:55 - 1:15", "Second");
+    book("4230002", "week-11-sunday", "12:55 - 13:15", "Second");
+    book("4230004", "week-11-sunday", "00:30 - 01:00", "Night");
     book("4230001", "week-11-sunday", "12:30 - 12:50", "First");
     const rows = w.view("Bookings").rows();
     assert.deepEqual(rows[0], ["Day", "Time", "Team leader", "Code", "Phone", "Project"]);
     assert.deepEqual(
       rows.slice(1).map((r) => r[5]),
-      ["First", "Second", "Third"],
+      ["First", "Second", "Night", "Third"],
     );
     assert.equal(rows[1][0], "Week 11 - Sunday");
     assert.equal(rows[2][0], "");
-    assert.equal(rows[3][0], "Week 11 - Tuesday");
+    assert.equal(rows[3][1], "12:30 AM - 1:00 AM (2027-11-15)");
+    assert.equal(rows[4][0], "Week 11 - Tuesday");
   },
 );
 

@@ -29,7 +29,7 @@ function boot() {
         {
           label: "Week 11 - Sunday",
           date: "2027-11-14",
-          times: ["12:30 - 12:50", "12:55 - 1:15"],
+          times: ["12:30 - 12:50", "12:55 - 13:15"],
         },
         {
           label: "Week 11 - Tuesday",
@@ -64,7 +64,7 @@ function boot() {
       slug: w.res.slug,
       data: person({ leader_code: code, title, slot: { day, time } }),
     });
-  book("4230001", "week-11-sunday", "12:55 - 1:15", "Second");
+  book("4230001", "week-11-sunday", "12:55 - 13:15", "Second");
   book("4230002", "week-11-sunday", "12:30 - 12:50", "First");
   book("4230003", "week-11-tuesday", "12:30 - 12:50", "Later");
   w.api({

@@ -69,13 +69,15 @@ var SheetViewsBookings = (function () {
   /**
    * Makes the row of one booking, with the day cell left for the label.
    *
+   * @param {!Object} form The form.
    * @param {!Object} p The slot of the booking, from `SlotsRules.slotParts`.
    * @param {!Object} r The booking.
    * @param {boolean} withMembers Whether the view has a teammates column.
    * @return {!Array<*>} The row.
    */
-  function bookingRow_(p, r, withMembers) {
-    var row = ["", p.time, r.name, r.code, r.phone, r.title];
+  function bookingRow_(form, p, r, withMembers) {
+    var timeLabel = Rules.formatSlotLabel(p.day, p.time);
+    var row = ["", timeLabel, r.name, r.code, r.phone, r.title];
     if (withMembers) {
       row.push(
         (r.data.members || [])
@@ -116,7 +118,7 @@ var SheetViewsBookings = (function () {
       var tint = current.style.shades[current.length % 2];
       var dayLabel = current.length === 0 ? current.label : "";
       current.length++;
-      var vals = bookingRow_(p, r, withMembers);
+      var vals = bookingRow_(form, p, r, withMembers);
       vals[0] = dayLabel;
       out.values.push(vals);
       var row = Array.from({ length: WIDTHS_.length + (withMembers ? 1 : 0) }, () => tint);

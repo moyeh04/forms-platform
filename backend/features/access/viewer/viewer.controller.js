@@ -22,19 +22,25 @@ var ViewerController = (function () {
 
   /**
    * Resolves the requested reservation mode, handling `"auto"` by picking
-   * `"today"` when today matches a scheduled day and `"all"` otherwise.
+   * `"today"` when today matches a scheduled day (including overnight spillover
+   * from yesterday) and `"all"` otherwise.
    *
    * @param {!Object} req The request body.
    * @param {string} kind The view kind (`reservation`, `team` or `whatsapp`).
-   * @param {!Array<!Object>} days The days of a reservation form.
+   * @param {!Object} form The form.
    * @param {string} today Today's date as `yyyy-MM-dd`.
    * @return {string} One of `today`, `day` or `all`.
    */
-  function resolveMode_(req, kind, days, today) {
+  function resolveMode_(req, kind, form, today) {
     if (req.mode === "today" || req.mode === "day") return req.mode;
     if (req.mode === "auto" && kind === "reservation") {
-      var hasToday = days.some(function (d) {
-        return d.date === today;
+      var slots = form.slots || {};
+      var hasToday = (slots.days || []).some(function (d) {
+        if (d.date === today) return true;
+        if (!d.date || Rules.shiftDate(d.date, 1) !== today) return false;
+        return (d.times || []).some(function (tm) {
+          return Rules.isOvernightSlot(d, tm);
+        });
       });
       return hasToday ? "today" : "all";
     }
@@ -53,7 +59,7 @@ var ViewerController = (function () {
     var kind = ViewerRules.viewKind(form);
     var days = form.slots?.days || [];
     var today = kind === "reservation" ? Time.todayIso() : "";
-    var mode = resolveMode_(req, kind, days, today);
+    var mode = resolveMode_(req, kind, form, today);
     var out = {
       form: ViewerRules.viewFormMetadata(form),
       kind: kind,
@@ -65,6 +71,7 @@ var ViewerController = (function () {
     if (req.mode === "auto" || kind === "reservation") out.resolvedMode = mode;
     if (kind === "reservation") {
       out.today = today;
+      out.slotFormat = "24h";
       out.days = days.map(function (d) {
         return { id: d.id, label: d.label, date: d.date };
       });

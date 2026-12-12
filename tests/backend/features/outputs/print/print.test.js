@@ -45,7 +45,7 @@ const slots = {
     {
       label: "Week 11 - Sunday",
       date: "2027-11-14",
-      times: ["12:30 - 12:50", "12:55 - 1:15", "1:20 - 1:40"],
+      times: ["12:30 - 12:50", "12:55 - 13:15", "13:20 - 13:40"],
     },
   ],
   capacity: 1,
@@ -63,7 +63,7 @@ test("Print reservations: one tab per day, in timetable order, with a signature 
         slot: { day: "week-11-sunday", time },
       }),
     });
-  book("4230002", "1:20 - 1:40", "Second");
+  book("4230002", "13:20 - 13:40", "Second");
   book("4230001", "12:30 - 12:50", "First");
   const r = w.admin({
     action: "admin.print.reservations",
@@ -79,8 +79,8 @@ test("Print reservations: one tab per day, in timetable order, with a signature 
   assert.deepEqual(
     rows.slice(3).map((x) => [x[0], x[1], x[4]]),
     [
-      [1, "12:30 - 12:50", "First"],
-      [2, "1:20 - 1:40", "Second"],
+      [1, "12:30 PM - 12:50 PM", "First"],
+      [2, "1:20 PM - 1:40 PM", "Second"],
     ],
   );
 });
@@ -142,7 +142,7 @@ test("Print reservations: can include the empty slots", () => {
     slug: w.form.slug,
     data: person({
       title: "First",
-      slot: { day: "week-11-sunday", time: "12:55 - 1:15" },
+      slot: { day: "week-11-sunday", time: "12:55 - 13:15" },
     }),
   });
   const r = w.admin({
@@ -368,5 +368,86 @@ test(
       ([id, f]) => f.name === pdfName && !w.drive.trashed.has(id),
     );
     assert.equal(stillActiveFirst.length, 1, "other form print did not trash first form PDF");
+  },
+);
+
+test(
+  "Print reservations: formats 24h overnight slots in AM/PM and keeps " +
+    "bookings on switched-off slots",
+  () => {
+    const w = boot("reservation", {
+      slots: {
+        format: "24h",
+        dayCutoff: 2,
+        pattern: { start: "22:00", end: "01:00", length: 30, gap: 0 },
+        days: [
+          {
+            label: "Sunday 14 Nov",
+            date: "2027-11-14",
+            hours: { start: "22:00", end: "01:00", length: 30, gap: 0 },
+            times: ["23:30 - 00:00", "00:00 - 00:30", "00:30 - 01:00"],
+            overnightTimes: ["00:00 - 00:30", "00:30 - 01:00"],
+          },
+        ],
+        capacity: 1,
+      },
+    });
+    w.api({
+      action: "submit",
+      slug: w.form.slug,
+      data: person({
+        leader_code: "4230001",
+        title: "Kept",
+        slot: { day: "sunday-14-nov", time: "00:30 - 01:00" },
+      }),
+    });
+    w.api({
+      action: "submit",
+      slug: w.form.slug,
+      data: person({
+        leader_code: "4230002",
+        title: "Orphaned",
+        slot: { day: "sunday-14-nov", time: "23:30 - 00:00" },
+      }),
+    });
+    // Switch off 23:30 - 00:00 while keeping the day.
+    w.admin({
+      action: "admin.forms.update",
+      id: w.form.id,
+      patch: {
+        slots: {
+          format: "24h",
+          dayCutoff: 2,
+          pattern: { start: "22:00", end: "01:00", length: 30, gap: 0 },
+          days: [
+            {
+              id: "sunday-14-nov",
+              label: "Sunday 14 Nov",
+              date: "2027-11-14",
+              hours: { start: "22:00", end: "01:00", length: 30, gap: 0 },
+              times: ["00:00 - 00:30", "00:30 - 01:00"],
+              overnightTimes: ["00:00 - 00:30", "00:30 - 01:00"],
+            },
+          ],
+          capacity: 1,
+        },
+      },
+    });
+    const r = w.admin({
+      action: "admin.print.reservations",
+      slug: w.form.slug,
+      dayId: "sunday-14-nov",
+      includeEmpty: true,
+    });
+    assert.equal(r.count, 3, "includes both active slots plus the booked switched-off slot");
+    const rows = w.view(r.sheetName).rows().slice(3);
+    assert.ok(
+      rows.some((x) => x[1] === "12:30 AM - 1:00 AM (2027-11-15)" && x[4] === "Kept"),
+      "overnight slot prints in AM/PM with next calendar date",
+    );
+    assert.ok(
+      rows.some((x) => x[1] === "11:30 PM - 12:00 AM" && x[4] === "Orphaned"),
+      "booking on switched-off slot is never dropped from print sheet",
+    );
   },
 );
