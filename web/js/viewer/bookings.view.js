@@ -31,14 +31,40 @@
   }
 
   /**
+   * Draws the Mark cell of a booking, which opens its marks; a link that
+   * may review changes them.
+   *
+   * @param {!Object} d The data of the form.
+   * @param {!Object} r The booking; its `mark` changes on save.
+   * @return {!Element} The cell.
+   */
+  function markCell(d, r) {
+    return App.marks.cell({
+      title: "Marks · " + (r.title || r.name || ""),
+      view: r.mark,
+      canEdit: !!d.canReview,
+      save: function (change) {
+        return V.call(
+          "viewer.marks.save",
+          Object.assign({ slug: S.slug, submissionId: r.id }, change),
+        ).then(function (out) {
+          r.mark = out.marks;
+          return out.marks;
+        });
+      },
+    });
+  }
+
+  /**
    * Draws the block of a day.
    *
-   * @param {!Array<!Object>} cols The columns.
+   * @param {!Object} d The data of the form.
    * @param {!Object} g The day.
    * @param {number} i Where it is on the page.
    * @return {!Element} The block.
    */
-  function dayBlock(cols, g, i) {
+  function dayBlock(d, g, i) {
+    var cols = d.columns;
     return h(
       "section",
       {
@@ -66,7 +92,7 @@
                 "tr",
                 null,
                 cols.map(function (c) {
-                  var td = V.cell(c.id, r);
+                  var td = c.id === "mark" ? markCell(d, r) : V.cell(c.id, r);
                   td.dataset.label = c.label;
                   return td;
                 }),
@@ -93,6 +119,11 @@
         S.mode === "today" ? "No bookings for today." : "No bookings to show.",
       );
     }
-    return h("div", null, byDay(rows).map(dayBlock.bind(null, d.columns)));
+    var list = h("div", null, byDay(rows).map(dayBlock.bind(null, d)));
+    var hasMarks = d.columns.some(function (c) {
+      return c.id === "mark";
+    });
+    if (!hasMarks) return list;
+    return h("div", null, h("div", { class: "marks-bar" }, App.marks.toggle(list)), list);
   };
 })(window.App);

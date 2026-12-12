@@ -56,6 +56,7 @@ var SheetStyle = (function () {
     data: 320,
     review: 200,
     progress: 320,
+    mark: 200,
     config: 320,
     key: 180,
     values: 520,

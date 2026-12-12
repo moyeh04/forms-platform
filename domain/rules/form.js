@@ -42,6 +42,23 @@
   }
 
   /**
+   * Gives the Drive link of a submission: the answer to the link question,
+   * or to the first answered Drive link question when none has that role.
+   *
+   * @param {?Object} form The form.
+   * @param {?Object} data The answers.
+   * @return {string} The link, or "" when there is none.
+   */
+  function driveLinkOf(form, data) {
+    var byRole = valueByRole(form, data, "link");
+    if (byRole) return String(byRole);
+    var f = (form?.fields || []).find(function (fd) {
+      return fd.type === "drive_link" && !!data?.[fd.id];
+    });
+    return f ? String(data[f.id]) : "";
+  }
+
+  /**
    * Reads the members a submission lists, when the form takes members.
    *
    * @param {?Object} form The form.
@@ -156,6 +173,7 @@
   var api = {
     fieldByRole: fieldByRole,
     valueByRole: valueByRole,
+    driveLinkOf: driveLinkOf,
     membersOf: membersOf,
     countPeople: countPeople,
     formState: formState,

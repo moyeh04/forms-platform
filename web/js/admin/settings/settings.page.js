@@ -126,6 +126,7 @@
     if (s.isReservation) reservationPanels(s);
     var review = A.reviewPanel(s);
     var progress = s.f.type === FormType.TEAM_REGISTRATION ? A.progressPanel(s) : null;
+    s.marksPanel = s.isReservation ? A.marksPanel(s) : null;
     var questions = [s.questionsPanel, size.sizePanel, s.teammates?.panel];
     var setup = [general, who, editKey, emails, limits, size.alertsPanel];
     return [
@@ -141,7 +142,7 @@
       {
         id: "settings",
         label: "Setup",
-        panels: setup.concat([review, progress, dangerPanel(s.f)]),
+        panels: setup.concat([review, progress, s.marksPanel, dangerPanel(s.f)]),
       },
     ].filter(Boolean);
   }

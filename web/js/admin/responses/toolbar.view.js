@@ -181,6 +181,18 @@
     if (form.type === FormType.RESERVATION && days.length) {
       tools.push(daySheet(form, days));
     }
+    if (Rules.marksOn(form)) {
+      tools.push(
+        toolButton(
+          "printer",
+          "Print marks",
+          function (e) {
+            R.printOut(e.currentTarget, "admin.print.teamList", form);
+          },
+          "printMarks",
+        ),
+      );
+    }
     p.toolbar = h("div", { class: "toolbar" }, tools);
     return p.toolbar;
   };

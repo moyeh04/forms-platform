@@ -98,12 +98,17 @@ var ViewerService = (function () {
     var today = Time.todayIso();
     var membersField = Rules.fieldByRole(form, "members");
     var includeMembers = !!membersField && membersField.enabled !== false;
+    var linkOf = KeyBookingService.bookingLinks(form);
     var rows = ResponsesRepository.readResponses(form)
       .filter(function (r) {
         return r.slot;
       })
       .map(function (r) {
-        return reservationRow_(form, r, days, includeMembers);
+        var row = reservationRow_(form, r, days, includeMembers);
+        var marks = Rules.bookingMarksView(form, r.data, r.mark);
+        row.titleLink = linkOf(r);
+        row.mark = BookingMarksService.linkView(marks, client.hiddenColumns);
+        return row;
       });
     if (mode === "today")
       rows = rows.filter(function (r) {
@@ -118,6 +123,7 @@ var ViewerService = (function () {
     });
     return rows.map(function (r) {
       delete r._order;
+      if (client.hiddenColumns.indexOf("title") !== -1) delete r.titleLink;
       return ViewerRules.stripHidden(r, client.hiddenColumns);
     });
   }

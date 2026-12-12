@@ -1,0 +1,20 @@
+/* The marks of a booking on the dashboard and the instructor page: the
+   switch of the Mark column, the column itself and the dialog of a booking. */
+.marks-bar {
+  display: flex;
+  justify-content: flex-end;
+  margin: 0 0 12px;
+}
+.marks-hidden .col-mark {
+  display: none;
+}
+.marks-dialog {
+  width: min(640px, 100%);
+}
+.marks-dialog .mark-input {
+  width: 6.5rem;
+}
+.mark-table {
+  width: 100%;
+  margin-top: 12px;
+}

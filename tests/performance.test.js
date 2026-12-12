@@ -25,7 +25,7 @@ const ASSET_BUDGETS = {
   maxCodeGsBytes: 220 * KIB,
   pages: {
     "index.html": { maxCss: 2, maxBlockingCss: 1, maxJs: 1, maxGz: 60 * KIB },
-    "admin.html": { maxCss: 1, maxBlockingCss: 1, maxJs: 1, maxGz: 100 * KIB },
+    "admin.html": { maxCss: 1, maxBlockingCss: 1, maxJs: 1, maxGz: 104 * KIB },
     "viewer.html": { maxCss: 2, maxBlockingCss: 1, maxJs: 1, maxGz: 40 * KIB },
   },
 };

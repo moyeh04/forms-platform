@@ -24,6 +24,7 @@
     ["group", "Group"],
     ["link", "Link"],
     ["review", "Review"],
+    ["mark", "Mark"],
   ];
 
   /**

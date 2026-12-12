@@ -142,9 +142,27 @@ var FormsRules = (function () {
     return out.value;
   }
 
+  /**
+   * Checks and cleans the maximum of the team mark and of an individual
+   * mark, `form.marks`. Only a booking form takes marks.
+   *
+   * @param {!Object} form The form.
+   * @param {*} next The maximums the patch sends.
+   * @return {?{team: number, individual: number}} The maximums, or null.
+   * @throws {ApiError} `bad_scale`.
+   */
+  function normalizeMarks_(form, next) {
+    if (!Rules.marksOn(form)) return null;
+    if (Rules.marksScaleProblem(next)) {
+      ApiError.fail("bad_scale", "Each maximum mark must be a number above 0.");
+    }
+    return { team: Number(next.team), individual: Number(next.individual) };
+  }
+
   return {
     normalizeRules: normalizeRules_,
     normalizeSizeNotice: normalizeSizeNotice_,
     normalizeProgress: normalizeProgress_,
+    normalizeMarks: normalizeMarks_,
   };
 })();

@@ -1,6 +1,7 @@
 /**
  * Reservations: each day is its own block with its bookings in the order
- * of the timetable.
+ * of the timetable, each with its marks, and the switch that shows or hides
+ * the Mark column.
  */
 (function (App) {
   "use strict";
@@ -16,41 +17,50 @@
   var LINK_ICON = 15;
 
   /**
-   * Gives the Drive link of a booking: the answer to the link question, or
-   * to the first Drive link question when none has that role.
+   * Draws the project title, a link to the team's Drive files when it has
+   * one. The server gives the link of the team's registration.
    *
-   * @param {!Object} form The form.
-   * @param {!Object} s The submission.
-   * @return {string} The link, or "" when there is none.
-   */
-  function driveLinkOf(form, s) {
-    if (s.link) return s.link;
-    var f = (form.fields || []).find(function (fd) {
-      return fd.type === "drive_link" && s.data[fd.id];
-    });
-    return f ? s.data[f.id] : "";
-  }
-
-  /**
-   * Draws the project title, a link to its Drive files when it has one.
-   *
-   * @param {!Object} form The form.
    * @param {!Object} s The submission.
    * @return {!Element} The cell.
    */
-  function projectCell(form, s) {
-    var link = driveLinkOf(form, s);
-    if (!link) return h("td", null, s.title);
+  function projectCell(s) {
+    if (!s.link) return h("td", null, s.title);
     return h(
       "td",
       null,
       h(
         "a",
-        { href: link, target: "_blank", rel: "noopener" },
+        { href: s.link, target: "_blank", rel: "noopener" },
         s.title || "Open link",
         icon("link", LINK_ICON),
       ),
     );
+  }
+
+  /**
+   * Draws the Mark cell of a booking, which opens its marks.
+   *
+   * @param {!Object} form The form.
+   * @param {!Object} s The submission; its `mark` changes on save.
+   * @return {!Element} The cell.
+   */
+  function markCell(form, s) {
+    return App.marks.cell({
+      title: "Marks · " + (s.title || s.ref),
+      view: Rules.bookingMarksView(form, s.data, s.mark),
+      canEdit: true,
+      save: function (change) {
+        return A.call(
+          "admin.marks.save",
+          Object.assign({ slug: form.slug, submissionId: s.id }, change),
+        ).then(function (out) {
+          s.mark = Rules.bookingMarksCell(
+            Rules.applyBookingMarks(form, s.data, s.mark, change).marks,
+          );
+          return out.marks;
+        });
+      },
+    });
   }
 
   /**
@@ -81,8 +91,9 @@
       L("Team leader", h("td", { class: "nm" }, R.bdi(s.name))),
       L("Code", h("td", { class: "mono" }, s.code)),
       L("Phone", h("td", { class: "mono" }, s.phone)),
-      L("Project", projectCell(form, s)),
+      L("Project", projectCell(s)),
       showTeammates ? L("Teammates", h("td", null, teammates)) : null,
+      L("Mark", markCell(form, s)),
       L("Status", h("td", null, R.statusSelect(form, s, page?.onStatusChange))),
       h("td", null, R.detailsButton(form, s, page)),
     );
@@ -107,6 +118,7 @@
         h("th", null, "Phone"),
         h("th", null, "Project"),
         showTeammates ? h("th", null, "Teammates") : null,
+        h("th", { class: "col-mark" }, "Mark"),
         h("th", null, "Status"),
         h("th", null),
       ),
@@ -114,7 +126,8 @@
   }
 
   /**
-   * Draws the bookings, grouped by day.
+   * Draws the bookings, grouped by day, under the switch of the Mark
+   * column.
    *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} rows The submissions.
@@ -124,7 +137,7 @@
   R.bookings = function (form, rows, page) {
     var members = Rules.fieldByRole(form, "members");
     var showTeammates = !!members && members.enabled !== false;
-    return h(
+    var list = h(
       "div",
       null,
       R.dayGroups(form, rows).map(function (g, i) {
@@ -159,5 +172,6 @@
         );
       }),
     );
+    return h("div", null, h("div", { class: "marks-bar" }, App.marks.toggle(list)), list);
   };
 })(window.App);

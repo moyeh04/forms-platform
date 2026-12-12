@@ -53,6 +53,7 @@
     if (s.members) settleMembers(s.members);
     patch.keyBooking = { enabled: !!kb.enabled, source: kb.source || "" };
     if (s.timetable) patch.slots = s.timetable.slots();
+    patch.marks = s.f.marks;
   }
 
   /**
@@ -136,6 +137,7 @@
     if (s.timetable) {
       checks.push({ panel: s.timetablePanel, control: s.timetable });
     }
+    if (s.marksPanel) checks.push({ panel: s.marksPanel, control: s.marksPanel });
     var stop = null;
     checks.some(function (c) {
       var reason = c.control.problem();

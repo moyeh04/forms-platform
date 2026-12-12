@@ -13,6 +13,7 @@ var ViewerRules = (function () {
       ["level", "Level"],
       ["section", "Section"],
       ["members", "Teammates"],
+      ["mark", "Mark"],
     ],
     team: [
       ["name", "Name"],

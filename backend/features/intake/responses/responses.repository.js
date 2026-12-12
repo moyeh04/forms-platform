@@ -4,7 +4,7 @@ var ResponsesRepository = (function () {
   /** The columns of the Responses tab, in sheet order. */
   var RESPONSE_COLS = (
     "id,ref,created,updated,status,review,email,name,code,phone,title," +
-    "link,slot,members,data,keyHash,keyExpires,deleted,keySeal,number,progress"
+    "link,slot,members,data,keyHash,keyExpires,deleted,keySeal,number,progress,mark"
   ).split(",");
 
   /** The statuses a submission can have. */
@@ -20,10 +20,10 @@ var ResponsesRepository = (function () {
     reservation: "RS",
     whatsapp_registration: "WA",
   };
-  var STR_COLS_ =
-    "id,ref,created,updated,email,name,code,phone,title,link,slot,members,keyHash,keyExpires".split(
-      ",",
-    );
+  var STR_COLS_ = (
+    "id,ref,created,updated,email,name,code,phone,title," +
+    "link,slot,members,keyHash,keyExpires,mark"
+  ).split(",");
   var DERIVED_ROLES_ = ["email", "name", "code", "phone", "title", "link"];
   var MEMO_ = {
     raw: "resp_raw:",

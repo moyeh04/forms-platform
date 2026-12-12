@@ -151,8 +151,19 @@ var PrintService = (function () {
     return PrintTeamList.printList(form);
   }
 
+  /**
+   * Rebuilds the print tab of the marks of every booking.
+   *
+   * @param {!Object} form The form.
+   * @return {!Object} The tab, for `printResult`.
+   */
+  function printMarks_(form) {
+    return PrintMarks.printMarks(form);
+  }
+
   return {
     exportsFolder: exportsFolder_,
+    printMarks: printMarks_,
     printReservations: printReservations_,
     printTeamList: printTeamList_,
     printResult: printResult_,
