@@ -173,7 +173,8 @@
    * @return {!Array<!Element>} The days.
    */
   function bookingTables(d, items) {
-    var cols = columnsOf(d);
+    var withMarks = columnsOf(d).some((c) => c[0] === "mark") && App.marks.shown();
+    var cols = columnsOf(d).filter((c) => c[0] !== "mark");
     var days = [];
     items.forEach(function (r) {
       var day = days.find(function (x) {
@@ -196,8 +197,52 @@
           h("span", { class: "note" }, day.rows.length + " booked"),
         ),
         rowTable(cols, day.rows, null),
+        withMarks ? marksTable(day.rows) : null,
       );
     });
+  }
+
+  /**
+   * Draws the marks of the bookings of a day: each member on a row with
+   * the team mark, their own mark and their total.
+   *
+   * @param {!Array<!Object>} rows The bookings, each with its `mark`.
+   * @return {!Element} The table.
+   */
+  function marksTable(rows) {
+    var scale = rows[0].mark;
+    var word = App.marks.word;
+    var cols = [
+      ["time", "Time"],
+      ["name", "Member"],
+      ["code", "Code"],
+      ["team", "Team / " + scale.teamMax],
+      ["own", "Individual / " + scale.individualMax],
+      ["total", "Total / " + (scale.teamMax + scale.individualMax)],
+    ];
+    return h(
+      "table",
+      { class: "print-table marks-print" },
+      head(cols),
+      rows.map(function (r) {
+        return h(
+          "tbody",
+          { class: "keep" },
+          r.mark.members.map(function (m, i) {
+            return h(
+              "tr",
+              null,
+              i ? h("td") : cell("time", r.time, r),
+              cell("name", m.name + (m.leader ? " ★" : "")),
+              cell("code", m.code),
+              cell("team", i ? "" : word(r.mark.team)),
+              cell("own", word(m.mark)),
+              cell("total", word(m.total)),
+            );
+          }),
+        );
+      }),
+    );
   }
 
   /**

@@ -38,6 +38,13 @@
     if (col === "link") {
       return h("td", null, v ? h("a", { href: v, target: "_blank", rel: "noopener" }, "Open") : "");
     }
+    if (col === "title" && row.titleLink) {
+      return h(
+        "td",
+        null,
+        h("a", { href: row.titleLink, target: "_blank", rel: "noopener" }, v || "Open link"),
+      );
+    }
     if (col === "members") return h("td", null, v || "");
     return h("td", null, v === undefined ? "" : String(v));
   };
@@ -56,7 +63,7 @@
         "tr",
         null,
         cols.map(function (c) {
-          return h("th", null, c.label);
+          return h("th", { class: c.id === "mark" ? "col-mark" : null }, c.label);
         }),
       ),
     );
