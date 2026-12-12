@@ -72,6 +72,11 @@ var Routes = Router.create(
       handler: ProgressController.viewerMark,
     },
     {
+      action: "viewer.marks.save",
+      access: Access.CLIENT,
+      handler: BookingMarksController.viewerSave,
+    },
+    {
       action: "getForm",
       access: Access.PUBLIC,
       handler: FormsController.getForm,
@@ -195,6 +200,11 @@ var Routes = Router.create(
       action: "admin.progress.mark",
       access: Access.ADMIN,
       handler: ProgressController.adminMark,
+    },
+    {
+      action: "admin.marks.save",
+      access: Access.ADMIN,
+      handler: BookingMarksController.adminSave,
     },
     {
       action: "submit",

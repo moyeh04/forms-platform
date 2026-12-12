@@ -188,6 +188,13 @@
   "ok",
   "bad_pin"
  ],
+ "admin.marks.save": [
+  "bad_pin",
+  "bad_pin",
+  "bad_pin",
+  "form_not_found",
+  "bad_pin"
+ ],
  "admin.matching.decide": [
   "bad_pin",
   "bad_pin",
@@ -350,6 +357,13 @@
   "bad_key"
  ],
  "viewer.data": [
+  "bad_token",
+  "bad_token",
+  "bad_token",
+  "bad_token",
+  "bad_token"
+ ],
+ "viewer.marks.save": [
   "bad_token",
   "bad_token",
   "bad_token",

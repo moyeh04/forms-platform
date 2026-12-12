@@ -175,8 +175,9 @@ test("Print reservations: rejects unknown days and wrong form types", () => {
     "wrong_type",
   );
   assert.equal(
-    w.admin({ action: "admin.print.teamList", slug: w.form.slug }).error.code,
-    "wrong_type",
+    w.admin({ action: "admin.print.teamList", slug: w.form.slug }).sheetName,
+    "Print - Marks",
+    "a booking form prints its teams with their marks",
   );
 });
 

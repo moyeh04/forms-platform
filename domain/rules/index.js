@@ -23,6 +23,7 @@
         require("./team-size.js"),
         require("./progress.js"),
         require("./progress-marks.js"),
+        require("./booking-marks.js"),
         require("./submission.js"),
       ]
     : [
@@ -36,6 +37,7 @@
         root.RulesTeamSize,
         root.RulesProgress,
         root.RulesProgressMarks,
+        root.RulesBookingMarks,
         root.RulesSubmission,
       ];
 

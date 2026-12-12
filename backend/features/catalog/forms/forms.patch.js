@@ -24,6 +24,7 @@ var FormsPatch = (function () {
     "messages",
     "keyBooking",
     "progress",
+    "marks",
   ];
 
   /**
@@ -70,6 +71,8 @@ var FormsPatch = (function () {
       form.slots = SlotsRules.normalizeSlots(patch.slots, form.slots);
     } else if (k === "keyBooking") {
       form.keyBooking = KeyBookingService.normalizeKeyBooking(form, patch.keyBooking);
+    } else if (k === "marks") {
+      form.marks = FormsRules.normalizeMarks(form, patch.marks);
     } else if (k === "progress") {
       form.progress = FormsRules.normalizeProgress(form, patch.progress);
     } else if (k === "slug") {

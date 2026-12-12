@@ -72,6 +72,7 @@ var ViewerController = (function () {
     if (kind === "reservation") {
       out.today = today;
       out.slotFormat = "24h";
+      out.markScale = Rules.marksScale(form);
       out.days = days.map(function (d) {
         return { id: d.id, label: d.label, date: d.date };
       });
