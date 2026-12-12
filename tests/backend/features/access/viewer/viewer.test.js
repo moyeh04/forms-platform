@@ -29,7 +29,7 @@ function boot() {
         {
           label: "Week 11 - Sunday",
           date: "2027-11-14",
-          times: ["12:30 - 12:50", "12:55 - 1:15"],
+          times: ["12:30 - 12:50", "12:55 - 13:15"],
         },
         {
           label: "Week 11 - Tuesday",
@@ -64,7 +64,7 @@ function boot() {
       slug: w.res.slug,
       data: person({ leader_code: code, title, slot: { day, time } }),
     });
-  book("4230001", "week-11-sunday", "12:55 - 1:15", "Second");
+  book("4230001", "week-11-sunday", "12:55 - 13:15", "Second");
   book("4230002", "week-11-sunday", "12:30 - 12:50", "First");
   book("4230003", "week-11-tuesday", "12:30 - 12:50", "Later");
   w.api({
@@ -581,3 +581,69 @@ test("Viewer: mode auto selects today on a matching reservation day and all othe
   const teamAuto = w.data(c.token, w.team.slug, { mode: "auto" });
   assert.equal(teamAuto.resolvedMode, "all");
 });
+
+test(
+  "Viewer: overnight bookings stay visible in today and mode auto after " +
+    "midnight with 24h format and overnight metadata",
+  () => {
+    const w = boot();
+    const late = w.admin({
+      action: "admin.forms.create",
+      type: "reservation",
+      title: "Late Seminar",
+      term: "Fall 2027",
+    }).form;
+    w.admin({
+      action: "admin.forms.update",
+      id: late.id,
+      patch: {
+        status: "open",
+        slots: {
+          format: "24h",
+          dayCutoff: 2,
+          pattern: { start: "22:00", end: "01:00", length: 30, gap: 0 },
+          days: [
+            {
+              label: "Sunday 14 Nov",
+              date: "2027-11-14",
+              hours: { start: "22:00", end: "01:00", length: 30, gap: 0 },
+              times: ["23:30 - 00:00", "00:00 - 00:30", "00:30 - 01:00"],
+              overnightTimes: ["00:00 - 00:30", "00:30 - 01:00"],
+            },
+          ],
+          capacity: 1,
+        },
+      },
+    });
+    assert.equal(
+      w.api({
+        action: "submit",
+        slug: late.slug,
+        data: {
+          email: "a@b.com",
+          leader_name: "أحمد محمد محمود أحمد",
+          leader_code: "4230901",
+          phone: "01012345678",
+          major: "حاسبات",
+          level: "صفر / الأولى",
+          section: "4C-TH1",
+          curriculum: "2020",
+          title: "Night Owl",
+          slot: { day: "sunday-14-nov", time: "00:30 - 01:00" },
+        },
+      }).ok,
+      true,
+    );
+    // 22:15Z on Nov 14 = 00:15 local on Nov 15 (Cairo UTC+2).
+    w.setNow("2027-11-14T22:15:00Z");
+    const c = w.client({ forms: [late.slug] });
+    const res = w.data(c.token, late.slug, { mode: "auto" });
+    assert.equal(res.resolvedMode, "today");
+    assert.equal(res.slotFormat, "24h");
+    assert.equal(res.rows.length, 1);
+    assert.equal(res.rows[0].title, "Night Owl");
+    assert.equal(res.rows[0].effectiveDate, "2027-11-15");
+    assert.equal(res.rows[0].overnight, true);
+    assert.equal(res.rows[0].time, "00:30 - 01:00");
+  },
+);

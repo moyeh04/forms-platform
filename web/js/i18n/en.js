@@ -44,6 +44,7 @@
     slotPassed: "Passed",
     slotDayPast: "The day has passed",
     slotTimePast: "Time has passed",
+    slotNextDay: "next day",
     slotsLeft: "{n} left",
     slotMove: "Your time now, {was}, is given up when you save, and anyone can book it then.",
     slotNone: "No free slots on this day.",

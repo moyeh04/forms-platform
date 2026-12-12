@@ -44,6 +44,7 @@
     slotPassed: "عدّى",
     slotDayPast: "اليوم ده عدّى",
     slotTimePast: "الميعاد ده عدّى",
+    slotNextDay: "اليوم التالي",
     slotsLeft: "فاضي {n}",
     slotMove: "ميعادك الحالي، {was}، هيتساب لما تحفظ، وأي حد يقدر يحجزه بعدها.",
     slotNone: "مفيش مواعيد فاضية في اليوم ده.",

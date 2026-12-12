@@ -60,12 +60,17 @@ var ViewerService = (function () {
     var p = SlotsRules.slotParts(form, r.slot);
     var di = days.indexOf(p.day);
     var day = p.day || { label: p.dayId, date: "", times: [] };
+    var ti = p.day ? day.times.indexOf(p.time) : 0;
+    var overnight = !!(p.day && Rules.isOvernightSlot(p.day, p.time));
+    var effectiveDate = overnight && day.date ? Rules.shiftDate(day.date, 1) : day.date;
     return {
-      _order: (di < 0 ? UNKNOWN_DAY_ : di) * DAY_WEIGHT_ + (p.day ? day.times.indexOf(p.time) : 0),
+      _order: (di < 0 ? UNKNOWN_DAY_ : di) * DAY_WEIGHT_ + (ti < 0 ? UNKNOWN_DAY_ : ti),
       id: r.id,
       dayId: p.dayId,
       dayLabel: day.label,
       date: day.date,
+      effectiveDate: effectiveDate,
+      overnight: overnight,
       time: p.time,
       name: r.name,
       code: r.code,
@@ -102,7 +107,7 @@ var ViewerService = (function () {
       });
     if (mode === "today")
       rows = rows.filter(function (r) {
-        return r.date && r.date === today;
+        return (r.date && r.date === today) || (r.effectiveDate && r.effectiveDate === today);
       });
     if (mode === "day")
       rows = rows.filter(function (r) {

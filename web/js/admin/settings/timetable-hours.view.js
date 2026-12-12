@@ -1,197 +1,233 @@
 /**
- * The hours of the timetable: one set that every day follows, the note of
- * the slots they give, and how many teams can book the same slot.
+ * Expanded Rules Command Strip: shift presets, paired Hour/Min pickers,
+ * late-night cutoff select, duration/break presets, and capacity stepper.
  */
 (function (App) {
   "use strict";
 
   var A = App.admin;
   var TT = A.tt;
-  var h = App.ui.h;
+  var ui = App.ui;
+  var h = ui.h;
   var Rules = window.Rules;
 
-  /** The bounds of the length of a slot and of the break after it. */
-  var MINUTES = {
-    LENGTH: { MIN: 5, MAX: 240 },
-    GAP: { MIN: 0, MAX: 120 },
-  };
+  // oxlint-disable-next-line no-magic-numbers -- standard slot duration presets in minutes
+  var LENGTH_PRESETS = [15, 20, 30, 45, 60];
+
+  // oxlint-disable-next-line no-magic-numbers -- standard break presets in minutes
+  var GAP_PRESETS = [0, 5, 10, 15];
+
+  /** One-tap shift presets for quick timetable authoring. */
+  var SHIFT_PRESETS = [
+    { id: "morning", label: "Morning", start: "09:00", end: "13:00" },
+    { id: "afternoon", label: "Afternoon", start: "12:30", end: "16:30" },
+    { id: "evening", label: "Evening", start: "18:00", end: "22:00" },
+    { id: "late", label: "Late night", start: "22:00", end: "01:00" },
+  ];
 
   /**
-   * Takes in new general hours. They give new slots, so a slot switched
-   * off under the old hours has no meaning now.
-   *
-   * @param {!Object} t The timetable.
+   * Resyncs upcoming non-manual days whenever general rules change.
+   * @param {!Object} t Timetable state.
    */
   function hoursChanged(t) {
     t.days.forEach(function (d) {
-      if (!d._kept) TT.reset(t, d);
+      if (TT.isPastEntry(t, d) || d._kept) return;
+      if (!d._own || d._own.length === undefined || d._own.gap === undefined) TT.settle(t, d);
     });
-    t.paint();
+    TT.paintHoursStatus(t);
+    t.paintResult();
+    TT.paintCalendar(t);
   }
 
   /**
-   * Draws a number of minutes of the general hours. A value outside the
-   * bounds is not taken.
-   *
-   * @param {!Object} t The timetable.
-   * @param {string} key 'length' or 'gap'.
-   * @param {string} label The label.
-   * @return {!Element} The field.
+   * Draws one-tap shift preset pills (Morning, Afternoon, Evening, Late night).
+   * @param {!Object} t Timetable state.
+   * @return {!Element} Preset row.
    */
-  function minutesField(t, key, label) {
-    var limit = MINUTES[key.toUpperCase()];
-    var input = h("input", {
-      class: "input",
-      type: "number",
-      inputmode: "numeric",
-      min: String(limit.MIN),
-      max: String(limit.MAX),
-      name: "hours-" + key,
-      value: String(t.pat[key]),
-      oninput: function (e) {
-        var v = parseInt(e.target.value, 10);
-        if (Number.isNaN(v) || v < limit.MIN || v > limit.MAX) return;
-        t.pat[key] = v;
-        hoursChanged(t);
-      },
+  function shiftPresets(t) {
+    var btns = SHIFT_PRESETS.map(function (p) {
+      var active = t.pat.start === p.start && t.pat.end === p.end;
+      return h(
+        "button",
+        {
+          type: "button",
+          class: "tt-preset",
+          name: "shift-" + p.id,
+          "aria-pressed": active ? "true" : "false",
+          onclick: function () {
+            t.pat.start = p.start;
+            t.pat.end = p.end;
+            if (p.id === "late" && t.dayCutoff < 1) t.dayCutoff = 1;
+            TT.paintHours(t);
+            hoursChanged(t);
+          },
+        },
+        p.label,
+      );
     });
-    return h(
-      "label",
-      { class: "field-row" },
-      h("span", { class: "label" }, label),
-      h("span", { class: "tt-unit" }, input, "min"),
-    );
-  }
-
-  /**
-   * Draws a time of the general hours. An empty time is not taken.
-   *
-   * @param {!Object} t The timetable.
-   * @param {string} key 'start' or 'end'.
-   * @param {string} label The label.
-   * @return {!Element} The field.
-   */
-  function timeField(t, key, label) {
-    return A.field(
-      label,
-      h("input", {
-        class: "input",
-        type: "time",
-        name: "hours-" + key,
-        value: t.pat[key],
-        oninput: function (e) {
-          if (!e.target.value) return;
-          t.pat[key] = e.target.value;
-          hoursChanged(t);
-        },
-      }),
-    );
-  }
-
-  /**
-   * Draws the note of the slots the general hours give.
-   *
-   * @param {!Object} t The timetable: `pat` and `hoursNote`.
-   */
-  TT.paintHours = function (t) {
-    var all = Rules.generateSlots(t.pat);
-    var note = t.hoursNote;
-    note.textContent = all.length
-      ? A.plural(all.length, "slot", "slots") +
-        " a day: " +
-        all[0] +
-        (all.length > 1 ? " to " + all[all.length - 1] : "")
-      : "These hours leave no room for a slot.";
-    note.classList.toggle("error", !all.length);
-  };
-
-  /**
-   * Draws a button of the bookings per slot.
-   *
-   * @param {!Object} t The timetable.
-   * @param {!Element} value Shows the bookings per slot.
-   * @param {number} by -1 for fewer, 1 for more.
-   * @return {!Element} The button.
-   */
-  function stepButton(t, value, by) {
-    var down = by < 0;
-    return h(
-      "button",
-      {
-        type: "button",
-        class: "icon-btn sm",
-        name: down ? "capacity-down" : "capacity-up",
-        "aria-label": down ? "Fewer bookings per slot" : "More bookings per slot",
-        onclick: function () {
-          var c = TT.CAPACITY;
-          t.f.slots.capacity = Math.max(c.MIN, Math.min(c.MAX, TT.capacity(t) + by));
-          value.textContent = String(t.f.slots.capacity);
-          t.paintResult();
-        },
-      },
-      down ? "−" : "+",
-    );
-  }
-
-  /**
-   * Draws how many teams can book the same time.
-   *
-   * @param {!Object} t The timetable.
-   * @return {!Element} The stepper with its label.
-   */
-  function capacityField(t) {
-    var value = h("output", { class: "stepper-val", name: "capacity" }, String(TT.capacity(t)));
     return h(
       "div",
-      { class: "tt-capacity" },
+      { class: "tt-shifts", role: "group", "aria-label": "Shift presets" },
+      h("span", { class: "label" }, "Quick shift"),
+      btns,
+    );
+  }
+
+  /**
+   * Draws the late-night cutoff `<select>`.
+   * @param {!Object} t Timetable state.
+   * @return {!Element} Cutoff control.
+   */
+  function cutoffControl(t) {
+    var opts = [];
+    for (var hrs = 0; hrs <= Rules.MAX_DAY_CUTOFF; hrs++) {
+      opts.push(
+        h("option", { value: String(hrs), selected: t.dayCutoff === hrs }, TT.cutoffLabel(hrs)),
+      );
+    }
+    var sel = h(
+      "select",
+      {
+        id: "tt-cutoff-sel",
+        class: "select tt-cutoff-sel",
+        name: "day-cutoff",
+        onchange: function (e) {
+          t.dayCutoff = Rules.normalizeCutoff(e.target.value);
+          TT.settleAllUpcoming(t);
+          TT.paintHoursStatus(t);
+          t.paintResult();
+          TT.paintCalendar(t);
+        },
+      },
+      opts,
+    );
+    sel.value = String(t.dayCutoff);
+    var text = h(
+      "div",
+      null,
+      h("label", { class: "label", for: "tt-cutoff-sel" }, "Late-night limit"),
+      h("p", { class: "help" }, "Hours after midnight included on the previous day."),
+    );
+    return h("div", { class: "tt-rule-row" }, text, sel);
+  }
+
+  /**
+   * Builds the paired time pickers and duration/break fields for the Rules strip.
+   * @param {!Object} t Timetable state.
+   * @return {!Array<!Element>} Input rows.
+   */
+  function rulesFields(t) {
+    var start = TT.timePicker({
+      name: "hours-start",
+      label: "First slot starts",
+      value: t.pat.start,
+      display: t.display,
+      onChange: (clean) => ((t.pat.start = clean), hoursChanged(t)),
+    });
+    var end = TT.timePicker({
+      name: "hours-end",
+      label: "Last slot ends by",
+      value: t.pat.end,
+      display: t.display,
+      onChange: (clean) => ((t.pat.end = clean), hoursChanged(t)),
+    });
+    var len = TT.minutesField({
+      t: t,
+      name: "hours-length",
+      errKey: "hours-length",
+      label: "Slot length",
+      value: t.pat.length,
+      limit: TT.MINUTES.LENGTH,
+      presets: LENGTH_PRESETS,
+      presetPrefix: "preset-len-",
+      onChange: (v) => ((t.pat.length = v), hoursChanged(t)),
+    });
+    var gap = TT.minutesField({
+      t: t,
+      name: "hours-gap",
+      errKey: "hours-gap",
+      label: "Break between slots",
+      value: t.pat.gap,
+      limit: TT.MINUTES.GAP,
+      presets: GAP_PRESETS,
+      presetPrefix: "preset-gap-",
+      onChange: (v) => ((t.pat.gap = v), hoursChanged(t)),
+    });
+    return [
+      h("div", { class: "tt-hours-grid" }, start, end),
+      t.hoursStatusBox,
+      h("div", { class: "tt-mins-grid" }, len, gap),
+    ];
+  }
+
+  /**
+   * Builds the Rules header and capacity stepper row.
+   * @param {!Object} t Timetable state.
+   * @param {number} upcomingCount Number of upcoming days.
+   * @return {{head: !Element, capRow: !Element}} Card header and capacity row.
+   */
+  function rulesChrome(t, upcomingCount) {
+    var doneBtn = upcomingCount
+      ? h(
+          "button",
+          {
+            type: "button",
+            class: "btn btn-quiet sm",
+            name: "close-rules",
+            onclick: () => ((t.rulesOpen = false), TT.paintHours(t)),
+          },
+          "Done",
+        )
+      : null;
+    var head = h(
+      "div",
+      { class: "tt-rules-head" },
       h(
         "div",
         null,
-        h("span", { class: "label" }, "Bookings per slot"),
-        h("p", { class: "help" }, "How many teams can book the same time."),
+        h("h3", null, "Default hours and rules"),
+        h("p", { class: "help" }, "Applied to every new day. Students always see AM / PM."),
       ),
-      h("div", { class: "stepper" }, stepButton(t, value, -1), value, stepButton(t, value, 1)),
+      doneBtn,
     );
+    var capRow = TT.stepperRow({
+      title: "Bookings per slot",
+      helpEl: h("p", { class: "help" }, "How many teams can book the same time."),
+      value: TT.capacity(t),
+      min: TT.CAPACITY.MIN,
+      max: TT.CAPACITY.MAX,
+      name: "capacity",
+      downLabel: "Fewer bookings per slot",
+      upLabel: "More bookings per slot",
+      onChange: (n) => ((t.f.slots.capacity = n), t.paintResult()),
+    });
+    return { head: head, capRow: capRow };
   }
 
   /**
-   * Draws the head of a numbered card of the setup.
-   *
-   * @param {string} num Its number.
-   * @param {string} title Its title.
-   * @param {string} help What it does.
-   * @return {!Element} The head.
+   * Renders the full Rules Command Strip (collapsed bar or expanded editor).
+   * @param {!Object} t Timetable state.
    */
-  TT.stepHead = function (num, title, help) {
-    return h(
-      "div",
-      { class: "tt-step-head" },
-      h("span", { class: "tt-num" }, num),
-      h("div", null, h("h3", null, title), h("p", { class: "help" }, help)),
-    );
-  };
-
-  /**
-   * Draws the card of the hours.
-   *
-   * @param {!Object} t The timetable.
-   * @return {!Element} The card.
-   */
-  TT.hoursCard = function (t) {
-    return h(
-      "section",
-      { class: "tt-card" },
-      TT.stepHead("2", "Hours", "Every day uses these hours. One day can have its own."),
+  TT.paintHours = function (t) {
+    if (!t.rulesBox) return;
+    ui.clear(t.rulesBox);
+    var upcomingCount = TT.partitionDays(t).upcoming.length;
+    if (!t.rulesOpen && upcomingCount > 0) {
+      t.rulesBox.appendChild(TT.rulesSummaryBar(t));
+      return;
+    }
+    t.hoursStatusBox = h("div", { class: "tt-hours-status" });
+    var chrome = rulesChrome(t, upcomingCount);
+    t.rulesBox.appendChild(
       h(
-        "div",
-        { class: "tt-hours" },
-        timeField(t, "start", "First slot starts"),
-        timeField(t, "end", "Last slot ends by"),
-        minutesField(t, "length", "One slot is"),
-        minutesField(t, "gap", "Break after it"),
+        "section",
+        { class: "tt-card tt-rules-card" },
+        chrome.head,
+        shiftPresets(t),
+        rulesFields(t),
+        h("div", { class: "tt-rules-extras" }, cutoffControl(t), chrome.capRow),
       ),
-      t.hoursNote,
-      capacityField(t),
     );
+    TT.paintHoursStatus(t);
   };
 })(window.App);

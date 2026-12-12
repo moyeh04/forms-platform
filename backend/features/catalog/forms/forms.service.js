@@ -228,6 +228,8 @@ var FormsService = (function () {
     var reservation = form.type === FormType.RESERVATION;
     if (reservation) {
       out.taken = SlotsRules.slotAvailability(form);
+      out.today = Time.todayIso();
+      out.clockNow = Time.clockNow();
       out.keySources = KeyBookingService.keyBookingSources(form).map(function (s) {
         return { id: s.id, title: s.title, term: FormMetadata.slug(s) };
       });

@@ -23,7 +23,7 @@
     var day = (slots.days || []).find(function (d) {
       return d.id === v.day;
     });
-    return day && v.time ? { day: day, time: v.time } : null;
+    return day && v.time ? { day: day, time: v.time, slots: slots } : null;
   }
 
   /**

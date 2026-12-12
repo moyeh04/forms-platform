@@ -28,7 +28,7 @@ function boot(slotsPatch, formPatch = {}) {
       {
         label: "Week 11 - Tuesday",
         date: "2027-11-16",
-        times: ["12:30 - 12:50", "12:55 - 1:15"],
+        times: ["12:30 - 12:50", "12:55 - 13:15"],
       },
     ],
     capacity: 1,
@@ -62,7 +62,7 @@ function boot(slotsPatch, formPatch = {}) {
 
 const sun = (i) => ({
   day: "week-11-sunday",
-  time: ["12:30 - 12:50", "12:55 - 1:15", "1:20 - 1:40"][i],
+  time: ["12:30 - 12:50", "12:55 - 13:15", "13:20 - 13:40"][i],
 });
 
 test("Slots: configuration is cleaned and gets stable day ids", () => {
@@ -237,7 +237,7 @@ test("Booking: when editing is allowed, moving frees the old slot and respects t
   );
   const taken = w.api({ action: "getForm", slug: w.form.slug }).taken;
   assert.equal(taken["week-11-sunday|12:30 - 12:50"], undefined);
-  assert.equal(taken["week-11-sunday|1:20 - 1:40"], 1);
+  assert.equal(taken["week-11-sunday|13:20 - 13:40"], 1);
 });
 
 test(
@@ -255,7 +255,7 @@ test(
             {
               label: "Week 11 - Sunday",
               date: "2027-11-24",
-              times: ["12:55 - 1:15"],
+              times: ["12:55 - 13:15"],
             },
           ],
           capacity: 1,
@@ -271,14 +271,9 @@ test(
 
 test("Booking: a day that is over is refused; a booking on it stays", () => {
   const w = boot();
+  w.setNow("2027-11-13T10:00:00Z");
   const a = w.book("4230001", sun(0));
-  const days = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots.days;
-  days[0].date = "2020-01-05";
-  w.admin({
-    action: "admin.forms.update",
-    id: w.form.id,
-    patch: { slots: { days, capacity: 1 } },
-  });
+  w.setNow("2027-11-15T10:00:00Z");
   assert.equal(w.book("4230002", sun(1)).error.code, "slot_past");
   const edit = (slot) => w.api({ action: "update", slug: w.form.slug, key: a.key, data: { slot } });
   assert.equal(edit(sun(0)).ok, true, "the slot it holds is kept");
@@ -290,4 +285,182 @@ test("Booking: a time of today is refused once it has started", () => {
   w.setNow("2027-11-14T10:40:00Z");
   assert.equal(w.book("4230001", sun(0)).error.code, "slot_past", "12:30");
   assert.equal(w.book("4230001", sun(1)).ok, true, "12:55 is still open");
+});
+
+test("Slots: 24h format, dayCutoff, and per-day custom hours persist across saves", () => {
+  const w = boot({
+    format: "24h",
+    dayCutoff: 3,
+    pattern: { start: "22:00", end: "01:00", length: 30, gap: 0 },
+    days: [
+      {
+        label: "Sunday 14 Nov",
+        date: "2027-11-14",
+        hours: { start: "22:00", end: "01:00", length: 30, gap: 0 },
+        times: ["22:00 - 22:30", "23:30 - 00:00", "00:00 - 00:30", "00:30 - 01:00"],
+      },
+    ],
+    capacity: 2,
+  });
+  const saved = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots;
+  assert.equal(saved.format, "24h");
+  assert.equal(saved.dayCutoff, 3);
+  assert.deepEqual(saved.days[0].hours, { start: "22:00", end: "01:00", length: 30, gap: 0 });
+  assert.equal(
+    w.book("4230001", { day: "sunday-14-nov", time: "00:30 - 01:00" }).ok,
+    true,
+    "post-midnight slot is bookable",
+  );
+});
+
+test(
+  "Slots: past dates are blocked on save while untouched historical days " +
+    "are grandfathered, and impossible/duplicate/malformed inputs fail",
+  () => {
+    const w = boot();
+    const patch = (slots) =>
+      w.admin({ action: "admin.forms.update", id: w.form.id, patch: { slots } });
+
+    assert.equal(
+      patch({
+        days: [{ label: "Old", date: "2020-01-05", times: ["12:30 - 12:50"] }],
+        capacity: 1,
+      }).error.code,
+      "bad_slots",
+      "adding a past date is refused",
+    );
+    assert.equal(
+      patch({
+        days: [{ label: "Bad Cal", date: "2027-02-31", times: ["12:30 - 12:50"] }],
+        capacity: 1,
+      }).error.code,
+      "bad_slots",
+      "impossible calendar date is refused",
+    );
+    assert.equal(
+      patch({
+        days: [
+          { label: "One", date: "2027-11-18", times: ["12:30 - 12:50"] },
+          { label: "Two", date: "2027-11-18", times: ["13:00 - 13:20"] },
+        ],
+        capacity: 1,
+      }).error.code,
+      "bad_slots",
+      "duplicate dates are refused",
+    );
+    assert.equal(
+      patch({
+        days: [{ label: "Pipe", date: "2027-11-18", times: ["12:30|12:50"] }],
+        capacity: 1,
+      }).error.code,
+      "bad_slots",
+      "pipe delimiter in time is refused",
+    );
+    assert.equal(
+      patch({
+        days: [{ label: "Bad Time No Format", date: "2027-11-18", times: ["25:00 - 26:00"] }],
+        capacity: 1,
+      }).error.code,
+      "bad_slots",
+      "malformed time string is refused even when patch omits format",
+    );
+    const noFmt = patch({
+      days: [{ label: "Implicit 24h", date: "2027-11-18", times: ["10:00 - 11:00"] }],
+      capacity: 1,
+    });
+    assert.equal(noFmt.ok, true);
+    assert.equal(noFmt.form.slots.format, "24h", "server always persists 24h format");
+
+    // Seed two saved days, then advance clock past both to test strict grandfathering.
+    assert.equal(
+      patch({
+        days: [
+          { id: "day-a", label: "Day A", date: "2027-11-14", times: ["12:30 - 12:50"] },
+          { id: "day-b", label: "Day B", date: "2027-11-15", times: ["13:00 - 13:20"] },
+        ],
+        capacity: 1,
+      }).ok,
+      true,
+    );
+    const cur = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots;
+    w.setNow("2027-11-17T10:00:00Z");
+    assert.equal(
+      patch({
+        ...cur,
+        days: [
+          ...cur.days,
+          { label: "Week 12 - Sunday", date: "2027-11-21", times: ["12:30 - 12:50"] },
+        ],
+      }).ok,
+      true,
+      "untouched historical past days survive adding a new upcoming day",
+    );
+    const mutated = JSON.parse(JSON.stringify(cur));
+    mutated.days[0].times = ["14:00 - 14:20"];
+    assert.equal(patch(mutated).error.code, "bad_slots", "editing a past day's slots is refused");
+
+    // Security: saved past day id cannot unlock a different past date, nor vice versa.
+    assert.equal(
+      patch({
+        days: [
+          { id: "day-a", label: "Spoofed Date", date: "2027-11-10", times: ["12:30 - 12:50"] },
+        ],
+        capacity: 1,
+      }).error.code,
+      "bad_slots",
+      "saved past id cannot unlock a different past date",
+    );
+    assert.equal(
+      patch({
+        days: [
+          { id: "other-id", label: "Spoofed Id", date: "2027-11-14", times: ["12:30 - 12:50"] },
+        ],
+        capacity: 1,
+      }).error.code,
+      "bad_slots",
+      "saved past date cannot pass under a different id",
+    );
+  },
+);
+
+test("Booking: overnight slots remain bookable past midnight without hours or pattern", () => {
+  const w = boot({
+    dayCutoff: 2,
+    days: [
+      {
+        label: "Sunday 14 Nov",
+        date: "2027-11-14",
+        times: ["00:00 - 00:30", "00:30 - 01:00"],
+        overnightTimes: ["00:00 - 00:30", "00:30 - 01:00"],
+      },
+    ],
+    capacity: 1,
+  });
+  // Egypt is UTC+2 in November -> 22:15Z on Nov 14 is 00:15 local on Nov 15.
+  w.setNow("2027-11-14T22:15:00Z");
+  assert.equal(
+    w.book("4230001", { day: "sunday-14-nov", time: "00:00 - 00:30" }).error.code,
+    "slot_past",
+  );
+  assert.equal(
+    w.book("4230001", { day: "sunday-14-nov", time: "00:30 - 01:00" }).ok,
+    true,
+    "00:30 slot is still open at 00:15 via stored overnightTimes alone",
+  );
+  // Server and admin share the same past-date rule: yesterday's live overnight day is read-only.
+  const cur = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots;
+  assert.equal(
+    w.admin({
+      action: "admin.forms.update",
+      id: w.form.id,
+      patch: {
+        slots: {
+          ...cur,
+          days: [{ ...cur.days[0], times: ["00:30 - 01:00"], overnightTimes: ["00:30 - 01:00"] }],
+        },
+      },
+    }).error.code,
+    "bad_slots",
+    "mutating yesterday's live overnight day is refused",
+  );
 });

@@ -4,9 +4,6 @@
  */
 
 var KeyBookingSeries = (function () {
-  /** The days from one week of bookings to the next. */
-  var WEEK_DAYS_ = 7;
-
   /**
    * Lists the reservations that are booked with the keys of a form, oldest
    * first.
@@ -41,40 +38,57 @@ var KeyBookingSeries = (function () {
   }
 
   /**
-   * Names a day one week later: a day named after its date is named after
-   * the new date, and a "Week 11" in a typed name becomes "Week 12".
+   * Names a day `weeks` weeks later: a day named after its date is named
+   * after the new date, and a "Week 11" in a typed name advances by `weeks`.
    *
    * @param {!Object} d The day.
    * @param {string} date The new date.
+   * @param {number} weeks Number of weeks shifted.
    * @return {string} The new name.
    */
-  function nextDayLabel_(d, date) {
+  function nextDayLabel_(d, date, weeks) {
     if (d.label === Rules.dayLabel(d.date)) return Rules.dayLabel(date);
     return String(d.label).replace(/(week\s*)(\d+)/i, function (_all, word, n) {
-      return word + (parseInt(n, 10) + 1);
+      return word + (parseInt(n, 10) + weeks);
     });
   }
 
   /**
-   * Gives the same timetable one week later.
+   * Gives the same timetable shifted forward to the next upcoming week.
    *
    * @param {?Object} slots The timetable.
    * @return {!Object} The new timetable, cleaned.
    */
   function nextWeekSlots_(slots) {
-    var days = (slots?.days || []).map(function (d) {
-      var date = Rules.shiftDate(d.date, WEEK_DAYS_);
-      return {
-        label: nextDayLabel_(d, date),
+    var rawDays = slots?.days || [];
+    var dates = rawDays
+      .map(function (d) {
+        return d.date;
+      })
+      .filter(Boolean)
+      .sort(function (a, b) {
+        return a.localeCompare(b);
+      });
+    var weeks = dates.length ? Rules.weeksForward(dates[0], Time.todayIso()) : 1;
+    var days = rawDays.map(function (d) {
+      var date = Rules.shiftDate(d.date, weeks * Rules.WEEK_DAYS);
+      var next = {
+        label: nextDayLabel_(d, date, weeks),
         date: date,
         times: d.times.slice(),
       };
+      if (d.overnightTimes?.length) next.overnightTimes = d.overnightTimes.slice();
+      if (d.hours) next.hours = Object.assign({}, d.hours);
+      return next;
     });
-    return SlotsRules.normalizeSlots({
+    var nextSlots = {
       days: days,
       capacity: slots?.capacity,
       pattern: slots?.pattern,
-    });
+      format: "24h",
+    };
+    if (slots?.dayCutoff !== undefined) nextSlots.dayCutoff = slots.dayCutoff;
+    return SlotsRules.normalizeSlots(nextSlots);
   }
 
   return {

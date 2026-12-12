@@ -54,6 +54,7 @@ const DOMAIN_FIRST = [
   "domain/rules/phone.js",
   "domain/rules/codes.js",
   "domain/rules/drive-link.js",
+  "domain/rules/slot-time.js",
   "domain/rules/slots.js",
   "domain/rules/form.js",
   "domain/rules/team-size.js",

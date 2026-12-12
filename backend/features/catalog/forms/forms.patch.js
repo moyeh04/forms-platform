@@ -67,7 +67,7 @@ var FormsPatch = (function () {
     if (k === "rules") {
       form.rules = FormsRules.normalizeRules(form.rules, patch.rules);
     } else if (k === "slots") {
-      form.slots = SlotsRules.normalizeSlots(patch.slots);
+      form.slots = SlotsRules.normalizeSlots(patch.slots, form.slots);
     } else if (k === "keyBooking") {
       form.keyBooking = KeyBookingService.normalizeKeyBooking(form, patch.keyBooking);
     } else if (k === "progress") {

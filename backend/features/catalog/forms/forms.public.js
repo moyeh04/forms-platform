@@ -188,6 +188,8 @@ var FormsPublic = (function () {
     };
     if (form.type === FormType.RESERVATION) {
       out.taken = SlotsRules.slotAvailability(form);
+      out.today = Time.todayIso();
+      out.clockNow = Time.clockNow();
     }
     return out;
   }

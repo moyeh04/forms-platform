@@ -1,14 +1,6 @@
 /**
- * The state of the timetable of a reservation form and the rules it
- * follows, shared by the timetable parts as `A.tt`.
- *
- * The saved shape does not change: `slots.days` is a list of
- * `{id, label, date, times}` and `slots.pattern` is the general hours.
- * Everything else here is worked out from that when the page opens. A day
- * follows the general hours unless it has its own: `d._own` is its own
- * `{start, end}`; `d._kept` is a list of times saved earlier that no hours
- * explain, shown as they are; `d._off` lists the times switched off.
- * `d.times` is always the slots that are on.
+ * Core timetable state, 24-hour slot generation, past partitioning, validation,
+ * and serialization shared across timetable modules as `A.tt`.
  */
 (function (App) {
   "use strict";
@@ -18,221 +10,170 @@
   var TT = {};
   A.tt = TT;
 
-  /** The general hours of a timetable that has none yet. */
+  /** General hours for a timetable that has none yet. */
   var DEFAULT_PATTERN = { start: "12:30", end: "15:30", length: 20, gap: 5 };
 
-  /** How many teams can book the same slot. */
+  /** Bounds for capacity and slot duration/break inputs. */
   TT.CAPACITY = { MIN: 1, MAX: 50 };
+  TT.MINUTES = { LENGTH: { MIN: 5, MAX: 240 }, GAP: { MIN: 0, MAX: 120 } };
 
   /**
-   * Writes a number with two digits.
-   *
-   * @param {number} n The number.
-   * @return {string} "07", "12".
-   */
-  function p2(n) {
-    return ("0" + n).slice(-2);
-  }
-
-  /**
-   * Writes a day as YYYY-MM-DD.
-   *
-   * @param {number} y The year.
-   * @param {number} m The month, from 0.
-   * @param {number} d The day of the month.
-   * @return {string} The day.
-   */
-  TT.iso = function (y, m, d) {
-    return y + "-" + p2(m + 1) + "-" + p2(d);
-  };
-
-  /**
-   * Gives the local day of today.
-   *
-   * @return {string} The day as YYYY-MM-DD.
-   */
-  TT.today = function () {
-    var d = new Date();
-    return TT.iso(d.getFullYear(), d.getMonth(), d.getDate());
-  };
-
-  /**
-   * Gives the bookings per slot.
-   *
-   * @param {!Object} t The timetable.
-   * @return {number} At least 1.
+   * Returns the bookings-per-slot capacity.
+   * @param {!Object} t Timetable state.
+   * @return {number} Capacity, at least 1.
    */
   TT.capacity = function (t) {
     return t.f.slots.capacity || TT.CAPACITY.MIN;
   };
 
   /**
-   * Lists the times a day offers: its kept times, or the slots of its own
-   * or the general hours.
-   *
-   * @param {!Object} t The timetable.
-   * @param {!Object} d The day.
-   * @return {!Array<string>} The times.
+   * Builds slot-generator options for general hours or a day's custom hours.
+   * @param {!Object} t Timetable state.
+   * @param {?Object=} own Optional per-day hours override.
+   * @return {!Object} Options for `Rules.generateDaySlots`.
+   */
+  TT.genOpts = function (t, own) {
+    return Object.assign({}, t.pat, own || {}, { dayCutoff: t.dayCutoff });
+  };
+
+  /**
+   * Formats a slot string according to the admin's active preview mode.
+   * @param {!Object} t Timetable state.
+   * @param {string} tm Canonical 24-hour slot string.
+   * @return {string} Display label.
+   */
+  TT.displaySlot = function (t, tm) {
+    return Rules.formatSlot(tm, { display: t.display });
+  };
+
+  /**
+   * Formats a single clock string (`"22:00"`) in the active preview mode.
+   * @param {!Object} t Timetable state.
+   * @param {string} hhmm 24-hour clock string.
+   * @return {string} Formatted clock text.
+   */
+  TT.displayClock = function (t, hhmm) {
+    return t.display === "24h" ? hhmm : Rules.formatClock(hhmm) || hhmm;
+  };
+
+  /**
+   * Returns all offered slots and their explicit overnight markers for a day.
+   * @param {!Object} t Timetable state.
+   * @param {!Object} d Day object.
+   * @return {{times: !Array<string>, overnightTimes: !Array<string>}} Offered
+   *     slots and post-midnight subset.
+   */
+  TT.offeredSpec = function (t, d) {
+    if (d._kept) {
+      return { times: d._kept, overnightTimes: d._keptOvernight || [] };
+    }
+    return Rules.generateDaySlots(TT.genOpts(t, d._own));
+  };
+
+  /**
+   * Returns all offered slots for a day (both active and switched-off).
+   * @param {!Object} t Timetable state.
+   * @param {!Object} d Day object.
+   * @return {!Array<string>} Offered slot strings.
    */
   TT.offered = function (t, d) {
-    if (d._kept) return d._kept;
-    return Rules.generateSlots(d._own ? Object.assign({}, t.pat, d._own) : t.pat);
+    return TT.offeredSpec(t, d).times;
   };
 
   /**
-   * Works out the times of a day that are on.
-   *
-   * @param {!Object} t The timetable.
-   * @param {!Object} d The day, changed in place.
+   * Updates `d.times` and `d.overnightTimes` from offered slots minus `d._off`.
+   * @param {!Object} t Timetable state.
+   * @param {!Object} d Day object, mutated in place.
    */
   TT.settle = function (t, d) {
-    d.times = TT.offered(t, d).filter(function (tm) {
-      return d._off.indexOf(tm) === -1;
-    });
+    var spec = TT.offeredSpec(t, d);
+    var offered = spec.times;
+    d._off = (d._off || []).filter((tm) => offered.indexOf(tm) !== -1);
+    d.times = offered.filter((tm) => d._off.indexOf(tm) === -1);
+    d.overnightTimes = spec.overnightTimes.filter((tm) => d.times.indexOf(tm) !== -1);
   };
 
   /**
-   * Switches all the times of a day on again, after its hours changed.
-   *
-   * @param {!Object} t The timetable.
-   * @param {!Object} d The day, changed in place.
+   * Reconstructs editor state (`_own`, `_off`, `_kept`) for a loaded day.
+   * @param {!Object} t Timetable state.
+   * @param {{times: !Array<string>, overnightTimes: !Array<string>}} allSpec
+   *     General-hours generated slot spec.
+   * @param {!Object} d Day object, mutated in place.
    */
-  TT.reset = function (t, d) {
+  function readDay(t, allSpec, d) {
     d._off = [];
-    TT.settle(t, d);
-  };
-
-  /**
-   * Works out how a saved day is shown: which general slots it switched
-   * off, or the times it keeps when no hours explain them.
-   *
-   * @param {!Array<string>} all The slots of the general hours.
-   * @param {!Object} d The day, changed in place.
-   */
-  function readDay(all, d) {
-    var general = d.times.every(function (tm) {
-      return all.indexOf(tm) !== -1;
-    });
-    d._off = [];
-    if (general) {
-      d._off = all.filter(function (tm) {
-        return d.times.indexOf(tm) === -1;
-      });
+    var storedOver = Array.isArray(d.overnightTimes) ? d.overnightTimes : null;
+    if (d.hours?.start && d.hours?.end) {
+      d._own = Object.assign({}, d.hours);
+      var ownSpec = Rules.generateDaySlots(TT.genOpts(t, d._own));
+      if (d.times.every((tm) => ownSpec.times.indexOf(tm) !== -1)) {
+        d._off = ownSpec.times.filter((tm) => d.times.indexOf(tm) === -1);
+        d.overnightTimes = (storedOver || ownSpec.overnightTimes).filter(
+          (tm) => d.times.indexOf(tm) !== -1,
+        );
+      } else {
+        delete d._own;
+        d._kept = d.times.slice();
+        d._keptOvernight = (storedOver || []).slice();
+      }
+    } else if (d.times.every((tm) => allSpec.times.indexOf(tm) !== -1)) {
+      d._off = allSpec.times.filter((tm) => d.times.indexOf(tm) === -1);
+      d.overnightTimes = (storedOver || allSpec.overnightTimes).filter(
+        (tm) => d.times.indexOf(tm) !== -1,
+      );
     } else {
       d._kept = d.times.slice();
+      d._keptOvernight = (storedOver || []).slice();
     }
     d._named = !!d.label && d.label !== Rules.dayLabel(d.date);
   }
 
   /**
-   * Orders two days: dated days by date, then the days with no date.
-   *
-   * @param {!Object} a A day.
-   * @param {!Object} b Another day.
-   * @return {number} Below 0 when a comes first.
+   * Counts active slots across a list of days (defaults to all days).
+   * @param {!Object} t Timetable state.
+   * @param {!Array<!Object>=} list Optional subset of days.
+   * @return {number} Total slot count.
    */
-  function byDate(a, b) {
-    if (a.date && b.date) return a.date.localeCompare(b.date);
-    if (a.date) return -1;
-    return b.date ? 1 : 0;
-  }
-
-  /**
-   * Puts the days in order.
-   *
-   * @param {!Object} t The timetable.
-   */
-  TT.sortDays = function (t) {
-    t.days.sort(byDate);
+  TT.slotCount = function (t, list) {
+    return (list || t.days).reduce((n, d) => n + d.times.length, 0);
   };
 
   /**
-   * Counts the bookings of one time of a day.
-   *
-   * @param {!Object} t The timetable.
-   * @param {!Object} d The day.
-   * @param {string} tm The time.
-   * @return {number} The bookings.
+   * Single client/server rule for whether a day is past and read-only.
+   * @param {!Object} t Timetable state.
+   * @param {!Object} d Day object.
+   * @return {boolean} True when the day's date is strictly before today.
    */
-  TT.booked = function (t, d, tm) {
-    return d.id ? t.taken[Rules.slotKey(d.id, tm)] || 0 : 0;
+  TT.isPastEntry = function (t, d) {
+    return !!d.date && Rules.isPastDate(d.date, TT.today(t));
   };
 
   /**
-   * Counts the bookings of a day.
-   *
-   * @param {!Object} t The timetable.
-   * @param {!Object} d The day.
-   * @return {number} The bookings.
+   * Says whether a past day still has live post-midnight slots running today.
+   * @param {!Object} t Timetable state.
+   * @param {!Object} d Day object.
+   * @return {boolean} True when past-dated yet still active overnight.
    */
-  TT.bookedOn = function (t, d) {
-    return Object.keys(t.taken)
-      .filter(function (k) {
-        return d.id && k.indexOf(d.id + "|") === 0;
-      })
-      .reduce(function (n, k) {
-        return n + t.taken[k];
-      }, 0);
+  TT.isLiveOvernightPast = function (t, d) {
+    return TT.isPastEntry(t, d) && d.times.length > 0 && !Rules.isPastDay(d, TT.now(t));
   };
 
   /**
-   * Counts the bookings whose day or time is no longer offered.
-   *
-   * @param {!Object} t The timetable.
-   * @return {number} The bookings.
+   * Splits `t.days` into `{upcoming, past}` arrays in chronological order.
+   * @param {!Object} t Timetable state.
+   * @return {{upcoming: !Array<!Object>, past: !Array<!Object>}} Partitioned days.
    */
-  TT.orphans = function (t) {
-    var kept = {};
-    t.days.forEach(function (d) {
-      if (!d.id) return;
-      d.times.forEach(function (tm) {
-        kept[Rules.slotKey(d.id, tm)] = true;
-      });
-    });
-    return Object.keys(t.taken).reduce(function (n, k) {
-      return kept[k] ? n : n + t.taken[k];
-    }, 0);
+  TT.partitionDays = function (t) {
+    var upcoming = [];
+    var past = [];
+    t.days.forEach((d) => (TT.isPastEntry(t, d) ? past.push(d) : upcoming.push(d)));
+    return { upcoming: upcoming, past: past };
   };
 
   /**
-   * Counts the slots that are on, over all days.
-   *
-   * @param {!Object} t The timetable.
-   * @return {number} The slots.
-   */
-  TT.slotCount = function (t) {
-    return t.days.reduce(function (n, d) {
-      return n + d.times.length;
-    }, 0);
-  };
-
-  /**
-   * Adds a dated day, or removes it when it is there.
-   *
-   * @param {!Object} t The timetable.
-   * @param {string} date The day as YYYY-MM-DD.
-   */
-  TT.toggleDate = function (t, date) {
-    var at = t.days
-      .map(function (d) {
-        return d.date;
-      })
-      .indexOf(date);
-    if (at !== -1) {
-      t.days.splice(at, 1);
-      return;
-    }
-    var d = { label: Rules.dayLabel(date), date: date, times: [], _off: [] };
-    TT.settle(t, d);
-    t.days.push(d);
-    TT.sortDays(t);
-  };
-
-  /**
-   * Gives the folded line of the panel.
-   *
-   * @param {!Object} t The timetable.
-   * @return {string} The days, the slots and the bookings per slot.
+   * Gives the folded summary line of the Timetable panel.
+   * @param {!Object} t Timetable state.
+   * @return {string} Summary text.
    */
   TT.summary = function (t) {
     if (!t.days.length) return "No days yet";
@@ -247,58 +188,49 @@
   };
 
   /**
-   * Gives the first thing that stops a save.
-   *
-   * @param {!Object} t The timetable.
-   * @return {string} The reason, or ''.
+   * Returns the first validation error that blocks saving, or ''.
+   * @param {!Object} t Timetable state.
+   * @return {string} Error message, or ''.
    */
   TT.problem = function (t) {
-    var unnamed = t.days.some(function (d) {
-      return !String(d.label || "").trim();
-    });
-    if (unnamed) return "Give every day a name.";
-    var empty = t.days.find(function (d) {
-      return !d.times.length;
-    });
+    var errKeys = Object.keys(t.inputErrors);
+    if (errKeys.length) return t.inputErrors[errKeys[0]];
+    if (t.days.some((d) => !String(d.label || "").trim())) return "Give every day a name.";
+    var badPast = t.days.find((d) => TT.isPastEntry(t, d) && !TT.matchesSavedPast(t, d));
+    if (badPast) return '"' + badPast.label + '" cannot be set to a past date.';
+    var empty = t.days.find((d) => !TT.isPastEntry(t, d) && !d.times.length);
     return empty ? '"' + empty.label + '" has no time slots.' : "";
   };
 
   /**
-   * Gives the timetable as the server stores it.
-   *
-   * @param {!Object} t The timetable.
-   * @return {!Object} `capacity`, `pattern` and `days`.
+   * Serializes the timetable into the canonical 24-hour backend shape.
+   * @param {!Object} t Timetable state.
+   * @return {!Object} Payload for `form.slots`.
    */
   TT.slots = function (t) {
     var pat = t.pat;
     return {
+      format: "24h",
+      dayCutoff: t.dayCutoff,
       capacity: TT.capacity(t),
-      pattern: {
-        start: pat.start,
-        end: pat.end,
-        length: pat.length,
-        gap: pat.gap,
-      },
+      pattern: { start: pat.start, end: pat.end, length: pat.length, gap: pat.gap },
       days: t.days.map(function (d) {
-        return {
-          id: d.id,
-          label: d.label,
-          date: d.date,
-          times: d.times.slice(),
-        };
+        var row = { id: d.id, label: d.label, date: d.date, times: d.times.slice() };
+        if (d.overnightTimes?.length) row.overnightTimes = d.overnightTimes.slice();
+        if (d._own) row.hours = Object.assign({}, d._own);
+        return row;
       }),
     };
   };
 
   /**
-   * Reads the timetable of a form. Missing parts are filled in on the form.
-   *
-   * @param {!Object} f The form, changed in place.
-   * @param {?Object=} taken The bookings of each saved slot, by
-   *     Rules.slotKey(day id, time).
-   * @return {!Object} The timetable: `f`, `pat`, `days`, `taken`.
+   * Initializes timetable state from a form.
+   * @param {!Object} f Form object, mutated in place.
+   * @param {?Object=} taken Booking counts by `day|time`.
+   * @param {?Object=} opts Optional `{today, clockNow}` from the server.
+   * @return {!Object} Timetable state object.
    */
-  TT.read = function (f, taken) {
+  TT.read = function (f, taken, opts) {
     f.slots = f.slots || { days: [], capacity: TT.CAPACITY.MIN };
     f.slots.pattern = Object.assign({}, DEFAULT_PATTERN, f.slots.pattern || {});
     var t = {
@@ -306,12 +238,33 @@
       pat: f.slots.pattern,
       days: f.slots.days,
       taken: taken || {},
+      display: "12h",
+      dayCutoff:
+        f.slots.dayCutoff !== undefined
+          ? Rules.normalizeCutoff(f.slots.dayCutoff)
+          : Rules.DEFAULT_DAY_CUTOFF,
+      serverToday: opts?.today || "",
+      serverClock: opts?.clockNow || "",
+      removedIds: {},
+      savedPast: {},
+      inputErrors: {},
+      filter: "all",
+      undo: null,
+      repeatWeek: null,
+      activeDate: "",
+      rulesOpen: true,
     };
-    var all = Rules.generateSlots(t.pat);
+    var allSpec = Rules.generateDaySlots(TT.genOpts(t));
     t.days.forEach(function (d) {
-      readDay(all, d);
+      readDay(t, allSpec, d);
+      if (TT.isPastEntry(t, d)) {
+        t.savedPast[d.date] = TT.pastSnapshot(d);
+      }
     });
     TT.sortDays(t);
+    var parts = TT.partitionDays(t);
+    t.rulesOpen = parts.upcoming.length === 0;
+    t.activeDate = parts.upcoming[0]?.date || "";
     return t;
   };
 })(window.App);

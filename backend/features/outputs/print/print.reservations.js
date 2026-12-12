@@ -104,24 +104,39 @@ var PrintReservations = (function () {
   }
 
   /**
-   * Makes the numbered rows of a day, in timetable order.
+   * Makes the numbered rows of a day, in timetable order, followed by any
+   * bookings left on slots that were switched off.
    *
    * @param {!Object} day The day.
    * @param {!Object<string, !Array<!Object>>} byTime The bookings by time.
-   * @param {{withMembers: boolean, includeEmpty: boolean}} opts Whether
-   *     the tab has a teammates column and shows free times.
+   * @param {{withMembers: boolean, includeEmpty: boolean, slots: ?Object}} opts
+   *     Options for teammates, free times, and slot formatting.
    * @return {!Array<!Array<*>>} The rows.
    */
   function dayRows_(day, byTime, opts) {
     var values = [];
     var cols = WIDTHS_.length + (opts.withMembers ? 2 : 1);
+    var seen = {};
     day.times.forEach(function (t) {
+      seen[t] = true;
+      var label = Rules.formatSlotLabel(day, t);
       var list = byTime[t] || [];
-      if (!list.length && opts.includeEmpty) values.push(emptyRow_(t, cols));
+      if (!list.length && opts.includeEmpty) values.push(emptyRow_(label, cols));
       list.forEach(function (r) {
-        values.push(bookingRow_(t, r, opts.withMembers));
+        values.push(bookingRow_(label, r, opts.withMembers));
       });
     });
+    Object.keys(byTime)
+      .filter(function (t) {
+        return !seen[t];
+      })
+      .sort()
+      .forEach(function (t) {
+        var label = Rules.formatSlotLabel(day, t);
+        byTime[t].forEach(function (r) {
+          values.push(bookingRow_(label, r, opts.withMembers));
+        });
+      });
     values.forEach(function (v, i) {
       v[0] = i + 1;
     });
@@ -166,6 +181,7 @@ var PrintReservations = (function () {
     var values = dayRows_(day, bookingsByTime_(form, form, dayId), {
       withMembers: withMembers,
       includeEmpty: includeEmpty,
+      slots: form.slots,
     });
     var ss = RequestMemo.openById(form.sheetId);
     var sh = SheetViewsLayout.freshView(ss, PrintLayout.sheetName(day.label));

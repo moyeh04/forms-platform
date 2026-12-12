@@ -288,7 +288,7 @@ test(
             id: "one",
             label: "Sunday",
             date: "2027-11-16",
-            times: ["12:30 - 12:50", "12:55 - 1:15"],
+            times: ["12:30 - 12:50", "12:55 - 13:15"],
           },
         ],
         capacity: 1,
@@ -362,14 +362,14 @@ test(
     assert.equal(book("4230010", "12:30 - 12:50", []).ok, true, "a leader books alone");
     const three = ["4230011", "4230012", "4230013"].map((c) => member("سارة خالد حسن علي", c));
     assert.equal(
-      book("4230020", "12:55 - 1:15", three).ok,
+      book("4230020", "12:55 - 13:15", three).ok,
       false,
       "more teammates than the most is refused",
     );
     const noPhone = { ...member("سارة خالد حسن علي", "4230021") };
     delete noPhone.phone;
     assert.equal(
-      book("4230020", "12:55 - 1:15", [noPhone]).ok,
+      book("4230020", "12:55 - 13:15", [noPhone]).ok,
       true,
       "a hidden detail is not needed",
     );
