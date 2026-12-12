@@ -9,12 +9,12 @@
 const vm = require("node:vm");
 const crypto = require("node:crypto");
 const zlib = require("node:zlib");
-const { bundleSource } = require("../../scripts/build/bundle-backend.js");
+const { rawBundleSource } = require("../../scripts/build/bundle-backend.js");
 
 let cachedBackendScript = null;
 function compiledBackend() {
   if (!cachedBackendScript) {
-    cachedBackendScript = new vm.Script(bundleSource().code, { filename: "Code.gs" });
+    cachedBackendScript = new vm.Script(rawBundleSource().code, { filename: "Code.gs" });
   }
   return cachedBackendScript;
 }
