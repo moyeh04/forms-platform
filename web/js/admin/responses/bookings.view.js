@@ -10,6 +10,48 @@
   var Rules = window.Rules;
   var ui = App.ui;
   var h = ui.h;
+  var icon = ui.icon;
+
+  /** The size of the link icon beside a project title. */
+  var LINK_ICON = 15;
+
+  /**
+   * Gives the Drive link of a booking: the answer to the link question, or
+   * to the first Drive link question when none has that role.
+   *
+   * @param {!Object} form The form.
+   * @param {!Object} s The submission.
+   * @return {string} The link, or "" when there is none.
+   */
+  function driveLinkOf(form, s) {
+    if (s.link) return s.link;
+    var f = (form.fields || []).find(function (fd) {
+      return fd.type === "drive_link" && s.data[fd.id];
+    });
+    return f ? s.data[f.id] : "";
+  }
+
+  /**
+   * Draws the project title, a link to its Drive files when it has one.
+   *
+   * @param {!Object} form The form.
+   * @param {!Object} s The submission.
+   * @return {!Element} The cell.
+   */
+  function projectCell(form, s) {
+    var link = driveLinkOf(form, s);
+    if (!link) return h("td", null, s.title);
+    return h(
+      "td",
+      null,
+      h(
+        "a",
+        { href: link, target: "_blank", rel: "noopener" },
+        s.title || "Open link",
+        icon("link", LINK_ICON),
+      ),
+    );
+  }
 
   /**
    * Draws a booking as a row of its day.
@@ -39,7 +81,7 @@
       L("Team leader", h("td", { class: "nm" }, R.bdi(s.name))),
       L("Code", h("td", { class: "mono" }, s.code)),
       L("Phone", h("td", { class: "mono" }, s.phone)),
-      L("Project", h("td", null, s.title)),
+      L("Project", projectCell(form, s)),
       showTeammates ? L("Teammates", h("td", null, teammates)) : null,
       L("Status", h("td", null, R.statusSelect(form, s, page?.onStatusChange))),
       h("td", null, R.detailsButton(form, s, page)),
