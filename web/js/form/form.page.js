@@ -81,6 +81,8 @@
     S.form = res.form;
     S.state = res.state;
     S.taken = res.taken || {};
+    S.serverToday = res.today || "";
+    S.serverClock = res.clockNow || "";
     document.title = tabTitle(S.form);
     App.i18n.set(pageLang(S.form));
     if (S.state === "open" || S.state === "closed") P.buildSteps();
@@ -109,7 +111,8 @@
     });
     var exists = !!day && (day.times || []).indexOf(picked.time) !== -1;
     var key = Rules.slotKey(picked.day, picked.time);
-    if (exists && Rules.slotRoom(S.form, S.taken, key) > 0) return false;
+    var past = !!day && !!P.localNow && Rules.isPastSlot(day, picked.time, P.localNow());
+    if (exists && !past && Rules.slotRoom(S.form, S.taken, key) > 0) return false;
     P.setVal(sf.id, { day: "", time: "" });
     P.saveDraft();
     return true;
@@ -124,6 +127,8 @@
     var wasLoading = S.slotsLoading;
     S.slotsLoading = false;
     S.taken = res.taken || {};
+    if (res.today) S.serverToday = res.today;
+    if (res.clockNow) S.serverClock = res.clockNow;
     if (S.mode !== "new" || (S.view !== "form" && S.view !== "closed")) return;
     var same = res.state === S.state && JSON.stringify(res.form) === JSON.stringify(S.form);
     if (!same) {

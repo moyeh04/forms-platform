@@ -31,6 +31,9 @@
   V.cell = function (col, row) {
     var v = row[col];
     if (col === "name") return h("td", { class: "nm" }, V.bdi(v));
+    if (col === "time") {
+      return h("td", { class: "mono" }, window.Rules.formatSlotLabel(row, v));
+    }
     if (MONO.indexOf(col) !== -1) return h("td", { class: "mono" }, v);
     if (col === "link") {
       return h("td", null, v ? h("a", { href: v, target: "_blank", rel: "noopener" }, "Open") : "");

@@ -278,7 +278,7 @@ function scenario(w) {
     }),
   );
 
-  const times = ["12:30 - 12:50", "12:55 - 1:15"];
+  const times = ["12:30 - 12:50", "12:55 - 13:15"];
   const booking = openForm(w, "reservation", "Booking Form 1", {
     slots: {
       days: [{ label: "Day 1", date: "2027-11-14", times }],

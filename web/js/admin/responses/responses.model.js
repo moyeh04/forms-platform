@@ -44,7 +44,8 @@
     var day = (form.slots?.days || []).find(function (d) {
       return d.id === slot.day;
     });
-    return (day ? day.label : slot.day) + " - " + slot.time;
+    var timeText = Rules.formatSlotLabel(day || null, slot.time);
+    return (day ? day.label : slot.day) + " - " + timeText;
   };
 
   /**
@@ -175,7 +176,9 @@
     });
     return groups.filter(function (g) {
       g.rows.sort(function (a, b) {
-        return g.times.indexOf(a.data.slot.time) - g.times.indexOf(b.data.slot.time);
+        var ia = g.times.indexOf(a.data.slot.time);
+        var ib = g.times.indexOf(b.data.slot.time);
+        return (ia < 0 ? Infinity : ia) - (ib < 0 ? Infinity : ib);
       });
       return g.rows.length;
     });

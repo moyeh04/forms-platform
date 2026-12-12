@@ -77,19 +77,27 @@ test("Slot calendar: a date is picked first, then a time", async () => {
   assert.equal(dayButton(p, "Day 2").getAttribute("aria-pressed"), "true");
   const times = p.$$(".slot-chip.time");
   assert.equal(times.length, 1);
-  assert.ok(times[0].textContent.includes("11:00 - 11:20"));
+  assert.ok(times[0].textContent.includes("11:00 AM - 11:20 AM"));
 });
 
 test("Slot calendar: a day that is over is greyed out", async () => {
-  const w = boot("reservation", {
-    slots: {
-      days: [
-        { label: "Day 1", date: "2020-01-05", times: ["10:00 - 10:20"] },
-        { label: "Day 2", date: "2020-01-12", times: ["11:00 - 11:20"] },
-      ],
-      capacity: 1,
+  const w = boot("reservation");
+  w.setNow("2020-01-01T09:00:00Z");
+  w.admin({
+    action: "admin.forms.update",
+    id: w.form.id,
+    patch: {
+      status: "open",
+      slots: {
+        days: [
+          { label: "Day 1", date: "2020-01-05", times: ["10:00 - 10:20"] },
+          { label: "Day 2", date: "2020-01-12", times: ["11:00 - 11:20"] },
+        ],
+        capacity: 1,
+      },
     },
   });
+  w.setNow("2026-06-01T09:00:00Z");
   const p = await atSlots(w);
   const past = dayButton(p, "Day 1");
   assert.equal(past.disabled, true);

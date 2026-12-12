@@ -125,7 +125,12 @@
    * @return {!Element} The picture with its words.
    */
   function when(w) {
-    var cal = calendarText(w.day);
+    var overnight = !!(w.day && Rules.isOvernightSlot(w.day, w.time));
+    var calDay =
+      overnight && w.day.date
+        ? { date: Rules.shiftDate(w.day.date, 1), label: w.day.label }
+        : w.day;
+    var cal = calendarText(calDay);
     return h(
       "div",
       { class: "when", name: "when" },
@@ -139,7 +144,7 @@
         cal.big ? h("span", { class: "when-big" }, cal.big) : null,
         h("span", { class: "when-sub" + (cal.big ? "" : " only") }, cal.sub),
       ),
-      h("div", { class: "when-time code" }, h("span", { dir: "ltr" }, w.time)),
+      h("div", { class: "when-time code" }, h("span", { dir: "ltr" }, Rules.formatSlot(w.time))),
     );
   }
 

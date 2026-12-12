@@ -61,7 +61,7 @@ const slots = {
     {
       label: "Week 11 - Sunday",
       date: "2027-11-14",
-      times: ["12:30 - 12:50", "12:55 - 1:15"],
+      times: ["12:30 - 12:50", "12:55 - 13:15"],
     },
     { label: "Week 11 - Tuesday", date: "2027-11-16", times: ["12:30 - 12:50"] },
   ],
@@ -75,7 +75,7 @@ function bookings(w, f) {
       slug: f.slug,
       data: person({ leader_code: code, title, slot: { day, time } }),
     });
-  book("4230001", "week-11-sunday", "12:55 - 1:15", "Second");
+  book("4230001", "week-11-sunday", "12:55 - 13:15", "Second");
   book("4230002", "week-11-sunday", "12:30 - 12:50", "First");
   book("4230003", "week-11-tuesday", "12:30 - 12:50", "Later");
 }
@@ -91,9 +91,9 @@ test("Instructor link: opens on today, with the columns the admin chose", async 
   assert.deepEqual(
     p
       .$$("tbody td.mono")
-      .filter((c) => /\d:\d\d - /.test(c.textContent))
+      .filter((c) => /\d:\d\d (?:AM|PM) - /.test(c.textContent))
       .map((c) => c.textContent),
-    ["12:30 - 12:50", "12:55 - 1:15"],
+    ["12:30 PM - 12:50 PM", "12:55 PM - 1:15 PM"],
   );
   const headers = new Set(p.$$("thead th").map((t) => t.textContent));
   assert.ok(headers.has("Team leader") && headers.has("Code"));
@@ -697,5 +697,77 @@ test(
     await settle(8);
     assert.equal(dom.window.App.viewer.state.data, null, "background SWR revocation clears data");
     assert.ok(p.text().includes("turned off"), "background SWR revocation renders closedView");
+  },
+);
+
+test(
+  "Instructor link: renders canonical 24h overnight slots in AM/PM with " +
+    "next-day label in table, search, and print",
+  async () => {
+    const w = boot();
+    const f = w.make("reservation", "Late Seminar", {
+      slots: {
+        format: "24h",
+        dayCutoff: 2,
+        pattern: { start: "22:00", end: "01:00", length: 30, gap: 0 },
+        days: [
+          {
+            label: "Sunday 14 Nov",
+            date: "2027-11-14",
+            hours: { start: "22:00", end: "01:00", length: 30, gap: 0 },
+            times: ["10:00 - 10:30", "23:30 - 00:00", "00:30 - 01:00"],
+            overnightTimes: ["00:30 - 01:00"],
+          },
+        ],
+        capacity: 1,
+      },
+    });
+    w.setNow("2027-11-14T07:00:00Z");
+    assert.equal(
+      w.api({
+        action: "submit",
+        slug: f.slug,
+        data: person({
+          leader_code: "4230801",
+          title: "Morning Slot",
+          slot: { day: "sunday-14-nov", time: "10:00 - 10:30" },
+        }),
+      }).ok,
+      true,
+    );
+    assert.equal(
+      w.api({
+        action: "submit",
+        slug: f.slug,
+        data: person({
+          leader_code: "4230802",
+          title: "Night Slot",
+          slot: { day: "sunday-14-nov", time: "00:30 - 01:00" },
+        }),
+      }).ok,
+      true,
+    );
+    const p = await openViewer(w, w.client());
+    const times = new Set(p.$$("tbody td.mono").map((c) => c.textContent));
+    assert.ok(times.has("10:00 AM - 10:30 AM"), "morning canonical 24h slot renders with AM/PM");
+    assert.ok(
+      times.has("12:30 AM - 1:00 AM (2027-11-15)"),
+      "overnight slot renders in AM/PM with its effective calendar date",
+    );
+    p.type('[name="search"]', "2027-11-15");
+    await settle(4);
+    assert.equal(p.$$("tbody tr").length, 1, "search matches effective calendar date");
+    assert.ok(p.text().includes("Night Slot"));
+    p.type('[name="search"]', "12:30 am");
+    await settle(4);
+    assert.equal(p.$$("tbody tr").length, 1, "search matches formatted AM/PM time");
+    assert.ok(p.text().includes("Night Slot"));
+    p.type('[name="search"]', "");
+    await settle(4);
+    p.win.App.viewer.preparePrint();
+    assert.ok(
+      p.$(".print-sheet").textContent.includes("12:30 AM - 1:00 AM (2027-11-15)"),
+      "viewer print sheet uses AM/PM + effective calendar date",
+    );
   },
 );

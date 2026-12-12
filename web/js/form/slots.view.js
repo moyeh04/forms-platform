@@ -31,6 +31,9 @@
    * @return {{date: string, time: string}} Current date and time.
    */
   function now() {
+    if (S.serverToday && S.serverClock) {
+      return { date: S.serverToday, time: S.serverClock };
+    }
     var d = new Date();
     var yyyy = d.getFullYear();
     var mm = String(d.getMonth() + 1).padStart(2, "0");
@@ -50,6 +53,7 @@
   function dayRoom(ctx, d) {
     if (Rules.isPastDay(d, ctx.now)) return 0;
     return d.times.reduce(function (n, tm) {
+      if (Rules.isPastSlot(d, tm, ctx.now)) return n;
       return n + Rules.slotRoom(S.form, ctx.counts, Rules.slotKey(d.id, tm));
     }, 0);
   }
@@ -76,11 +80,13 @@
    * @return {!Element} The chip.
    */
   function timeChip(ctx, day, tm) {
+    var slots = S.form.slots || {};
     var room = Rules.slotRoom(S.form, ctx.counts, Rules.slotKey(day.id, tm));
     var over = Rules.isPastSlot(day, tm, ctx.now);
     var taken = (!room || over) && ctx.cur.time !== tm;
     var shut = !taken || ctx.loading ? "" : over ? "Past" : "Full";
-    var slots = S.form.slots || {};
+    var display = Rules.formatSlot(tm);
+    var overnight = Rules.isOvernightSlot(day, tm);
     return h(
       "button",
       {
@@ -92,7 +98,7 @@
           ctx.choose({ day: day.id, time: tm });
         },
       },
-      h("span", { dir: "ltr" }, tm),
+      h("span", { dir: "ltr" }, display + (overnight ? " (" + t("slotNextDay") + ")" : "")),
       ctx.loading
         ? null
         : timeNote(shut && (over ? "slotTimePast" : "slotFull"), (slots.capacity || 1) > 1, room),
@@ -110,7 +116,8 @@
     if (!day) return h("p", { class: "help" }, ctx.loading ? t("loading") : t("slotPick"));
     var open = day.times.filter(function (tm) {
       var room = Rules.slotRoom(S.form, ctx.counts, Rules.slotKey(day.id, tm));
-      return ctx.loading || (room && !Rules.isPastSlot(day, tm, ctx.now)) || ctx.cur.time === tm;
+      var openSlot = room && !Rules.isPastSlot(day, tm, ctx.now);
+      return ctx.loading || openSlot || ctx.cur.time === tm;
     });
     if (!open.length) return h("p", { class: "help" }, t("slotNone"));
     return h(
@@ -156,7 +163,9 @@
     if (!day) return cur;
     if (cur.time && Rules.slotKey(day.id, cur.time) === S.ownSlot) return cur;
     if (Rules.isPastDay(day, ctx.now)) return { day: "", time: "" };
-    if (cur.time && Rules.isPastSlot(day, cur.time, ctx.now)) return { day: cur.day, time: "" };
+    if (cur.time && Rules.isPastSlot(day, cur.time, ctx.now)) {
+      return { day: cur.day, time: "" };
+    }
     return cur;
   }
 
@@ -269,5 +278,6 @@
 
   P.slotControl = slotControl;
   P.repaintSlots = repaintSlots;
+  P.localNow = now;
   P.ltr = ltr;
 })(window.App);

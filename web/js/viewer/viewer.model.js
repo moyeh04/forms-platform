@@ -89,6 +89,7 @@
   V.reindex = function (obj) {
     var parts = [];
     collectText(obj, parts);
+    if (obj?.time) parts.push(Rules.formatSlotLabel(obj, obj.time));
     var indexed = normalizeSearch(parts.join(" "));
     searchIndex.set(obj, indexed);
     return indexed;
@@ -178,12 +179,14 @@
    * @return {boolean} True when today is one of its days.
    */
   function hasToday(d) {
-    return (
-      d.kind === "reservation" &&
-      (d.days || []).some(function (x) {
-        return x.date && x.date === d.today;
-      })
-    );
+    if (d.kind !== "reservation") return false;
+    var dayHit = (d.days || []).some(function (x) {
+      return x.date && x.date === d.today;
+    });
+    if (dayHit) return true;
+    return (d.rows || []).some(function (r) {
+      return r.effectiveDate && r.effectiveDate === d.today;
+    });
   }
 
   /**
@@ -204,7 +207,9 @@
     var rows = raw.rows || [];
     if (S.mode === "today") {
       rows = rows.filter(function (r) {
-        return r.date && r.date === raw.today;
+        return (
+          (r.date && r.date === raw.today) || (r.effectiveDate && r.effectiveDate === raw.today)
+        );
       });
     } else if (S.mode === "day") {
       rows = rows.filter(function (r) {

@@ -22,6 +22,10 @@
    */
   function bookingRow(form, s, showTeammates, page) {
     var L = R.labelled;
+    var day = (form.slots?.days || []).find(function (d) {
+      return d.id === s.data.slot.day;
+    });
+    var timeLabel = Rules.formatSlotLabel(day || null, s.data.slot.time);
     var teammates = (s.data.members || [])
       .map(function (member) {
         return member.name;
@@ -31,7 +35,7 @@
     return h(
       "tr",
       null,
-      L("Time", h("td", { class: "mono" }, s.data.slot.time)),
+      L("Time", h("td", { class: "mono" }, timeLabel)),
       L("Team leader", h("td", { class: "nm" }, R.bdi(s.name))),
       L("Code", h("td", { class: "mono" }, s.code)),
       L("Phone", h("td", { class: "mono" }, s.phone)),

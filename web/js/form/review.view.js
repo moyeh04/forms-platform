@@ -51,7 +51,9 @@
     var day = (slots.days || []).find(function (d) {
       return d.id === value.day;
     });
-    return P.ltr((day ? day.label : value.day) + " - " + value.time);
+    var overnight = !!(day && Rules.isOvernightSlot(day, value.time));
+    var timeText = Rules.formatSlot(value.time) + (overnight ? " (" + t("slotNextDay") + ")" : "");
+    return P.ltr((day ? day.label : value.day) + " - " + timeText);
   }
 
   /**

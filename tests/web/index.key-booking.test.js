@@ -4,7 +4,7 @@ const { createWorld } = require("../harness/appsscript-mock.js");
 
 const slot = (i) => ({
   day: "sunday",
-  time: ["12:30 - 12:50", "12:55 - 1:15"][i],
+  time: ["12:30 - 12:50", "12:55 - 13:15"][i],
 });
 const member = (name, code) => ({
   name,
@@ -70,7 +70,7 @@ function boot(patch = {}) {
         {
           label: "Sunday",
           date: "2027-11-14",
-          times: ["12:30 - 12:50", "12:55 - 1:15"],
+          times: ["12:30 - 12:50", "12:55 - 13:15"],
         },
       ],
       capacity: 1,
@@ -151,7 +151,7 @@ test(
     p.submitForm();
     await settle(12);
     assert.ok(p.$('#ticket [name="when"]'), "the ticket draws the day and the time");
-    assert.ok(p.$('#ticket [name="when"]').textContent.includes(slot(0).time));
+    assert.ok(p.$('#ticket [name="when"]').textContent.includes("12:30 PM - 12:50 PM"));
     assert.equal(p.$$(".key-digit").length, 0, "the key the team already has is not shown again");
     assert.ok(p.$('[name="team-key-note"]'));
     assert.equal(w.rows().length, 1);
@@ -168,7 +168,7 @@ test(
     p.type("#team-key", w.keyA);
     p.submitForm();
     await settle();
-    assert.ok(p.$('[name="team-booked"]').textContent.includes("Sunday - 12:30 - 12:50"));
+    assert.ok(p.$('[name="team-booked"]').textContent.includes("Sunday - 12:30 PM - 12:50 PM"));
     assert.equal(p.$('button[type="submit"]'), null, "no button leads to a second booking");
     assert.equal(p.$('[name="open-booking"]').textContent.trim(), "Change the time");
 
@@ -183,7 +183,7 @@ test(
     p.click(p.$$(".slot-chip.time")[1]);
     await settle();
     assert.ok(
-      p.$('[name="slot-move"]').textContent.includes("12:30 - 12:50"),
+      p.$('[name="slot-move"]').textContent.includes("12:30 PM - 12:50 PM"),
       "the time given up is named",
     );
     p.submitForm();
@@ -192,7 +192,7 @@ test(
     p.submitForm();
     await settle(12);
     assert.equal(w.rows()[0].data.slot.time, slot(1).time);
-    assert.ok(p.$('#ticket [name="when"]').textContent.includes(slot(1).time));
+    assert.ok(p.$('#ticket [name="when"]').textContent.includes("12:55 PM - 1:15 PM"));
   },
 );
 

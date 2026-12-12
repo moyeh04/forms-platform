@@ -88,7 +88,7 @@ test("Reservation: taken slots are disabled and a booking can be made", async ()
         {
           label: "Week 11 - Sunday",
           date: "2027-11-14",
-          times: ["12:30 - 12:50", "12:55 - 1:15"],
+          times: ["12:30 - 12:50", "12:55 - 13:15"],
         },
       ],
       capacity: 1,
@@ -143,7 +143,7 @@ test("Reservation: taken slots are disabled and a booking can be made", async ()
   await settle(12);
   assert.ok(p.$("#ticket"));
   assert.ok(
-    p.$('#ticket [name="when"]').textContent.includes("12:55 - 1:15"),
+    p.$('#ticket [name="when"]').textContent.includes("12:55 PM - 1:15 PM"),
     "the time is drawn on a clock",
   );
   assert.ok(p.$('#ticket [name="when"]').textContent.includes("14"), "and the day on a calendar");
@@ -240,7 +240,7 @@ test(
             id: "sun",
             label: "Sunday",
             date: "2027-11-14",
-            times: ["12:30 - 12:50", "12:55 - 1:15"],
+            times: ["12:30 - 12:50", "12:55 - 13:15"],
           },
         ],
         capacity: 1,
@@ -398,5 +398,65 @@ test(
     await settle();
     assert.equal(S.view, "form", "corrupt cached render recovered via live fetch");
     assert.equal(p.$("h1").textContent, livePayload.form.title);
+  },
+);
+
+test(
+  "Reservation: overnight 24h slot shows AM/PM + next-day marker on " +
+    "picker, review, and ticket calendar",
+  async () => {
+    const w = boot("reservation", {
+      slots: {
+        format: "24h",
+        dayCutoff: 2,
+        pattern: { start: "22:00", end: "01:00", length: 30, gap: 0 },
+        days: [
+          {
+            label: "Sunday 14 Nov",
+            date: "2027-11-14",
+            hours: { start: "22:00", end: "01:00", length: 30, gap: 0 },
+            times: ["23:30 - 00:00", "00:00 - 00:30", "00:30 - 01:00"],
+            overnightTimes: ["00:00 - 00:30", "00:30 - 01:00"],
+          },
+        ],
+        capacity: 1,
+      },
+    });
+    const p = await open(w);
+    await fillAbout(p, "4230777");
+    p.submitForm();
+    await settle();
+    await fillStudy(p);
+    p.submitForm();
+    await settle();
+    p.type('[name="title"]', "Midnight Demo");
+    p.submitForm();
+    await settle();
+    p.click(p.$('[name="day-sunday-14-nov"]'));
+    await settle();
+    const chips = p.$$(".slot-chip.time");
+    assert.equal(chips.length, 3);
+    assert.ok(chips[0].textContent.includes("11:30 PM - 12:00 AM"));
+    assert.ok(chips[2].textContent.includes("12:30 AM - 1:00 AM"));
+    assert.ok(
+      chips[2].textContent.includes("next day"),
+      "post-midnight chip marks next-day rollover",
+    );
+    p.click(chips[2]);
+    await settle();
+    p.submitForm();
+    await settle();
+    assert.ok(
+      p.text().includes("12:30 AM - 1:00 AM") && p.text().includes("next day"),
+      "review summary shows AM/PM and next-day label",
+    );
+    p.submitForm();
+    await settle(12);
+    const when = p.$('#ticket [name="when"]');
+    assert.ok(when.textContent.includes("12:30 AM - 1:00 AM"));
+    assert.ok(
+      when.textContent.includes("15"),
+      "ticket calendar shifts to Monday 15 Nov for post-midnight slot",
+    );
   },
 );

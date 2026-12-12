@@ -17,11 +17,46 @@ const HTTP_OK = 200;
 /** The HTTP status of a part of a file. */
 const HTTP_PARTIAL = 206;
 
-/** The times of the seminar: 25 minutes each, 5 minutes apart. */
-const SEMINAR_TIMES = { start: "10:00", end: "11:00", length: 25, gap: 5 };
+/** Day offsets from today for seeded sample reservation dates. */
+const SAMPLE_OFFSETS = { SEMINAR: 5, DISC_ONE: 3, DISC_TWO: 4 };
 
-/** The times of the first discussion day: 20 minutes each, 5 apart. */
-const DISCUSSION_TIMES = { start: "12:30", end: "14:00", length: 20, gap: 5 };
+/** The times of the seminar: 25 minutes each, 5 minutes apart. */
+const SEMINAR_TIMES = { start: "10:00", end: "11:00", length: 25, gap: 5, style: "24h" };
+
+/** The times of the first discussion day: overnight 22:00 to 01:00, 30 min. */
+const DISCUSSION_TIMES = {
+  start: "22:00",
+  end: "01:00",
+  length: 30,
+  gap: 0,
+  style: "24h",
+  dayCutoff: 2,
+};
+
+/** Custom hours of the second discussion day. */
+const CUSTOM_DAY_HOURS = { start: "12:30", end: "13:20", length: 20, gap: 5 };
+
+/**
+ * Extracts `{start, end, length, gap}` from a slot-generator preset.
+ *
+ * @param {!Object} preset Preset object.
+ * @return {!Object} Saved pattern shape.
+ */
+function toPattern(preset) {
+  return { start: preset.start, end: preset.end, length: preset.length, gap: preset.gap };
+}
+
+/**
+ * Computes an ISO date `offset` days from today in the mock clock.
+ *
+ * @param {!Object} world The in-memory Google.
+ * @param {number} offset Days after today.
+ * @return {string} ISO date YYYY-MM-DD.
+ */
+function sampleDate(world, offset) {
+  const today = new Date().toISOString().slice(0, 10);
+  return world.ctx.Rules.shiftDate(today, offset);
+}
 
 /** The study details every sample student shares. */
 const STUDY = {
@@ -146,6 +181,7 @@ function seedTeams(world) {
  * @param {!Object} world The in-memory Google.
  */
 function seedSeminar(world) {
+  const date = sampleDate(world, SAMPLE_OFFSETS.SEMINAR);
   openForm(
     world,
     {
@@ -155,10 +191,13 @@ function seedSeminar(world) {
     },
     {
       slots: {
+        format: "24h",
+        dayCutoff: 2,
+        pattern: toPattern(SEMINAR_TIMES),
         days: [
           {
-            label: "Tuesday 16 Nov",
-            date: "2027-11-16",
+            label: world.ctx.Rules.dayLabel(date),
+            date,
             times: world.ctx.Rules.generateSlots(SEMINAR_TIMES),
           },
         ],
@@ -179,6 +218,9 @@ function seedSeminar(world) {
  * @return {!Object} The reservation form.
  */
 function seedDiscussion(world, team, registered) {
+  const d1 = sampleDate(world, SAMPLE_OFFSETS.DISC_ONE);
+  const d2 = sampleDate(world, SAMPLE_OFFSETS.DISC_TWO);
+  const discSlots = world.ctx.Rules.generateDaySlots(DISCUSSION_TIMES);
   const discussion = openForm(
     world,
     {
@@ -188,16 +230,21 @@ function seedDiscussion(world, team, registered) {
     },
     {
       slots: {
+        format: "24h",
+        dayCutoff: 2,
+        pattern: toPattern(DISCUSSION_TIMES),
         days: [
           {
-            label: "Sunday 14 Nov",
-            date: "2027-11-14",
-            times: world.ctx.Rules.generateSlots(DISCUSSION_TIMES),
+            label: world.ctx.Rules.dayLabel(d1),
+            date: d1,
+            times: discSlots.times,
+            overnightTimes: discSlots.overnightTimes,
           },
           {
-            label: "Monday 15 Nov",
-            date: "2027-11-15",
-            times: ["12:30 - 12:50", "12:55 - 1:15"],
+            label: world.ctx.Rules.dayLabel(d2),
+            date: d2,
+            hours: CUSTOM_DAY_HOURS,
+            times: ["12:30 - 12:50", "12:55 - 13:15"],
           },
         ],
         capacity: 1,

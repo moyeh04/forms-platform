@@ -45,12 +45,16 @@
    *
    * @param {string} col The column.
    * @param {*} v The value.
+   * @param {?Object=} row Optional backing row for overnight metadata.
    * @return {!Element} The cell.
    */
-  function cell(col, v) {
+  function cell(col, v, row) {
     var text = v === undefined || v === null ? "" : String(v);
     if (col === "name") {
       return h("td", { class: "nm" }, h("bdi", { lang: "ar" }, text));
+    }
+    if (col === "time") {
+      return h("td", { class: "mono" }, window.Rules.formatSlotLabel(row || null, text));
     }
     if (col === "link") return h("td", null, linkTo(text));
     return h("td", { class: MONO.indexOf(col) !== -1 ? "mono" : null }, text);
@@ -220,7 +224,7 @@
             cols.map(function (c) {
               return c[0] === "review" && review
                 ? h("td", { class: "review" }, review(r))
-                : cell(c[0], r[c[0]]);
+                : cell(c[0], r[c[0]], r);
             }),
           );
         }),
