@@ -45,10 +45,12 @@ var AdminSubmissionsService = (function () {
    * @return {!Array<!Object>} The admin views.
    */
   function adminRows_(form, includeDeleted) {
-    var noMembers =
-      form.type === FormType.RESERVATION && Rules.fieldByRole(form, "members").enabled === false;
+    var booking = form.type === FormType.RESERVATION;
+    var noMembers = booking && Rules.fieldByRole(form, "members").enabled === false;
+    var linkOf = booking ? KeyBookingService.bookingLinks(form) : null;
     return TeamNumbers.numberedResponses(form, includeDeleted).map(function (r) {
       var view = adminView_(r);
+      if (linkOf) view.link = linkOf(r);
       if (noMembers) {
         view.data = Object.assign({}, view.data, { members: [] });
         view.members = "";

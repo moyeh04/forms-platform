@@ -230,8 +230,32 @@ var KeyBookingService = (function () {
     return out;
   }
 
+  /**
+   * Gives the project link of each booking: its own Drive link, or the one
+   * its team gave in the registration form the booking takes keys from,
+   * matched by the leader's code.
+   *
+   * @param {!Object} form The reservation form.
+   * @return {function(!Object): string} Gives a booking's link, or "".
+   */
+  function bookingLinks_(form) {
+    var byCode = {};
+    var source = keyBookingSource_(form);
+    if (source) {
+      ResponsesRepository.readResponses(source).forEach(function (r) {
+        var code = String(Rules.valueByRole(source, r.data, "code") || "");
+        var link = r.link || Rules.driveLinkOf(source, r.data);
+        if (code && link && !byCode[code]) byCode[code] = link;
+      });
+    }
+    return function (r) {
+      return r.link || Rules.driveLinkOf(form, r.data) || byCode[r.code] || "";
+    };
+  }
+
   return {
     keyBookingSources: keyBookingSources_,
+    bookingLinks: bookingLinks_,
     keyBookingSource: keyBookingSource_,
     normalizeKeyBooking: normalizeKeyBooking_,
     requireKeyBookingSource: requireKeyBookingSource_,
