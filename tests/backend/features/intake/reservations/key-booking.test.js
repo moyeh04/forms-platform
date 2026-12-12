@@ -436,3 +436,27 @@ test(
     });
   },
 );
+
+test("Key booking: marks list the team of the registration behind the booking", () => {
+  const w = boot();
+  assert.equal(w.book(w.keyA, slot(0)).ok, true);
+  const [row] = w.rows();
+  assert.deepEqual(
+    row.marks.members.map((m) => [m.code, m.leader]),
+    [
+      ["4230001", true],
+      ["4230501", false],
+    ],
+  );
+  const saved = w.admin({
+    action: "admin.marks.save",
+    slug: w.form.slug,
+    submissionId: row.id,
+    team: 8,
+    members: [1, 2],
+  }).marks;
+  assert.deepEqual(
+    saved.members.map((m) => m.total),
+    [9, 10],
+  );
+});

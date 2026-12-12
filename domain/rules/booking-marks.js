@@ -101,22 +101,24 @@
 
   /**
    * Gives the marks of a booking with its team: each member with their own
-   * mark and total, in the order the booking lists them.
+   * mark and total, in the order the team lists them.
    *
-   * @param {!Object} form The form.
-   * @param {?Object} data The answers of the booking.
+   * @param {!Object} form The booking form, which sets the maximums.
+   * @param {{form: !Object, data: ?Object}} team The form and answers that
+   *     list the team: the registration the booking comes from, or the
+   *     booking itself.
    * @param {*} marks The marks of the booking.
    * @return {!Object} `team`, the maximums and `members`, each with `name`,
    *     `code`, `leader`, `mark` and `total` (null until both marks are in).
    */
-  function bookingMarksView(form, data, marks) {
+  function bookingMarksView(form, team, marks) {
     var m = readBookingMarks(marks);
     var scale = marksScale(form);
     return {
       team: m.team,
       teamMax: scale.team,
       individualMax: scale.individual,
-      members: membersOf(form, data).map(function (p) {
+      members: membersOf(team.form, team.data).map(function (p) {
         var own = markNumber(m.members[p.code]);
         return {
           name: p.name,
@@ -132,18 +134,19 @@
   /**
    * Applies a change to the marks of a booking.
    *
-   * @param {!Object} form The form.
-   * @param {?Object} data The answers of the booking.
+   * @param {!Object} form The booking form, which sets the maximums.
+   * @param {{form: !Object, data: ?Object}} team The form and answers that
+   *     list the team, as `bookingMarksView` takes them.
    * @param {*} marks The marks now.
    * @param {!Object} change `team`, and `members`: the individual marks in
-   *     the order the booking lists its members. Each is optional.
+   *     the order the team lists its members. Each is optional.
    * @return {{marks: ?Object, problem: string}} The new marks, or the
    *     reason they are refused (`bad_mark`).
    */
-  function applyBookingMarks(form, data, marks, change) {
+  function applyBookingMarks(form, team, marks, change) {
     var scale = marksScale(form);
     var out = readBookingMarks(marks);
-    var people = membersOf(form, data);
+    var people = membersOf(team.form, team.data);
     var sent = Array.isArray(change.members) ? change.members : [];
     if (change.team !== undefined && markValueProblem(change.team, scale.team)) {
       return { marks: null, problem: "bad_mark" };

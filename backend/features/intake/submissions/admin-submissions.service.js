@@ -38,7 +38,8 @@ var AdminSubmissionsService = (function () {
 
   /**
    * Lists the submissions of a form for the admin, with their team numbers.
-   * A reservation form with its teammates turned off shows none.
+   * A reservation form with its teammates turned off shows none. A booking
+   * carries the project link and the marks of the team behind it.
    *
    * @param {!Object} form The form.
    * @param {boolean} includeDeleted True to keep cancelled ones.
@@ -47,10 +48,14 @@ var AdminSubmissionsService = (function () {
   function adminRows_(form, includeDeleted) {
     var booking = form.type === FormType.RESERVATION;
     var noMembers = booking && Rules.fieldByRole(form, "members").enabled === false;
-    var linkOf = booking ? KeyBookingService.bookingLinks(form) : null;
+    var teamOf = booking ? KeyBookingService.bookingTeams(form) : null;
     return TeamNumbers.numberedResponses(form, includeDeleted).map(function (r) {
       var view = adminView_(r);
-      if (linkOf) view.link = linkOf(r);
+      if (teamOf) {
+        var behind = teamOf(r);
+        view.link = behind.link;
+        view.marks = Rules.bookingMarksView(form, behind.team, r.mark);
+      }
       if (noMembers) {
         view.data = Object.assign({}, view.data, { members: [] });
         view.members = "";

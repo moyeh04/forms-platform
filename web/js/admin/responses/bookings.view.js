@@ -41,22 +41,21 @@
    * Draws the Mark cell of a booking, which opens its marks.
    *
    * @param {!Object} form The form.
-   * @param {!Object} s The submission; its `mark` changes on save.
+   * @param {!Object} s The submission, with `marks` as the server gives
+   *     them for the team behind it; they change on save.
    * @return {!Element} The cell.
    */
   function markCell(form, s) {
     return App.marks.cell({
       title: "Marks · " + (s.title || s.ref),
-      view: Rules.bookingMarksView(form, s.data, s.mark),
+      view: s.marks,
       canEdit: true,
       save: function (change) {
         return A.call(
           "admin.marks.save",
           Object.assign({ slug: form.slug, submissionId: s.id }, change),
         ).then(function (out) {
-          s.mark = Rules.bookingMarksCell(
-            Rules.applyBookingMarks(form, s.data, s.mark, change).marks,
-          );
+          s.marks = out.marks;
           return out.marks;
         });
       },
