@@ -4,7 +4,7 @@ const { createWorld } = require("../../../../harness/appsscript-mock.js");
 
 const slot = (i) => ({
   day: "sunday",
-  time: ["12:30 - 12:50", "12:55 - 1:15"][i],
+  time: ["12:30 - 12:50", "12:55 - 13:15"][i],
 });
 const member = (name, code) => ({
   name,
@@ -70,7 +70,7 @@ function boot(patch = {}) {
         {
           label: "Sunday",
           date: "2027-11-14",
-          times: ["12:30 - 12:50", "12:55 - 1:15"],
+          times: ["12:30 - 12:50", "12:55 - 13:15"],
         },
       ],
       capacity: 1,
@@ -344,7 +344,7 @@ test(
           {
             label: "Sunday 14 Nov",
             date: "2027-11-14",
-            times: ["12:30 - 12:50", "12:55 - 1:15"],
+            times: ["12:30 - 12:50", "12:55 - 13:15"],
           },
           {
             label: "Week 11 - Tuesday",
@@ -394,5 +394,45 @@ test(
       "bad_key_booking",
       "a reservation has no keys of its own to book with",
     );
+  },
+);
+
+test(
+  "Booking series: an older timetable jumps forward to upcoming weeks " +
+    "and keeps 24h format, cutoff, and custom hours",
+  () => {
+    const w = boot();
+    w.update({
+      status: "open",
+      slots: {
+        format: "24h",
+        dayCutoff: 2,
+        pattern: { start: "22:00", end: "01:00", length: 30, gap: 0 },
+        days: [
+          {
+            label: "Week 1 - Sunday",
+            date: "2027-11-14",
+            hours: { start: "22:00", end: "01:00", length: 30, gap: 0 },
+            times: ["23:30 - 00:00", "00:00 - 00:30"],
+            overnightTimes: ["00:00 - 00:30"],
+          },
+        ],
+        capacity: 2,
+      },
+    });
+    w.setNow("2027-12-01T10:00:00Z");
+    const next = w.admin({ action: "admin.bookings.next", source: w.teams.id });
+    assert.equal(next.ok, true);
+    assert.equal(next.form.slots.format, "24h");
+    assert.equal(next.form.slots.dayCutoff, 2);
+    assert.equal(next.form.slots.days[0].date, "2027-12-05", "jumped 3 weeks to next Sunday");
+    assert.equal(next.form.slots.days[0].label, "Week 4 - Sunday");
+    assert.deepEqual(next.form.slots.days[0].overnightTimes, ["00:00 - 00:30"]);
+    assert.deepEqual(next.form.slots.days[0].hours, {
+      start: "22:00",
+      end: "01:00",
+      length: 30,
+      gap: 0,
+    });
   },
 );
