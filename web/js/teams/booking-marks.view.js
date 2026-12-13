@@ -170,12 +170,20 @@
     function show(view, skipSync) {
       o.view = view;
       if (!skipSync && o.onSync) o.onSync(view);
-      ui.clear(td);
       var m = cellModel(view, !!o.canEdit, subject);
       if (m.emptyRo) {
+        ui.clear(td);
         td.appendChild(h("span", { class: "muted-note" }, "—"));
         return;
       }
+      var cur = td.firstElementChild;
+      if (cur && cur.tagName === "BUTTON") {
+        cur.className = "mark-btn " + m.mod;
+        cur.textContent = m.text;
+        cur.setAttribute("aria-label", m.label);
+        return;
+      }
+      ui.clear(td);
       var btn = h(
         "button",
         { type: "button", class: "mark-btn " + m.mod, name: "marks-open", "aria-label": m.label },
