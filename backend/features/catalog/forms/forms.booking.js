@@ -25,7 +25,10 @@ var FormsBooking = (function () {
    */
   function normalizeKeyBooking_(form, next) {
     var enabled = !!next?.enabled;
-    var source = String(next?.source || "");
+    var source =
+      next && next.source !== undefined
+        ? String(next.source || "")
+        : String(form.keyBooking?.source || "");
     if (!enabled) return { enabled: false, source: source };
     if (form.type !== FormType.RESERVATION) {
       ApiError.fail("bad_key_booking", "Only a reservation form can be booked with a key.");

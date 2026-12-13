@@ -100,7 +100,10 @@ var ViewerService = (function () {
     ["name", "code", "phone", "email", "title", "level", "section"].forEach(function (k) {
       row[k] = opts.canReadParent || fieldEnabled_(form, k) ? behind[k] : "";
     });
-    row.titleLink = behind.link;
+    row.titleLink =
+      opts.canReadParent || fieldEnabled_(form, "title") || fieldEnabled_(form, "link")
+        ? behind.link
+        : "";
     if (opts.includeMembers) {
       row.members = behind.teammates
         .map((m) => m.name)
@@ -145,7 +148,12 @@ var ViewerService = (function () {
     var opts = {
       teamOf: KeyBookingService.bookingTeams(form),
       includeMembers: includeMembers,
-      canReadParent: !!(source && ClientsAccess.clientAllows(client, source)),
+      canReadParent: !!(
+        source &&
+        source.status !== FormStatus.DRAFT &&
+        source.status !== FormStatus.ARCHIVED &&
+        ClientsAccess.clientAllows(client, source)
+      ),
     };
     items.sort((a, b) => a.row._order - b.row._order);
     return items.map((it) => finalizeBookingRow_(form, client, it, opts));
@@ -179,7 +187,7 @@ var ViewerService = (function () {
           number: r.number,
           status: r.status,
           title: r.title,
-          link: r.link,
+          link: Rules.safeHttpUrl(r.link),
           members: Rules.membersOf(form, r.data),
         };
         var alert = client.showSizeAlerts ? Rules.sizeAlertOf(alerts, g.members.length) : "";
@@ -251,7 +259,7 @@ var ViewerService = (function () {
             level: r.data.level || "",
             group: r.data.group || "",
             section: r.data.section || "",
-            link: r.link,
+            link: Rules.safeHttpUrl(r.link),
             review: r.review,
             status: r.status,
           },

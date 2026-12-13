@@ -116,11 +116,14 @@ var ResponsesNotify = (function () {
    * when a parent registration changes. Call outside `Lock.withLock`.
    *
    * @param {!Object} form The parent registration form.
+   * @param {?Object<string, boolean>=} skipIds Optional child form ids already notified.
    */
-  function afterSourceChange_(form) {
+  function afterSourceChange_(form, skipIds) {
     if (form.type === FormType.RESERVATION || !hooks_.linkedBookings) return;
     hooks_.linkedBookings(form).forEach(function (child) {
-      if (child.status !== FormStatus.DRAFT) afterChange_(child);
+      if (child.status !== FormStatus.DRAFT && !(skipIds && skipIds[child.id])) {
+        afterChange_(child);
+      }
     });
   }
 

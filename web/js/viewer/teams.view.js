@@ -107,14 +107,15 @@
       return h("div", { class: "block-title" });
     }
     var third = d.form.type === FormType.TASK_SUBMISSION ? "Task" : "Project";
+    var href = App.ui.safeHref(g.link);
     return h(
       "div",
       { class: "block-side block-title" },
       h("span", { class: "kicker" }, third),
-      g.link
+      href
         ? h(
             "a",
-            { href: g.link, target: "_blank", rel: "noopener" },
+            { href: href, target: "_blank", rel: "noopener noreferrer" },
             g.title || "Open",
             icon("link", LINK_ICON),
           )

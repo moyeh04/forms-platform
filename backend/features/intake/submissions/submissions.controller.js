@@ -22,7 +22,6 @@ var SubmissionsController = (function () {
     var savedData = result.savedData;
     delete result.savedData;
     ResponsesNotify.afterChange(form);
-    ResponsesNotify.afterSourceChange(form);
     result.emailed = ResponsesNotify.sendConfirmation(vform, result, savedData);
     return SubmissionsService.transferResult(vform, result, savedData);
   }

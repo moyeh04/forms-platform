@@ -280,8 +280,12 @@ var TransfersDecision = (function () {
   function decideLocked(form, id, answer) {
     var out = Lock.withLock(() => decide(form, id, answer));
     ResponsesNotify.afterChange(form);
-    (out.changedChildren || []).forEach(ResponsesNotify.afterChange);
-    if (out.transfer?.status === "approved") ResponsesNotify.afterSourceChange(form);
+    var notified = Object.create(null);
+    (out.changedChildren || []).forEach(function (child) {
+      notified[child.id] = true;
+      ResponsesNotify.afterChange(child);
+    });
+    if (out.transfer?.status === "approved") ResponsesNotify.afterSourceChange(form, notified);
     TransfersMail.mailDecision(form, out);
     return out;
   }

@@ -11,7 +11,8 @@
   var CONTROL_CHAR_END = 32;
   var DEL_CHAR_CODE = 127;
   var HTTP_SCHEME = /^https?:\/\//i;
-  var ALLOWED_HREF_SCHEME = /^(?:https?|tel|mailto|blob):/i;
+  var ALLOWED_HREF_SCHEME = /^(?:https?:\/\/|(?:tel|mailto|blob):)/i;
+  var PROTOCOL_REL = /^[/\\]{2}/;
   var HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
   var WHITESPACE = /\s/;
 
@@ -32,7 +33,7 @@
     }
     if (s.charAt(0) === "#") return true;
     if (ALLOWED_HREF_SCHEME.test(s)) return true;
-    if (s.slice(0, 2) === "//") return false;
+    if (PROTOCOL_REL.test(s)) return false;
     return !HAS_SCHEME.test(s);
   }
 

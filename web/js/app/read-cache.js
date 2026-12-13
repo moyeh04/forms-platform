@@ -161,6 +161,9 @@
         if (!target || target.startsWith("f_") || ref === target || ref.startsWith("f_")) {
           return true;
         }
+        if (propagate && !data && (act === "admin.submissions" || act === "admin.forms.get")) {
+          return true;
+        }
         var kbSrc = data?.form?.keyBooking?.source;
         return !!(propagate && kbSrc && (!parentId || kbSrc === parentId));
       });

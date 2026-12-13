@@ -39,7 +39,13 @@
         h(
           "td",
           null,
-          s.link ? h("a", { href: s.link, target: "_blank", rel: "noopener" }, "Open") : "",
+          ui.safeHref(s.link)
+            ? h(
+                "a",
+                { href: ui.safeHref(s.link), target: "_blank", rel: "noopener noreferrer" },
+                "Open",
+              )
+            : "",
         ),
       ),
       steps.map(function (st) {
