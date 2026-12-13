@@ -101,6 +101,8 @@ var ClientsService = (function () {
       forms: c.forms,
       hiddenColumns: c.hiddenColumns,
       canReview: c.canReview,
+      canConfigureMarks: !!c.canConfigureMarks,
+      canAcceptSmallTeams: !!c.canAcceptSmallTeams,
       showSizeAlerts: c.showSizeAlerts !== false,
       progress: c.progress || ProgressAccess.SEE,
       active: c.active,

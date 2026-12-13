@@ -91,7 +91,7 @@ test(
       bands: [[1000, cols, INK, "#FFFFFF", "#F8F1DE"]],
     });
     assert.deepEqual(looks(w.registry.getSheetByName("Forms"), 13), tinted(13));
-    assert.deepEqual(looks(w.registry.getSheetByName("Clients"), 13), tinted(13));
+    assert.deepEqual(looks(w.registry.getSheetByName("Clients"), 15), tinted(15));
     assert.deepEqual(looks(w.registry.getSheetByName("Lists"), 2), tinted(2));
     const responses = w.sheet(w.form.sheetId, "Responses");
     assert.deepEqual(looks(responses, 22), tinted(22));

@@ -624,3 +624,211 @@ test(
     );
   },
 );
+
+test(
+  "Viewer marks config: enforces canConfigureMarks, visible Mark column, base, " +
+    "and marks-only scope",
+  () => {
+    const w = boot();
+    const baseCriteria = [
+      { id: "demo", name: "Demo", scope: "team", max: 12 },
+      { id: "qa", name: "Q&A", scope: "individual", max: 8 },
+    ];
+    const plain = w.client({ name: "Plain", forms: [w.res.slug, w.team.slug] });
+    assert.equal(plain.client.canConfigureMarks, false);
+    assert.equal(w.data(plain.token, w.res.slug).canConfigureMarks, undefined);
+    assert.equal(
+      w.api({
+        action: "viewer.marks.config",
+        token: plain.token,
+        slug: w.res.slug,
+        marks: { enabled: true, criteria: baseCriteria },
+      }).error.code,
+      "forbidden",
+    );
+
+    const hiddenMark = w.client({
+      name: "Hidden Mark",
+      forms: [w.res.slug],
+      canConfigureMarks: true,
+      hiddenColumns: ["mark"],
+    });
+    assert.equal(w.data(hiddenMark.token, w.res.slug).canConfigureMarks, undefined);
+    assert.equal(
+      w.api({
+        action: "viewer.marks.config",
+        token: hiddenMark.token,
+        slug: w.res.slug,
+        marks: { enabled: true, criteria: baseCriteria },
+      }).error.code,
+      "forbidden",
+    );
+
+    const cfg = w.client({
+      name: "Course Lead",
+      forms: [w.res.slug, w.team.slug],
+      canConfigureMarks: true,
+    });
+    assert.equal(
+      w.api({
+        action: "viewer.marks.config",
+        token: cfg.token,
+        slug: w.team.slug,
+        marks: { enabled: true, criteria: baseCriteria },
+      }).error.code,
+      "wrong_type",
+    );
+
+    const view = w.data(cfg.token, w.res.slug);
+    assert.equal(view.canConfigureMarks, true);
+    assert.ok(view.marksBase && view.marksConfig && view.marksUsage);
+
+    // Stale base is refused; non-mark fields are ignored and enabled stays true even if sent false.
+    assert.equal(
+      w.api({
+        action: "viewer.marks.config",
+        token: cfg.token,
+        slug: w.res.slug,
+        base: "1999-01-01T00:00:00.000Z",
+        marks: { enabled: true, criteria: baseCriteria },
+      }).error.code,
+      "stale",
+    );
+    const saved = w.api({
+      action: "viewer.marks.config",
+      token: cfg.token,
+      slug: w.res.slug,
+      base: view.marksBase,
+      title: "Hijacked",
+      status: "closed",
+      marks: { enabled: false, criteria: baseCriteria },
+    });
+    assert.equal(saved.ok, true);
+    assert.equal(saved.marks.enabled, true);
+    assert.equal(saved.marks.criteria.length, 2);
+    assert.equal(saved.marks.criteria[0].max, 12);
+    const after = w.admin({ action: "admin.forms.get", id: w.res.id }).form;
+    assert.deepEqual([after.title, after.status, after.marks.enabled], ["Seminar", "open", true]);
+
+    // Refuses when admin disables marks on the reservation form.
+    w.admin({ action: "admin.forms.update", id: w.res.id, patch: { marks: { enabled: false } } });
+    assert.equal(
+      w.api({
+        action: "viewer.marks.config",
+        token: cfg.token,
+        slug: w.res.slug,
+        marks: { enabled: true, criteria: baseCriteria },
+      }).error.code,
+      "wrong_type",
+    );
+  },
+);
+
+test("Small-team acceptance: admin and authorized client accept/undo and survive edits", () => {
+  const w = boot();
+  w.admin({
+    action: "admin.forms.update",
+    id: w.team.id,
+    patch: {
+      rules: { sizeAlerts: { critical: { on: true, below: 2 }, warning: { on: true, below: 4 } } },
+    },
+  });
+  const sub = w.admin({ action: "admin.submissions", slug: w.team.slug }).submissions[0];
+
+  // Admin accept persists { by: "admin", at } and survives submission data patch; undo clears it.
+  const admAccept = w.admin({
+    action: "admin.submission.acceptSize",
+    slug: w.team.slug,
+    submissionId: sub.id,
+    accepted: true,
+  });
+  assert.equal(admAccept.ok, true);
+  assert.equal(admAccept.sizeAccepted.by, "admin");
+  w.admin({
+    action: "admin.submission.update",
+    slug: w.team.slug,
+    submissionId: sub.id,
+    data: { ...sub.data, title: "Normalization Revised" },
+  });
+  assert.equal(
+    w.admin({ action: "admin.submissions", slug: w.team.slug }).submissions[0].sizeAccepted.by,
+    "admin",
+  );
+  assert.equal(
+    w.admin({
+      action: "admin.submission.acceptSize",
+      slug: w.team.slug,
+      submissionId: sub.id,
+      accepted: false,
+    }).sizeAccepted,
+    null,
+  );
+
+  // Client authz: requires canAcceptSmallTeams, showSizeAlerts, and enabled alerts on a team form.
+  const plain = w.client({ name: "Plain", forms: [w.team.slug] });
+  assert.equal(
+    w.api({
+      action: "viewer.team.acceptSize",
+      token: plain.token,
+      slug: w.team.slug,
+      submissionId: sub.id,
+      accepted: true,
+    }).error.code,
+    "forbidden",
+  );
+  const hiddenAlerts = w.client({
+    name: "No Alerts",
+    forms: [w.team.slug],
+    canAcceptSmallTeams: true,
+    showSizeAlerts: false,
+  });
+  assert.equal(
+    w.api({
+      action: "viewer.team.acceptSize",
+      token: hiddenAlerts.token,
+      slug: w.team.slug,
+      submissionId: sub.id,
+      accepted: true,
+    }).error.code,
+    "forbidden",
+  );
+
+  const approver = w.client({
+    name: "Dr. Hany",
+    forms: [w.team.slug, w.res.slug],
+    canAcceptSmallTeams: true,
+    showSizeAlerts: true,
+  });
+  assert.equal(
+    w.api({
+      action: "viewer.team.acceptSize",
+      token: approver.token,
+      slug: w.res.slug,
+      submissionId: sub.id,
+      accepted: true,
+    }).error.code,
+    "wrong_type",
+  );
+  const cliAccept = w.api({
+    action: "viewer.team.acceptSize",
+    token: approver.token,
+    slug: w.team.slug,
+    submissionId: sub.id,
+    accepted: true,
+  });
+  assert.equal(cliAccept.ok, true);
+  assert.equal(cliAccept.sizeAccepted.by, "Dr. Hany");
+  const viewData = w.data(approver.token, w.team.slug);
+  assert.equal(viewData.canAcceptSmallTeams, true);
+  assert.equal(viewData.groups[0].sizeAccepted.by, "Dr. Hany");
+  assert.equal(
+    w.api({
+      action: "viewer.team.acceptSize",
+      token: approver.token,
+      slug: w.team.slug,
+      submissionId: sub.id,
+      accepted: false,
+    }).sizeAccepted,
+    null,
+  );
+});

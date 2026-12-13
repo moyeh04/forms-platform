@@ -33,8 +33,35 @@ var TeamsService = (function () {
     return form.type === FormType.TASK_SUBMISSION ? "Task" : "Project";
   }
 
+  /**
+   * Records or clears a small-team size exception on one live submission and
+   * notifies sheet views after lock release.
+   *
+   * @param {!Object} form The form.
+   * @param {*} submissionId The submission id.
+   * @param {boolean} accepted True to accept the small team, false to undo.
+   * @param {string} actor Who approved (`"admin"` or client link name).
+   * @return {{sizeAccepted: ?{by: string, at: string}}} Updated acceptance state.
+   * @throws {ApiError} `submission_not_found`.
+   */
+  function acceptSmallTeam_(form, submissionId, accepted, actor) {
+    var id = String(submissionId || "");
+    var sizeAccepted = Lock.withLock(() => {
+      var r = ResponsesRepository.readResponses(form).find((x) => x.id === id);
+      if (!r) ApiError.fail("submission_not_found", "That submission does not exist.");
+      r.data = r.data || {};
+      if (accepted) r.data._sizeAccepted = { by: String(actor || "admin"), at: Time.nowIso() };
+      else delete r.data._sizeAccepted;
+      ResponsesRepository.saveResponse(form, r);
+      return Rules.readSizeAccepted(r.data);
+    });
+    ResponsesNotify.afterChange(form);
+    return { sizeAccepted: sizeAccepted };
+  }
+
   return {
     teamBlocks: teamBlocks_,
     teamThing: teamThing_,
+    acceptSmallTeam: acceptSmallTeam_,
   };
 })();

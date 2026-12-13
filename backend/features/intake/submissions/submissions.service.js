@@ -188,6 +188,12 @@ var SubmissionsService = (function () {
       }
       if (current.data?._source && !data._source) data._source = current.data._source;
       if (current.data?._manual && !data._source) data._manual = true;
+      if (
+        current.data?._sizeAccepted &&
+        Rules.membersOf(vform, data).length >= Rules.membersOf(vform, current.data).length
+      ) {
+        data._sizeAccepted = current.data._sizeAccepted;
+      }
       var wants = TransfersService.takeOutTransfers(vform, data, live, {
         selfId: current.id,
         asked: change.transfer,

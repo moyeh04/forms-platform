@@ -296,4 +296,5 @@
   };
   if (node) module.exports = api;
   root.RulesMarksConfig = api;
+  if (root.Rules) Object.assign(root.Rules, api);
 })(typeof globalThis !== "undefined" ? globalThis : this);

@@ -99,7 +99,9 @@
        "keySeal",
        "expires",
        "showSizeAlerts",
-       "progress"
+       "progress",
+       "canConfigureMarks",
+       "canAcceptSmallTeams"
       ],
       [
        "c_9f82dc2f",
@@ -114,7 +116,9 @@
        "S311760",
        "",
        "0",
-       "see"
+       "see",
+       "0",
+       "0"
       ]
      ]
     },

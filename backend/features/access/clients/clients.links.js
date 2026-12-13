@@ -44,6 +44,8 @@ var ClientsLinks = (function () {
       forms: ClientsService.cleanClientForms(req.forms),
       hiddenColumns: hiddenColumnsOf_(req.hiddenColumns),
       canReview: !!req.canReview,
+      canConfigureMarks: !!req.canConfigureMarks,
+      canAcceptSmallTeams: !!req.canAcceptSmallTeams,
       showSizeAlerts: req.showSizeAlerts !== false,
       progress: ClientsRepository.progressAccess(req.progress),
       active: true,
@@ -69,7 +71,13 @@ var ClientsLinks = (function () {
    * @param {!Object} p The change.
    */
   function applyPatch_(c, p) {
-    var flags = ["canReview", "showSizeAlerts", "active"];
+    var flags = [
+      "canReview",
+      "canConfigureMarks",
+      "canAcceptSmallTeams",
+      "showSizeAlerts",
+      "active",
+    ];
     if (p.name !== undefined) c.name = String(p.name).trim() || c.name;
     if (p.forms !== undefined) c.forms = ClientsService.cleanClientForms(p.forms);
     if (p.hiddenColumns !== undefined) c.hiddenColumns = hiddenColumnsOf_(p.hiddenColumns);

@@ -31,7 +31,7 @@ flowchart TD
     repo["Repository"]
     repo --> web["web/<br/>index.html, admin.html, viewer.html<br/>css, js, img"]
     repo --> shared["domain/<br/>rules/, form-metadata/"]
-    repo --> be["backend/<br/>110 .js files + appsscript.json"]
+    repo --> be["backend/<br/>111 .js files + appsscript.json"]
     repo --> sc["scripts/<br/>build/, dev/, deploy/, checks/"]
     repo --> ts["tests/<br/>JavaScript"]
     repo --> dc["docs/"]
@@ -484,7 +484,8 @@ the file name says the role:
 | `backend/features/access/clients/clients.controller.js` | The link actions of the admin: list, make, change, renew, key, show and remove.                                            |
 | `backend/features/access/viewer/viewer.rules.js`        | What a private link may see: the forms, the kind of view and the columns.                                                  |
 | `backend/features/access/viewer/viewer.service.js`      | The rows a private link reads: bookings, teams and WhatsApp registrations.                                                 |
-| `backend/features/access/viewer/viewer.controller.js`   | The actions of the instructor page: who the link is, its data and its reviews.                                             |
+| `backend/features/access/viewer/viewer.actions.js`      | Instructor write and grading-usage actions: review step updates, marks usage summary, and `viewer.marks.config`.           |
+| `backend/features/access/viewer/viewer.controller.js`   | The actions of the instructor page: who the link is, its data, reviews, marks setup, and small-team acceptance.            |
 
 ### Outputs: what the platform produces in Sheets and Drive
 
