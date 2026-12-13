@@ -771,3 +771,69 @@ test(
     );
   },
 );
+
+test(
+  "Instructor link: lockout countdown ticks, expires cleanly, " + "and yields to validation errors",
+  async (t) => {
+    const w = boot();
+    w.make("team_registration", "Projects");
+    const link = w.admin({
+      action: "admin.clients.create",
+      name: "Reviewer",
+      forms: ["*"],
+      withKey: true,
+    });
+    for (let i = 0; i < 5; i++) {
+      w.api({ action: "viewer.me", token: link.token, accessKey: "000000" });
+    }
+    const dom = await openPage("viewer.html", w, { query: `?t=${link.token}` });
+    t.after(() => dom.window.close());
+    let now = Date.parse("2027-11-14T09:00:00Z");
+    const timers = new Map();
+    let nextId = 1;
+    dom.window.Date.now = () => now;
+    dom.window.setTimeout = (fn) => {
+      const id = nextId++;
+      timers.set(id, fn);
+      return id;
+    };
+    dom.window.clearTimeout = (id) => timers.delete(id);
+    const flushOneTick = () => {
+      const first = [...timers.entries()][0];
+      assert.ok(first, "a countdown timer is scheduled");
+      timers.delete(first[0]);
+      first[1]();
+    };
+
+    const p = helpers(dom.window);
+    await dom.window.App.viewer.start();
+    await settle(4);
+    p.type("#access-key", "000000");
+    p.submitForm("form");
+    await settle(4);
+    assert.ok(p.$("#access-key-err").textContent.includes("00:10:00"), "initial countdown shown");
+
+    now += 1000;
+    flushOneTick();
+    assert.ok(p.$("#access-key-err").textContent.includes("00:09:59"), "countdown ticks by 1s");
+
+    // Non-lockout validation error clears lockState so old timer cannot overwrite it.
+    p.type("#access-key", "123");
+    p.submitForm("form");
+    await settle(4);
+    assert.equal(p.$("#access-key-err").textContent, "The key has six digits.");
+    assert.equal(timers.size, 0, "short-key validation error stops countdown timer");
+
+    // Re-trigger lockout and advance past expiry: transitions to non-clock retry text.
+    p.type("#access-key", "000000");
+    p.submitForm("form");
+    await settle(4);
+    assert.ok(p.$("#access-key-err").textContent.includes("00:10:00"));
+    now += 601 * 1000;
+    flushOneTick();
+    const expired = p.$("#access-key-err").textContent;
+    assert.equal(expired.includes("00:00:00"), false, "never stuck on 00:00:00");
+    assert.ok(expired.includes("try again now"), "shows non-clock retry message on expiry");
+    assert.equal(timers.size, 0, "expired countdown clears its timer");
+  },
+);

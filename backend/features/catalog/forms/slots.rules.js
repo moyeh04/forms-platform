@@ -199,15 +199,15 @@ var SlotsRules = (function () {
   function normalizeSlots_(slots, existingSlots) {
     var capacity = parseInt(slots?.capacity, 10);
     capacity = capacity >= 1 ? Math.min(MAX_CAPACITY_, capacity) : 1;
-    var existingById = {};
-    var existingByDate = {};
+    var existingById = Object.create(null);
+    var existingByDate = Object.create(null);
     (existingSlots?.days || []).forEach(function (d) {
       if (d.id) existingById[d.id] = d;
       if (d.date) existingByDate[d.date] = d;
     });
     var ctx = {
-      seenIds: {},
-      seenDates: {},
+      seenIds: Object.create(null),
+      seenDates: Object.create(null),
       existingById: existingById,
       existingByDate: existingByDate,
       today: Time.todayIso(),

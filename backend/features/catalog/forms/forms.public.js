@@ -13,6 +13,17 @@ var FormsPublic = (function () {
     if (deps && deps.slotAvailability) hooks_.slotAvailability = deps.slotAvailability;
   }
 
+  /**
+   * Returns a required composition-root hook or throws loudly if unwired.
+   *
+   * @param {string} name Hook name.
+   * @return {!Function} Configured callback.
+   */
+  function requireHook_(name) {
+    if (!hooks_[name]) throw new Error("FormsPublic." + name + " not configured");
+    return hooks_[name];
+  }
+
   /** The settings of a form the public may read. */
   var PUBLIC_KEYS_ = [
     "slug",
@@ -192,7 +203,7 @@ var FormsPublic = (function () {
       serverTime: Time.nowIso(),
     };
     if (form.type === FormType.RESERVATION) {
-      out.taken = hooks_.slotAvailability ? hooks_.slotAvailability(form) : {};
+      out.taken = requireHook_("slotAvailability")(form);
       out.today = Time.todayIso();
       out.clockNow = Time.clockNow();
     }

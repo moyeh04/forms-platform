@@ -28,15 +28,15 @@ var ResponsesReview = (function () {
       return review[s.id] || ReviewStatus.PENDING;
     });
     if (!vals.length) return null;
-    if (vals.indexOf(ReviewStatus.REJECTED) !== -1) return "rejected";
+    if (vals.indexOf(ReviewStatus.REJECTED) !== -1) return SubmissionStatus.REJECTED;
     if (
       vals.every(function (v) {
         return v === ReviewStatus.APPROVED;
       })
     )
-      return "approved";
-    if (vals.indexOf(ReviewStatus.APPROVED) !== -1) return "in_review";
-    return "new";
+      return SubmissionStatus.APPROVED;
+    if (vals.indexOf(ReviewStatus.APPROVED) !== -1) return SubmissionStatus.IN_REVIEW;
+    return SubmissionStatus.NEW;
   }
 
   /**

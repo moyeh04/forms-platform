@@ -29,7 +29,7 @@ var PrintService = (function () {
    * @return {string} The link, without a page.
    */
   function sheetBase_(form) {
-    return "https://docs.google.com/spreadsheets/d/" + form.sheetId;
+    return "https://docs.google.com/spreadsheets/d/" + encodeURIComponent(form.sheetId);
   }
 
   /**

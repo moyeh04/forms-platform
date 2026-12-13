@@ -188,7 +188,7 @@ var DownloadsService = (function () {
   function readRange_(fileId, from, to) {
     return DownloadsFiles.retry(function () {
       var r = Fetch.fetchAuthorized(
-        "https://www.googleapis.com/drive/v3/files/" + fileId + "?alt=media",
+        "https://www.googleapis.com/drive/v3/files/" + encodeURIComponent(fileId) + "?alt=media",
         { Range: "bytes=" + from + "-" + (to - 1) },
       );
       var code = r.getResponseCode();

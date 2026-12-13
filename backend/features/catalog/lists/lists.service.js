@@ -23,6 +23,17 @@ var ListsService = (function () {
   }
 
   /**
+   * Returns a required composition-root hook or throws loudly if unwired.
+   *
+   * @param {string} name Hook name.
+   * @return {!Function} Configured callback.
+   */
+  function requireHook_(name) {
+    if (!hooks_[name]) throw new Error("ListsService." + name + " not configured");
+    return hooks_[name];
+  }
+
+  /**
    * Says whether some fields, or nested member fields, read a list.
    *
    * @param {?Array<!Object>} fields The fields.
@@ -146,7 +157,7 @@ var ListsService = (function () {
    * @return {{lists: !Object, info: !Object, forms: !Array<!Object>}} Payload.
    */
   function adminLists_() {
-    return Object.assign(listsView_(), { forms: hooks_.listForms ? hooks_.listForms() : [] });
+    return Object.assign(listsView_(), { forms: requireHook_("listForms")() });
   }
 
   /**
@@ -220,7 +231,7 @@ var ListsService = (function () {
       var target = requireList_(key);
       if (!ListsRepository.readListInfo()[target])
         ApiError.fail("list_builtin", "The lists that came with the platform cannot be deleted.");
-      var users = formsUsingList_(hooks_.listForms ? hooks_.listForms() : [], target);
+      var users = formsUsingList_(requireHook_("listForms")(), target);
       if (users.length)
         ApiError.fail(
           "list_in_use",

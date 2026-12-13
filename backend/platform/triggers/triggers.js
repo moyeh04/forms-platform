@@ -47,14 +47,15 @@ var Triggers = (function () {
     var cache = CacheService.getScriptCache();
     if (cache.get(Constants.CACHE.VIEWS_BOOKED)) return;
     Lock.withLock(function () {
-      if (isBooked_(RUN_HANDLER_)) return;
-      ScriptApp.newTrigger(RUN_HANDLER_).timeBased().after(VIEW_DELAY_MS_).create();
+      if (!isBooked_(RUN_HANDLER_)) {
+        ScriptApp.newTrigger(RUN_HANDLER_).timeBased().after(VIEW_DELAY_MS_).create();
+      }
+      cache.put(Constants.CACHE.VIEWS_BOOKED, "1", BOOKED_NOTE_S_);
     });
-    cache.put(Constants.CACHE.VIEWS_BOOKED, "1", BOOKED_NOTE_S_);
   }
 
   /** Removes the deferred view repaint trigger and its booked cache note. */
-  function unbookRun() {
+  function unbookRun_() {
     deleteTriggers_(RUN_HANDLER_);
     CacheService.getScriptCache().remove(Constants.CACHE.VIEWS_BOOKED);
   }
@@ -63,7 +64,7 @@ var Triggers = (function () {
    * Deletes any existing view trigger and books a fresh follow-up run
    * unconditionally. Call inside `Lock.withLock`.
    */
-  function rebookRun() {
+  function rebookRun_() {
     deleteTriggers_(RUN_HANDLER_);
     ScriptApp.newTrigger(RUN_HANDLER_).timeBased().after(VIEW_DELAY_MS_).create();
     CacheService.getScriptCache().put(Constants.CACHE.VIEWS_BOOKED, "1", BOOKED_NOTE_S_);
@@ -80,11 +81,11 @@ var Triggers = (function () {
     return Lock.withLock(function () {
       var cache = CacheService.getScriptCache();
       if (cache.get(Constants.CACHE.VIEWS_RUNNING)) {
-        rebookRun();
+        rebookRun_();
         return false;
       }
       cache.put(Constants.CACHE.VIEWS_RUNNING, lease, RUNNING_LEASE_S_);
-      unbookRun();
+      unbookRun_();
       return true;
     });
   }
@@ -116,8 +117,6 @@ var Triggers = (function () {
   return {
     scheduleDirtyView,
     bookRun,
-    unbookRun,
-    rebookRun,
     acquireLease,
     releaseLease,
   };

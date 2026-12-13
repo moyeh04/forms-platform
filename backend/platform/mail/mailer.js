@@ -7,7 +7,11 @@ var Mailer = (function () {
    * @param {!Object} options Message fields: `to`, `subject`, `body`.
    */
   function send(options) {
-    MailApp.sendEmail(options);
+    var clean = Object.assign({}, options);
+    if (clean.subject !== undefined) {
+      clean.subject = String(clean.subject).replace(/[\r\n]+/g, " ");
+    }
+    MailApp.sendEmail(clean);
   }
 
   return { send };

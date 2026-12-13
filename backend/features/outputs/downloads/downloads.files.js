@@ -120,7 +120,7 @@ var DownloadsFiles = (function () {
    */
   function exportBlob_(file, ex) {
     var resp = retry(function () {
-      var r = Fetch.fetchAuthorized(ex[1].replace("{id}", file.getId()));
+      var r = Fetch.fetchAuthorized(ex[1].replace("{id}", encodeURIComponent(file.getId())));
       if (busyStatus(r.getResponseCode())) throw new Error(BUSY_MESSAGE);
       return r;
     });

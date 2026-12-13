@@ -20,13 +20,24 @@ var FormsService = (function () {
   }
 
   /**
+   * Returns a required composition-root hook or throws loudly if unwired.
+   *
+   * @param {string} name Hook name.
+   * @return {!Function} Configured callback.
+   */
+  function requireHook_(name) {
+    if (!hooks_[name]) throw new Error("FormsService." + name + " not configured");
+    return hooks_[name];
+  }
+
+  /**
    * Finds a link name no form uses, adding -2, -3 and on when it is taken.
    *
    * @param {*} wanted The name the link should have.
    * @return {string} The link name.
    */
   function uniqueSlug_(wanted) {
-    var taken = {};
+    var taken = Object.create(null);
     FormsRepository.readForms().forEach(function (f) {
       taken[f.slug] = true;
     });
@@ -157,7 +168,7 @@ var FormsService = (function () {
     if (form.type === FormType.RESERVATION) {
       SheetCache.invalidate(Constants.CACHE.SC_SLOTS_PREFIX + form.id, Constants.PROPS.REV_SLOTS);
     }
-    if (hooks_.onDeleted) hooks_.onDeleted(form);
+    requireHook_("onDeleted")(form);
   }
 
   /**
@@ -235,14 +246,14 @@ var FormsService = (function () {
     };
     var reservation = form.type === FormType.RESERVATION;
     if (reservation) {
-      out.taken = hooks_.slotAvailability ? hooks_.slotAvailability(form) : {};
+      out.taken = requireHook_("slotAvailability")(form);
       out.today = Time.todayIso();
       out.clockNow = Time.clockNow();
       out.keySources = FormsBooking.keyBookingSources(form).map(function (s) {
         return { id: s.id, title: s.title, term: FormMetadata.slug(s) };
       });
     }
-    return Object.assign(out, hooks_.formStats ? hooks_.formStats(form) : {});
+    return Object.assign(out, requireHook_("formStats")(form));
   }
 
   return {

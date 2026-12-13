@@ -19,10 +19,18 @@
   /** Active lockout countdown state for the key-entry screen. */
   var lockState = { code: "", endMs: 0, timer: 0 };
 
-  /** Stops any running lockout countdown timer. */
-  function stopLockCountdown() {
+  /**
+   * Stops any running lockout countdown timer and optionally clears lock state.
+   *
+   * @param {boolean=} reset True to also clear stored code and deadline.
+   */
+  function stopLockCountdown(reset) {
     if (lockState.timer) clearTimeout(lockState.timer);
     lockState.timer = 0;
+    if (reset) {
+      lockState.code = "";
+      lockState.endMs = 0;
+    }
   }
 
   /**
@@ -31,7 +39,7 @@
    * @param {!Element} node The error element.
    */
   function bindLockCountdown(node) {
-    stopLockCountdown();
+    stopLockCountdown(false);
     if (!lockState.code || !lockState.endMs) return;
     /** Recomputes remaining seconds and schedules the next tick. */
     function tick() {
@@ -40,10 +48,10 @@
       S.keyError = text;
       node.textContent = text;
       if (left > 0 && node.isConnected) lockState.timer = setTimeout(tick, MS_PER_SECOND);
-      else lockState.timer = 0;
+      else stopLockCountdown(true);
     }
-    var remaining = Math.max(0, Math.ceil((lockState.endMs - Date.now()) / MS_PER_SECOND));
-    if (remaining > 0) lockState.timer = setTimeout(tick, MS_PER_SECOND);
+    if (lockState.endMs <= Date.now()) tick();
+    else lockState.timer = setTimeout(tick, MS_PER_SECOND);
   }
 
   /**
@@ -100,9 +108,7 @@
           type: "button",
           class: "btn btn-quiet",
           onclick: function () {
-            stopLockCountdown();
-            lockState.code = "";
-            lockState.endMs = 0;
+            stopLockCountdown(true);
             S.view = S.state === "open" ? "form" : "closed";
             P.render();
           },
@@ -190,9 +196,11 @@
     if (S.busy) return;
     var key = String(typed || "").trim();
     if (!isKey(key)) {
+      stopLockCountdown(true);
       S.keyError = t("errors.bad_key");
       return P.render();
     }
+    stopLockCountdown(true);
     S.busy = true;
     S.expiredProgress = null;
     var res;
@@ -207,9 +215,7 @@
       S.keyError = App.i18n.err(e) || e.message;
       return P.render();
     }
-    stopLockCountdown();
-    lockState.code = "";
-    lockState.endMs = 0;
+    stopLockCountdown(true);
     S.busy = false;
     takeRegistration(key, res);
     var sf = P.slotField();

@@ -7,6 +7,21 @@ var RateLimit = (function () {
   /** The milliseconds in a second. */
   var MS_PER_SECOND_ = 1000;
 
+  /** Largest finite millisecond timestamp accepted by `new Date(ms)`. */
+  var MAX_DATE_MS_ = 8640000000000000;
+
+  /**
+   * Returns a valid positive Date timestamp in milliseconds, or `0` when
+   * missing, non-finite, or out of range.
+   *
+   * @param {*} raw Candidate millisecond value.
+   * @return {number} Validated timestamp or `0`.
+   */
+  function validMs_(raw) {
+    var n = Number(raw);
+    return Number.isFinite(n) && n > 0 && n <= MAX_DATE_MS_ ? n : 0;
+  }
+
   /**
    * Reads a lockout counter from the script cache.
    *
@@ -16,10 +31,10 @@ var RateLimit = (function () {
   function read(key) {
     var raw = CacheService.getScriptCache().get(key) || "0";
     var parts = raw.split("|");
-    return {
-      count: parseInt(parts[0], 10) || 0,
-      untilMs: Number(parts[1]) || 0,
-    };
+    var count = Math.max(0, parseInt(parts[0], 10) || 0);
+    var untilMs = validMs_(parts[1]);
+    if (untilMs && untilMs <= Date.now()) return { count: 0, untilMs: 0 };
+    return { count: count, untilMs: untilMs };
   }
 
   /**
@@ -52,8 +67,9 @@ var RateLimit = (function () {
    * @return {number} Whole seconds left, never below zero.
    */
   function secondsLeft(untilMs) {
-    if (!untilMs) return 0;
-    return Math.max(0, Math.ceil((untilMs - Date.now()) / MS_PER_SECOND_));
+    var endMs = validMs_(untilMs);
+    if (!endMs) return 0;
+    return Math.max(0, Math.ceil((endMs - Date.now()) / MS_PER_SECOND_));
   }
 
   /**
@@ -63,9 +79,9 @@ var RateLimit = (function () {
    * @return {{seconds: number, until: string}} Remaining seconds and ISO end.
    */
   function details(untilMs) {
-    var seconds = secondsLeft(untilMs);
-    var endMs = untilMs || Date.now();
-    return { seconds: seconds, until: new Date(endMs).toISOString() };
+    var endMs = validMs_(untilMs);
+    var seconds = secondsLeft(endMs);
+    return { seconds: seconds, until: new Date(endMs || Date.now()).toISOString() };
   }
 
   return { read, record, clear, secondsLeft, details };

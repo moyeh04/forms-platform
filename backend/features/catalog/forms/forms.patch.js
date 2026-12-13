@@ -16,6 +16,17 @@ var FormsPatch = (function () {
     if (deps && deps.onSlugChanging) hooks_.onSlugChanging = deps.onSlugChanging;
   }
 
+  /**
+   * Returns a required composition-root hook or throws loudly if unwired.
+   *
+   * @param {string} name Hook name.
+   * @return {!Function} Configured callback.
+   */
+  function requireHook_(name) {
+    if (!hooks_[name]) throw new Error("FormsPatch." + name + " not configured");
+    return hooks_[name];
+  }
+
   /** The settings a patch may change. */
   var PATCHABLE_ = [
     "title",
@@ -64,7 +75,7 @@ var FormsPatch = (function () {
     if (clash && clash.id !== form.id) {
       ApiError.fail("slug_taken", "Another form already uses that link name.");
     }
-    if (wanted !== form.slug && hooks_.onSlugChanging) hooks_.onSlugChanging();
+    if (wanted !== form.slug) requireHook_("onSlugChanging")();
     form.slug = wanted;
   }
 

@@ -54,7 +54,7 @@ var TransfersService = (function () {
    *     whether the member leads it, and whether they are `alone` in it.
    */
   function holdersOf_(form, rows, selfId) {
-    var holders = {};
+    var holders = Object.create(null);
     rows.forEach(function (r) {
       if (r.id === selfId) return;
       var people = Rules.membersOf(form, r.data);

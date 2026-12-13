@@ -122,7 +122,7 @@ var ResponsesRepository = (function () {
       var rev = cacheable ? SheetCache.readRevision(Constants.PROPS.REV_SLOTS) : "";
       var cached = cacheable ? SheetCache.getVersioned(key, rev) : null;
       if (cached) return cached;
-      var taken = {};
+      var taken = Object.create(null);
       rawRows_(form).forEach((r) => {
         var slot = !Cell.readFlag(r.deleted, false) && String(r.slot || "");
         if (slot) taken[slot] = (taken[slot] || 0) + 1;

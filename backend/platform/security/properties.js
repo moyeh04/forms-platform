@@ -44,14 +44,16 @@ var Properties = (function () {
   }
 
   /**
-   * Writes several script properties in one batched call and clears the
-   * per-request property snapshot.
+   * Writes several script properties in one batched call and updates the
+   * per-request property snapshot in place.
    *
    * @param {!Object<string, string>} batch The property map to store.
    */
   function setProps(batch) {
     PropertiesService.getScriptProperties().setProperties(batch, false);
-    RequestMemo.clearProps();
+    Object.keys(batch).forEach(function (k) {
+      RequestMemo.setProp(k, batch[k]);
+    });
   }
 
   /**

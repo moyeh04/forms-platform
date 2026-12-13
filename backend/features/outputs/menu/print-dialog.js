@@ -28,19 +28,24 @@ var PrintDialog = (function () {
    */
   var SCRIPT_ = [
     'var f=document.getElementById("form"),d=document.getElementById("day");',
-    "function fill(){if(!d)return;var x=forms[f.value];",
-    "d.innerHTML=(x?x.days:[]).map(function(a){",
-    'return "<option value=\\""+a.id+"\\">"+a.label+"</option>"}).join("")}',
+    "function fill(){if(!d)return;var x=forms[f.value];d.textContent='';",
+    "(x?x.days:[]).forEach(function(a){",
+    'var o=document.createElement("option");o.value=a.id;o.textContent=a.label;',
+    "d.appendChild(o)})}",
     "f.onchange=fill;fill();",
+    'function link(p,href,text){var a=document.createElement("a");',
+    'a.target="_blank";a.rel="noopener";a.href=href;a.textContent=text;',
+    "p.appendChild(a)}",
     'document.getElementById("go").onclick=function(){',
     "var x=forms[f.value];if(!x)return;",
     'var out=document.getElementById("out");out.textContent="Working...";',
     "google.script.run.withSuccessHandler(function(r){",
-    'out.innerHTML="Done ("+r.count+" rows).',
-    '<a target=_blank href=\\""+r.sheetUrl+"\\">Open the sheet</a>"',
-    '+(r.pdfUrl?"<a target=_blank href=\\""+r.pdfUrl+"\\">Open the PDF</a>"',
-    ':"<span>PDF export was not available. ',
-    'Use File > Print on the sheet.</span>")})',
+    'out.textContent="Done ("+r.count+" rows).";',
+    'link(out,r.sheetUrl,"Open the sheet");',
+    'if(r.pdfUrl){link(out,r.pdfUrl,"Open the PDF")}',
+    'else{var s=document.createElement("span");',
+    's.textContent="PDF export was not available. Use File > Print on the sheet.";',
+    "out.appendChild(s)}})",
     ".withFailureHandler(function(e){out.textContent=e.message})",
     '.menuPrint(kind,x.slug,d?d.value:"",',
     '!!(document.getElementById("empty")',
@@ -101,7 +106,7 @@ var PrintDialog = (function () {
       "<script>var forms=" +
       JSON.stringify(forms).replace(/</g, "\\u003c") +
       ";var kind=" +
-      JSON.stringify(kind) +
+      JSON.stringify(kind).replace(/</g, "\\u003c") +
       ";" +
       SCRIPT_
     );

@@ -64,7 +64,7 @@ var KeysService = (function () {
    * @throws {ApiError} `keys_exhausted` when no free key was found.
    */
   function issueKey_(form, rows) {
-    var used = {};
+    var used = Object.create(null);
     rows.forEach((r) => {
       if (!r.deleted && r.keyHash) used[r.keyHash] = true;
     });
@@ -119,11 +119,11 @@ var KeysService = (function () {
     var fails = RateLimit.read(tag);
     if (fails.count >= MAX_BAD_KEYS_) {
       var details = RateLimit.details(fails.untilMs);
-      ApiError.fail(
-        "too_many_attempts",
-        "Too many wrong keys. Try again in " + Time.clockText(details.seconds) + ".",
-        details,
-      );
+      var msg =
+        details.seconds > 0
+          ? "Too many wrong keys. Try again in " + Time.clockText(details.seconds) + "."
+          : "Too many wrong keys. Try again shortly.";
+      ApiError.fail("too_many_attempts", msg, details);
     }
     return fails.count;
   }

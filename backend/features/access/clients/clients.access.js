@@ -29,29 +29,13 @@ var ClientsAccess = (function () {
     var fails = RateLimit.read(Constants.CACHE.BAD_TOKENS);
     if (fails.count >= TOKEN_TRIES_) {
       var details = RateLimit.details(fails.untilMs);
-      ApiError.fail(
-        "too_many_attempts",
-        "Too many tries. Try again in " + Time.clockText(details.seconds) + ".",
-        details,
-      );
+      var msg =
+        details.seconds > 0
+          ? "Too many tries. Try again in " + Time.clockText(details.seconds) + "."
+          : "Too many tries. Try again shortly.";
+      ApiError.fail("too_many_attempts", msg, details);
     }
     return fails.count;
-  }
-
-  /**
-   * Looks up a link by its token hash.
-   *
-   * @param {string} token The token of the link.
-   * @return {?Object} The matching link, or null.
-   */
-  function findClient_(token) {
-    var h = token ? ClientsService.clientToken(token) : "";
-    if (!h) return null;
-    return (
-      ClientsService.readClients().find(function (c) {
-        return c.tokenHash === h;
-      }) || null
-    );
   }
 
   /**
@@ -67,11 +51,11 @@ var ClientsAccess = (function () {
     var wrong = RateLimit.read(tag);
     if (wrong.count >= CLIENT_KEY_TRIES_) {
       var details = RateLimit.details(wrong.untilMs);
-      ApiError.fail(
-        "key_locked",
-        "Too many wrong keys. Try again in " + Time.clockText(details.seconds) + ".",
-        details,
-      );
+      var msg =
+        details.seconds > 0
+          ? "Too many wrong keys. Try again in " + Time.clockText(details.seconds) + "."
+          : "Too many wrong keys. Try again shortly.";
+      ApiError.fail("key_locked", msg, details);
     }
     var key = String(accessKey || "").replace(/\D/g, "");
     if (!key) ApiError.fail("key_needed", "This link needs its access key.");
@@ -83,8 +67,9 @@ var ClientsAccess = (function () {
 
   /**
    * Resolves the token of a request to an active link. Fast-fails an active
-   * bad-token lockout before acquiring the lock, then checks the live client
-   * record and counters atomically under the lock.
+   * bad-token lockout before acquiring the lock, checks the live client record
+   * and counters atomically under the lock, and resolves any legacy slugs on
+   * the matched client outside the lock.
    *
    * @param {?Object} req The request body, with `token` and `accessKey`.
    * @return {!Object} The link.
@@ -93,9 +78,10 @@ var ClientsAccess = (function () {
    */
   function requireClient_(req) {
     readBadTokens_();
-    return Lock.withLock(function () {
+    var hit = Lock.withLock(function () {
       return checkClient_(req);
     });
+    return ClientsService.resolveClient(hit);
   }
 
   /**
@@ -103,12 +89,12 @@ var ClientsAccess = (function () {
    * tries and the current Clients sheet. Call it inside Lock.withLock.
    *
    * @param {?Object} req The request body, with `token` and `accessKey`.
-   * @return {!Object} The link.
+   * @return {!Object} The raw link row.
    * @throws {ApiError} As requireClient_.
    */
   function checkClient_(req) {
     var fails = readBadTokens_();
-    var hit = findClient_(String(req?.token || ""));
+    var hit = ClientsService.findRawClient(String(req?.token || ""));
     if (!hit) {
       RateLimit.record(Constants.CACHE.BAD_TOKENS, fails + 1, TOKEN_WINDOW_S_);
       ApiError.fail("bad_token", "This link is not valid.");

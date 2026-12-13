@@ -248,3 +248,57 @@ test(
     assert.equal(p.$("#team-key").value, "");
   },
 );
+
+test(
+  "Key booking page: team-key lockout countdown ticks, expires cleanly, " +
+    "and clears on bad format",
+  async (t) => {
+    const w = boot();
+    for (let i = 0; i < 10; i++) {
+      w.api({ action: "bookingTeam", slug: w.form.slug, key: "00000" });
+    }
+    const p = await openForm(w);
+    t.after(() => p.dom.window.close());
+    let now = Date.parse("2027-10-15T10:00:00Z");
+    const timers = new Map();
+    let nextId = 1;
+    p.win.Date.now = () => now;
+    p.win.setTimeout = (fn) => {
+      const id = nextId++;
+      timers.set(id, fn);
+      return id;
+    };
+    p.win.clearTimeout = (id) => timers.delete(id);
+    const flushOneTick = () => {
+      const first = [...timers.entries()][0];
+      assert.ok(first, "a countdown timer is scheduled");
+      timers.delete(first[0]);
+      first[1]();
+    };
+
+    p.type("#team-key", "00000");
+    p.submitForm();
+    await settle(4);
+    assert.ok(p.$(".error").textContent.includes("00:01:00"), "initial lockout clock shown");
+
+    now += 1000;
+    flushOneTick();
+    assert.ok(p.$(".error").textContent.includes("00:00:59"), "team-key countdown ticks by 1s");
+
+    p.type("#team-key", "123");
+    p.submitForm();
+    await settle(4);
+    assert.equal(p.$(".error").textContent, "That key is not right.");
+    assert.equal(timers.size, 0, "short-key validation clears active lockout timer");
+
+    p.type("#team-key", "00000");
+    p.submitForm();
+    await settle(4);
+    assert.ok(p.$(".error").textContent.includes("00:01:00"));
+    now += 61 * 1000;
+    flushOneTick();
+    assert.equal(p.$(".error").textContent.includes("00:00:00"), false);
+    assert.equal(p.$(".error").textContent, "Too many tries. Try again later.");
+    assert.equal(timers.size, 0);
+  },
+);

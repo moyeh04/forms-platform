@@ -101,7 +101,13 @@ var ListsRepository = (function () {
    * @return {string} The kind; `plain` when nothing names one.
    */
   function listKind_(key, info) {
-    return info?.[key]?.kind || BUILTIN_LIST_KINDS_[key] || "plain";
+    if (info && Object.prototype.hasOwnProperty.call(info, key) && info[key]?.kind) {
+      return info[key].kind;
+    }
+    if (Object.prototype.hasOwnProperty.call(BUILTIN_LIST_KINDS_, key)) {
+      return BUILTIN_LIST_KINDS_[key];
+    }
+    return "plain";
   }
 
   /**
