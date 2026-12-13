@@ -252,7 +252,8 @@ test(
     const w = boot();
     // Warm public getForm slot cache and record initial updated timestamp & REV_SLOTS.
     assert.equal(w.api({ action: "getForm", slug: w.form.slug }).ok, true);
-    const revSlotsBefore = w.props.get("rev_slots");
+    const revSlotsBefore = w.props.get("REV_SLOTS");
+    assert.ok(revSlotsBefore, "REV_SLOTS should be initialized before mark save");
     const subBefore = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions[0];
 
     let bookingTeamsLockHeld = null;
@@ -283,7 +284,7 @@ test(
     assert.equal(notifyLockHeld, false, "ResponsesNotify.afterChange runs after lock release");
     assert.equal(w.metrics.setValue, 1, "writes only the single mark cell");
     assert.equal(w.metrics.setValues, 0, "does not rewrite the entire row");
-    assert.equal(w.props.get("rev_slots"), revSlotsBefore, "never bumps REV_SLOTS");
+    assert.equal(w.props.get("REV_SLOTS"), revSlotsBefore, "never bumps REV_SLOTS");
     assert.ok(w.props.get("dirty:" + w.form.id), "marks Bookings view dirty");
 
     const subAfter = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions[0];

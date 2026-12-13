@@ -230,7 +230,18 @@ test("Mark Entry dialog: live totals, keyboard flow, cell states, and 4+ cards m
   assert.equal(p.$('[name="marks-open"]').textContent, "17/20");
   assert.ok(p.$('[name="marks-open"]').classList.contains("is-done"));
 
-  // Varying scores across members -> `Team 8/10 · 2/2` with `.is-done`.
+  // Varying scores across members -> `Team 8/10 · 2/2` with `.is-done`, and p.snap stays synced.
+  const tableBefore = p.$(".booking-table");
+  let capturedFresh = null;
+  const origCall = p.win.App.admin.call;
+  p.win.App.admin.call = (action, body, opts) => {
+    if (action === "admin.submissions" && opts?.onFresh) capturedFresh = opts.onFresh;
+    return origCall(action, body, opts);
+  };
+  await p.win.App.admin.views.responses(p.$("#main"), f.slug);
+  await settle(6);
+  const mountedTable = p.$(".booking-table");
+  assert.ok(mountedTable && mountedTable !== tableBefore);
   p.click('[name="marks-open"]');
   await settle(4);
   p.type('[name="member-1-qa"]', "7");
@@ -238,6 +249,14 @@ test("Mark Entry dialog: live totals, keyboard flow, cell states, and 4+ cards m
   await settle(10);
   assert.equal(p.$('[name="marks-open"]').textContent, "Team 8/10 · 2/2");
   assert.ok(p.$('[name="marks-open"]').classList.contains("is-done"));
+  assert.equal(p.$(".booking-table"), mountedTable, "in-place mark save keeps table mounted");
+  capturedFresh(w.admin({ action: "admin.submissions", slug: f.slug }));
+  assert.equal(
+    p.$(".booking-table"),
+    mountedTable,
+    "matching background SWR skips redundant repaint after in-place mark save",
+  );
+  p.win.App.admin.call = origCall;
 
   // 4+ individual criteria automatically switches to per-member cards with zero .mark-table.
   w.admin({

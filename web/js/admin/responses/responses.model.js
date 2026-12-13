@@ -136,23 +136,22 @@
    * @return {!Array<!Object>} The days that hold bookings, each with rows.
    */
   R.dayGroups = function (form, rows) {
+    var byId = Object.create(null);
     var groups = (form.slots?.days || []).map(function (d) {
-      return {
+      var g = {
         id: d.id,
         label: d.label,
         date: d.date,
         times: d.times,
         overnightTimes: d.overnightTimes,
+        rows: [],
       };
-    });
-    groups.forEach(function (g) {
-      g.rows = [];
+      byId[d.id] = g;
+      return g;
     });
     rows.forEach(function (s) {
       var id = s.data.slot ? s.data.slot.day : "";
-      var g = groups.find(function (x) {
-        return x.id === id;
-      });
+      var g = byId[id];
       if (!g) {
         g = {
           id: id,
@@ -162,6 +161,7 @@
           overnightTimes: [],
           rows: [],
         };
+        byId[id] = g;
         groups.push(g);
       }
       g.rows.push(s);
@@ -280,5 +280,17 @@
         return criteria.length ? base.concat(markCsvValues(s.marks, criteria)) : base;
       }),
     );
+  };
+  /**
+   * Serializes an `admin.submissions` payload for SWR diffing, ignoring raw
+   * `mark` cell strings already represented by `marks`.
+   *
+   * @param {!Object} res The `admin.submissions` response.
+   * @return {string} Stable comparison snapshot.
+   */
+  R.responseSnap = function (res) {
+    return JSON.stringify(res, function (k, v) {
+      return k === "mark" && this && "marks" in this ? undefined : v;
+    });
   };
 })(window.App);

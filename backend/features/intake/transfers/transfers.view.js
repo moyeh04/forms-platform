@@ -148,9 +148,10 @@ var TransfersView = (function () {
    * a leader, who can lead next.
    *
    * @param {!Object} form The form.
+   * @param {!Array<!Object>=} rows Already-loaded submissions, to avoid re-reading.
    * @return {!Array<!Object>} The requests.
    */
-  function adminTransfers(form) {
+  function adminTransfers(form, rows) {
     if (
       form.type === FormType.RESERVATION ||
       form.type === FormType.WHATSAPP_REGISTRATION ||
@@ -163,7 +164,7 @@ var TransfersView = (function () {
     });
     var byId = Object.create(null);
     if (waiting.length) {
-      ResponsesRepository.readResponses(form).forEach(function (r) {
+      (rows || ResponsesRepository.readResponses(form)).forEach(function (r) {
         byId[r.id] = r;
       });
     }

@@ -39,42 +39,44 @@ async function openViewer(w, token) {
   return { win: dom.window, ...helpers(dom.window) };
 }
 
-test("Viewer: a link that may mark sets a state from the board", async () => {
-  const { w, f } = world();
-  const p = await openViewer(w, w.client("mark"));
-  assert.ok(p.$(".team-card").textContent.includes("0 of 2 discussed"));
-  p.click('[name="view-progress"]');
-  await settle();
-  p.click('[name="cell-1-m_b"]');
-  p.click('.mark-box [name="state-submitted"]');
-  await settle(12);
-  const team = w.admin({ action: "admin.submissions", slug: f.slug }).submissions[0];
-  assert.equal(team.progress.m_b.s, "submitted");
-  assert.match(team.progress.m_b.by, /^c:/, "the mark names the link");
-  assert.ok(p.$('[name="cell-1-m_b"]').classList.contains("is-submitted"));
-});
+test(
+  "Viewer: mark permission updates progress state while see-only permission " +
+    "reads notes read-only",
+  async () => {
+    const { w, f } = world();
+    const team = w.admin({ action: "admin.submissions", slug: f.slug }).submissions[0];
+    w.admin({
+      action: "admin.progress.mark",
+      slug: f.slug,
+      submissionId: team.id,
+      milestone: "m_a",
+      state: "discussed",
+      teamNote: "Good work",
+    });
 
-test("Viewer: a link that may only see has no states to pick", async () => {
-  const { w, f } = world();
-  const team = w.admin({ action: "admin.submissions", slug: f.slug }).submissions[0];
-  w.admin({
-    action: "admin.progress.mark",
-    slug: f.slug,
-    submissionId: team.id,
-    milestone: "m_a",
-    state: "discussed",
-    teamNote: "Good work",
-  });
-  const p = await openViewer(w, w.client("see"));
-  p.click('[name="view-progress"]');
-  await settle();
-  assert.ok(p.$('[name="cell-1-m_a"]'), "a note can be read");
-  assert.equal(p.$('button[name="cell-1-m_b"]'), null, "nothing to open");
-  p.click('[name="cell-1-m_a"]');
-  assert.equal(p.$('.mark-box [name="teamNote"]'), null);
-  assert.ok(p.$(".mark-box").textContent.includes("Good work"));
-  assert.ok(p.$('.mark-box [name="state-discussed"]').disabled);
-});
+    const ro = await openViewer(w, w.client("see"));
+    ro.click('[name="view-progress"]');
+    await settle();
+    assert.ok(ro.$('[name="cell-1-m_a"]'));
+    assert.equal(ro.$('button[name="cell-1-m_b"]'), null);
+    ro.click('[name="cell-1-m_a"]');
+    assert.equal(ro.$('.mark-box [name="teamNote"]'), null);
+    assert.ok(ro.$(".mark-box").textContent.includes("Good work"));
+    assert.ok(ro.$('.mark-box [name="state-discussed"]').disabled);
+
+    const rw = await openViewer(w, w.client("mark"));
+    assert.ok(rw.$(".team-card").textContent.includes("1 of 2 discussed"));
+    rw.click('[name="view-progress"]');
+    await settle();
+    rw.click('[name="cell-1-m_b"]');
+    rw.click('.mark-box [name="state-submitted"]');
+    await settle(12);
+    const after = w.admin({ action: "admin.submissions", slug: f.slug }).submissions[0];
+    assert.equal(after.progress.m_b.s, "submitted");
+    assert.match(after.progress.m_b.by, /^c:/);
+    assert.ok(rw.$('[name="cell-1-m_b"]').classList.contains("is-submitted"));
+  },
+);
 
 test("Viewer: a hidden link shows none; its dialog changes it", async () => {
   const { w } = world();

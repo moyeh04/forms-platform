@@ -7,34 +7,48 @@ const stylelint = require("../../../../scripts/checks/code/check-stylelint.js");
 
 const CONFIG = { stylelint: { include: ["css/"], extensions: [".css"] } };
 
-/** Writes a small repository with its own Stylelint config and returns its root. */
-function repo(files) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "check-stylelint-"));
-  const settings = 'export default { rules: { "property-disallowed-list": ["margin-left"] } };\n';
-  fs.writeFileSync(path.join(root, "stylelint.config.mjs"), settings);
-  for (const [file, text] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    fs.writeFileSync(path.join(root, file), text);
-  }
-  return root;
-}
+test(
+  "Stylelint check: check, checkAsync, and buildArgs enforce rules and " + "content caching",
+  async (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "check-stylelint-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    fs.writeFileSync(
+      path.join(root, "stylelint.config.mjs"),
+      'export default { rules: { "property-disallowed-list": ["margin-left"] } };\n',
+    );
+    const files = {
+      "node_modules/.keep": "",
+      "css/ok.css": "a {\n  margin-inline-start: 0;\n}\n",
+      "css/side.css": "a {\n  color: red;\n  margin-left: 0;\n}\n",
+      "other/skip.css": "a {\n  margin-left: 0;\n}\n",
+    };
+    for (const [file, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), text);
+    }
 
-test("Stylelint check: a clean stylesheet, or none in the run, has no findings", () => {
-  const root = repo({ "css/ok.css": "a {\n  margin-inline-start: 0;\n}\n" });
-  assert.deepEqual(stylelint.check(root, ["css/ok.css"], CONFIG), []);
-  assert.deepEqual(stylelint.check(root, ["web/app.js"], CONFIG), []);
-});
+    const args = stylelint.buildArgs(root, ["web/css/theme.css"]);
+    assert.ok(args.includes("--cache"));
+    assert.equal(args[args.indexOf("--cache-strategy") + 1], "content");
+    assert.equal(
+      args[args.indexOf("--cache-location") + 1],
+      path.join("node_modules", ".cache", "stylelint.json"),
+    );
 
-test("Stylelint check: a refused property becomes a finding with its line", () => {
-  const root = repo({
-    "css/side.css": "a {\n  color: red;\n  margin-left: 0;\n}\n",
-    "other/skip.css": "a {\n  margin-left: 0;\n}\n",
-  });
-  const found = stylelint
-    .check(root, ["css/side.css", "other/skip.css"], CONFIG)
-    .map((f) => `${f.file}:${f.line} ${f.rule}`);
-  assert.deepEqual(found, ["css/side.css:3 stylelint/property-disallowed-list"]);
-});
+    assert.deepEqual(stylelint.check(root, ["web/app.js"], CONFIG), []);
+    assert.deepEqual(await stylelint.checkAsync(root, ["web/app.js"], CONFIG), []);
+
+    const syncFound = stylelint
+      .check(root, ["css/ok.css", "css/side.css", "other/skip.css"], CONFIG)
+      .map((f) => `${f.file}:${f.line} ${f.rule}`);
+    assert.deepEqual(syncFound, ["css/side.css:3 stylelint/property-disallowed-list"]);
+
+    const asyncFound = (
+      await stylelint.checkAsync(root, ["css/ok.css", "css/side.css", "other/skip.css"], CONFIG)
+    ).map((f) => `${f.file}:${f.line} ${f.rule}`);
+    assert.deepEqual(asyncFound, ["css/side.css:3 stylelint/property-disallowed-list"]);
+  },
+);
 
 test("Stylelint config: font-size-adjust is refused in base and picture stylesheets", async () => {
   const { default: lint } = await import("stylelint");
@@ -70,27 +84,4 @@ test("Stylelint config: font-size-adjust is refused in base and picture styleshe
     (w) => w.rule === "property-disallowed-list",
   );
   assert.deepEqual(disallowed, []);
-});
-
-test("Stylelint check: checkAsync reports clean and failing stylesheets", async () => {
-  const root = repo({
-    "css/ok.css": "a {\n  margin-inline-start: 0;\n}\n",
-    "css/bad.css": "a {\n  margin-left: 0;\n}\n",
-  });
-  assert.deepEqual(await stylelint.checkAsync(root, ["css/ok.css"], CONFIG), []);
-  assert.deepEqual(await stylelint.checkAsync(root, ["web/app.js"], CONFIG), []);
-  const found = (await stylelint.checkAsync(root, ["css/bad.css"], CONFIG)).map(
-    (f) => `${f.file}:${f.line} ${f.rule}`,
-  );
-  assert.deepEqual(found, ["css/bad.css:2 stylelint/property-disallowed-list"]);
-});
-
-test("Stylelint check: buildArgs uses content cache strategy and a .json cache file", () => {
-  const root = repo({ "node_modules/.keep": "" });
-  const args = stylelint.buildArgs(root, ["web/css/theme.css"]);
-  assert.ok(args.includes("--cache"));
-  const strategyIdx = args.indexOf("--cache-strategy");
-  assert.equal(args[strategyIdx + 1], "content");
-  const locationIdx = args.indexOf("--cache-location");
-  assert.equal(args[locationIdx + 1], path.join("node_modules", ".cache", "stylelint.json"));
 });

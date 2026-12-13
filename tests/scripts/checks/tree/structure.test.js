@@ -17,9 +17,9 @@ const CONFIG = {
   },
 };
 
-/** Writes files under a new folder and returns it with their paths. */
-function repo(files) {
+function repo(t, files) {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), "check-structure-"));
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
   for (const [file, text] of Object.entries(files)) {
     fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
     fs.writeFileSync(path.join(root, file), text);
@@ -30,21 +30,23 @@ function repo(files) {
 const found = ({ root, files }) =>
   structure.check(root, files, CONFIG).map((f) => `${f.file}:${f.line} ${f.rule}`);
 
-test("Structure check: a tree that keeps every rule passes", () => {
-  const tree = repo({
-    "README.md": "",
-    "web/index.html": '<script src="js/app.js"></script>\n',
-    "web/js/app.js": "",
-    "docs/FILES.md": "| `web/js/app.js` | The app. |",
-    "tests/web/js/app.test.js": "",
-    "tests/system.test.js": "",
-    "tests/harness/world.js": "",
-  });
-  assert.deepEqual(found(tree), []);
-});
+test("Structure check: passes a valid tree and reports each broken rule at its path", (t) => {
+  assert.deepEqual(
+    found(
+      repo(t, {
+        "README.md": "",
+        "web/index.html": '<script src="js/app.js"></script>\n',
+        "web/js/app.js": "",
+        "docs/FILES.md": "| `web/js/app.js` | The app. |",
+        "tests/web/js/app.test.js": "",
+        "tests/system.test.js": "",
+        "tests/harness/world.js": "",
+      }),
+    ),
+    [],
+  );
 
-test("Structure check: each broken rule is found where it is", () => {
-  const tree = repo({
+  const bad = repo(t, {
     "notes.txt": "",
     "web/index.html": '<link href="https://x.org/a.css">\n<script src="js/gone.js">',
     "web/js/a.js": "",
@@ -54,7 +56,7 @@ test("Structure check: each broken rule is found where it is", () => {
     "docs/FILES.md": "Names `a.js`, `b.js` and `utils.js`.",
     "tests/pages/app.test.js": "",
   });
-  assert.deepEqual(found(tree).toSorted(), [
+  assert.deepEqual(found(bad).toSorted(), [
     "notes.txt:0 structure/root",
     "tests/pages/:0 structure/tests",
     "web/helpers/:0 structure/name",

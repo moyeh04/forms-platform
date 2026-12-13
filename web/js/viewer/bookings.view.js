@@ -17,12 +17,13 @@
    */
   function byDay(rows) {
     var groups = [];
+    var byId = Object.create(null);
     rows.forEach(function (r) {
-      var g = groups.find(function (x) {
-        return x.id === r.dayId;
-      });
+      var key = String(r.dayId || "");
+      var g = byId[key];
       if (!g) {
         g = { id: r.dayId, label: r.dayLabel, date: r.date, rows: [] };
+        byId[key] = g;
         groups.push(g);
       }
       g.rows.push(r);

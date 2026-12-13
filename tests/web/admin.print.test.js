@@ -3,68 +3,45 @@ const assert = require("node:assert/strict");
 const { settle } = require("../harness/dom.js");
 const { boot, openAdmin, person, member, submit } = require("../harness/admin-page.js");
 
-test("Print: the day sheet modal prints the booking form it is on", async () => {
+test("Print: exports day sheets, team list sheets, and builds shared A4 print sheet", async () => {
   const w = boot();
-  const f = w.admin({
-    action: "admin.forms.create",
-    type: "reservation",
-    title: "Seminar",
-    term: "Fall 2027",
-  }).form;
-  w.admin({
-    action: "admin.forms.update",
-    id: f.id,
-    patch: {
-      slots: {
-        days: [{ label: "Sunday", date: "2027-11-14", times: ["12:30 - 12:50"] }],
-        capacity: 1,
-      },
+  const resForm = w.make("reservation", "Seminar", {
+    slots: {
+      days: [{ label: "Sunday", date: "2027-11-14", times: ["12:30 - 12:50"] }],
+      capacity: 1,
     },
   });
-  const p = await openAdmin(w, `#/f/${f.slug}`);
-  p.click('[name="export-day-sheet"]');
+  const pr = await openAdmin(w, `#/f/${resForm.slug}`);
+  pr.click('[name="export-day-sheet"]');
   await settle(4);
-  assert.ok(p.$("dialog[open]").textContent.includes("Create day sheet"));
-  p.click('[name="printDay"]');
+  assert.ok(pr.$("dialog[open]").textContent.includes("Create day sheet"));
+  pr.click('[name="printDay"]');
   await settle(12);
-  assert.ok(p.text().includes("Ready to print"), p.text().slice(-200));
-  assert.ok(p.$('.dialog a[href*="#gid="]'), "with a link to the print tab");
-});
+  assert.ok(pr.text().includes("Ready to print"));
+  assert.ok(pr.$('.dialog a[href*="#gid="]'));
 
-test("Print: the team list menu action prints the team form it is on", async () => {
-  const w = boot();
-  const f = w.make("team_registration", "Projects");
-  const p = await openAdmin(w, `#/f/${f.slug}`);
-  p.click('[name="export-team-sheet"]');
-  await settle(12);
-  assert.ok(p.text().includes("Ready to print"), p.text().slice(-200));
-});
-
-test("Print: admin Print / PDF and Ctrl+P build the shared A4 print sheet", async () => {
-  const w = boot();
-  const f = w.make("team_registration", "Projects");
+  const teams = w.make("team_registration", "Projects");
   submit(
     w,
-    f,
-    person({
-      title: "Bridge Monitor",
-      members: [member("سارة خالد حسن علي", "4230002")],
-    }),
+    teams,
+    person({ title: "Bridge Monitor", members: [member("سارة خالد حسن علي", "4230002")] }),
   );
-  const p = await openAdmin(w, `#/f/${f.slug}`);
+  const pt = await openAdmin(w, `#/f/${teams.slug}`);
+  pt.click('[name="export-team-sheet"]');
+  await settle(12);
+  assert.ok(pt.text().includes("Ready to print"));
+
   let printedTimes = 0;
-  p.win.print = () => {
+  pt.win.print = () => {
     printedTimes++;
   };
-  p.click('[name="print-page"]');
+  pt.click('[name="print-page"]');
   assert.equal(printedTimes, 1);
-  const sheet = p.$(".print-sheet");
-  assert.ok(sheet, "admin builds shared A4 .print-sheet");
+  const sheet = pt.$(".print-sheet");
   assert.equal(sheet.querySelector("h1").textContent, "Projects");
-  assert.ok(sheet.textContent.includes("Bridge Monitor"));
-  assert.ok(sheet.textContent.includes("1 team"));
-  p.win.dispatchEvent(new p.win.Event("afterprint"));
-  assert.equal(p.$(".print-sheet"), null, "afterprint removes temporary sheet");
+  assert.ok(sheet.textContent.includes("Bridge Monitor") && sheet.textContent.includes("1 team"));
+  pt.win.dispatchEvent(new pt.win.Event("afterprint"));
+  assert.equal(pt.$(".print-sheet"), null, "afterprint removes temporary sheet");
 });
 
 test(

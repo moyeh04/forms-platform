@@ -48,9 +48,44 @@ const RPC_BUDGETS = {
   warmClientsList: { openById: 0, getValues: 0, formatOps: 0, lockWait: 1, propsGetAll: 1 },
   warmListsGet: { openById: 0, getValues: 0, formatOps: 0, lockWait: 1, propsGetAll: 1 },
   warmSubmissions: { openById: 1, getValues: 1, formatOps: 0, lockWait: 1, propsGetAll: 1 },
+  warmKeyBookingSubmissions: {
+    openById: 2,
+    getValues: 2,
+    setValues: 0,
+    formatOps: 0,
+    lockWait: 1,
+    propsGetAll: 1,
+  },
   warmViewerOpen: { openById: 1, getValues: 1, formatOps: 0, lockWait: 1, lockHoldOps: 4 },
+  warmKeyBookingViewerOpen: {
+    openById: 2,
+    getValues: 2,
+    setValues: 0,
+    formatOps: 0,
+    lockWait: 1,
+    lockHoldOps: 4,
+    propsGetAll: 1,
+  },
+  marksSave: {
+    openById: 2,
+    getValues: 3,
+    setValue: 1,
+    setValues: 0,
+    formatOps: 0,
+    lockWait: 2,
+    propsGetAll: 1,
+  },
   extendKeys: { openById: 1, getValues: 3, setValues: 2, lockHoldOps: 8 },
   printTeamList: { openById: 1, getValues: 1, setValue: 2, setValues: 3, formatOps: 85 },
+  printMarks: {
+    openById: 2,
+    getValues: 2,
+    setValue: 1,
+    setValues: 2,
+    formatOps: 110,
+    lockWait: 1,
+    propsGetAll: 1,
+  },
   rebuildViews: { openById: 3, getValues: 4, setValue: 0, setFormula: 0, setFormulas: 1 },
 };
 
@@ -446,6 +481,186 @@ test("Performance: bulk key extension, matching, print and view rebuilds scale c
   assert.equal(w.metrics.setFormulas, 1, "WhatsApp registrations view batches hyperlink formulas");
   assertWithin("processDirtyViews (20 teams)", w.metrics, RPC_BUDGETS.rebuildViews);
 });
+
+test(
+  "Performance: key-booking reads, marks save, and marks print " + "stay within RPC budgets",
+  () => {
+    const w = createWorld({ now: Date.parse("2027-09-05T05:00:00Z") });
+    w.call("setup");
+    w.call("setAdminPin", PIN);
+    const admin = (b) => w.api({ ...b, admin: { pin: PIN } });
+
+    const teamForm = admin({
+      action: "admin.forms.create",
+      type: "team_registration",
+      title: "Project Teams",
+      term: "Fall 2027",
+    }).form;
+    admin({ action: "admin.forms.update", id: teamForm.id, patch: { status: "open" } });
+
+    const keys = [];
+    for (let i = 1; i <= SEED_TEAMS; i++) {
+      const suffix = String(20000000 + i).slice(-8);
+      const leader = String(4250000 + i * 2);
+      const mate = String(4250000 + i * 2 + 1);
+      const tm = w.api({
+        action: "submit",
+        slug: teamForm.slug,
+        data: {
+          team_size: "2",
+          email: `team${i}@example.com`,
+          leader_name: "أحمد محمد محمود أحمد",
+          leader_code: leader,
+          phone: `+2010${suffix}`,
+          major: "حاسبات",
+          level: "صفر / الأولى",
+          section: "4C-TH1",
+          curriculum: "2020",
+          members: [
+            {
+              name: "سارة خالد حسن علي",
+              phone: `011${suffix}`,
+              code: mate,
+              level: "صفر / الأولى",
+              curriculum: "2020",
+              section: "4C-TH1",
+            },
+          ],
+          title: `Team ${i}`,
+        },
+      });
+      assert.equal(tm.ok, true);
+      keys.push({ key: tm.key, leader, mate });
+    }
+
+    const kbForm = admin({
+      action: "admin.forms.create",
+      type: "reservation",
+      title: "Key Oral Slots",
+      term: "Fall 2027",
+    }).form;
+    assert.equal(
+      admin({
+        action: "admin.forms.update",
+        id: kbForm.id,
+        patch: {
+          status: "open",
+          slots: {
+            days: [
+              {
+                label: "Week 1 - Sunday",
+                date: "2027-09-05",
+                times: ["10:00 - 10:30", "11:00 - 11:30"],
+              },
+              { label: "Week 1 - Monday", date: "2027-09-06", times: ["10:00 - 10:30"] },
+            ],
+            capacity: 40,
+          },
+          keyBooking: { enabled: true, source: teamForm.id },
+          marks: {
+            enabled: true,
+            criteria: [
+              { id: "c_demo", name: "Demo", scope: "team", max: 10 },
+              { id: "c_qa", name: "Q&A", scope: "individual", max: 5 },
+            ],
+          },
+        },
+      }).ok,
+      true,
+    );
+
+    for (let i = 0; i < SEED_TEAMS; i++) {
+      assert.equal(
+        w.api({
+          action: "submit",
+          slug: kbForm.slug,
+          sourceKey: keys[i].key,
+          data: {
+            slot: {
+              day: i < SEED_TEAMS / 2 ? "week-1-sunday" : "week-1-monday",
+              time: "10:00 - 10:30",
+            },
+          },
+        }).ok,
+        true,
+      );
+    }
+
+    const client = admin({
+      action: "admin.clients.create",
+      name: "KB Reviewer",
+      forms: [kbForm.slug, teamForm.slug],
+      canReview: true,
+      withKey: true,
+    });
+    w.fetch = () => ({
+      getResponseCode: () => 200,
+      getBlob: () => w.ctx.Utilities.newBlob("PDF", "application/pdf", "out.pdf"),
+    });
+
+    // Warm SheetCache entries for forms, lists, and clients.
+    assert.equal(admin({ action: "admin.forms.get", id: kbForm.slug }).ok, true);
+    assert.equal(
+      w.api({
+        action: "viewer.open",
+        token: client.token,
+        accessKey: client.accessKey,
+        slug: kbForm.slug,
+        mode: "all",
+      }).ok,
+      true,
+    );
+
+    w.resetMetrics();
+    const subs = admin({ action: "admin.submissions", slug: kbForm.slug });
+    assert.equal(subs.ok, true);
+    assert.equal(subs.submissions.length, SEED_TEAMS);
+    assert.equal(subs.submissions[0].teamMembers.length, 2, "hydrates parent team members");
+    assertWithin(
+      "warm admin.submissions (keyBooking 20)",
+      w.metrics,
+      RPC_BUDGETS.warmKeyBookingSubmissions,
+    );
+
+    w.resetMetrics();
+    const opened = w.api({
+      action: "viewer.open",
+      token: client.token,
+      accessKey: client.accessKey,
+      slug: kbForm.slug,
+      mode: "all",
+    });
+    assert.equal(opened.ok, true);
+    assert.equal(opened.data.rows.length, SEED_TEAMS);
+    assert.equal(opened.data.rows[0].mark.members.length, 2, "hydrates parent mark members");
+    assertWithin(
+      "warm viewer.open (keyBooking 20)",
+      w.metrics,
+      RPC_BUDGETS.warmKeyBookingViewerOpen,
+    );
+
+    const revSlotsBefore = w.props.get("REV_SLOTS");
+    assert.ok(revSlotsBefore, "REV_SLOTS initialized before marks save");
+    w.resetMetrics();
+    const saved = admin({
+      action: "admin.marks.save",
+      slug: kbForm.slug,
+      submissionId: subs.submissions[0].id,
+      baseAt: "",
+      team: { c_demo: 8 },
+      members: { [keys[0].leader]: { c_qa: 4 }, [keys[0].mate]: { c_qa: 5 } },
+    });
+    assert.equal(saved.ok, true);
+    assert.equal(w.metrics.setValue, 1, "marks save writes exactly one mark cell");
+    assert.equal(w.metrics.setValues, 0, "marks save never rewrites full row");
+    assert.equal(w.props.get("REV_SLOTS"), revSlotsBefore, "marks save does not bump REV_SLOTS");
+    assertWithin("admin.marks.save", w.metrics, RPC_BUDGETS.marksSave);
+
+    w.resetMetrics();
+    assert.equal(admin({ action: "admin.print.marks", slug: kbForm.slug }).ok, true);
+    assertWithin("admin.print.marks (20 teams)", w.metrics, RPC_BUDGETS.printMarks);
+  },
+);
 
 test("Performance: viewer and admin Responses boot in one API round-trip", async (t) => {
   const { w, teamForm, client } = seedPerfWorld();

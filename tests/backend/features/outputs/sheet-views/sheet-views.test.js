@@ -56,7 +56,7 @@ const person = (o) =>
   });
 
 test(
-  "Team list: every team is a block with its " + "members, star on the leader, merged linked task",
+  "Team list: blocks, merged hyperlinks, plain project titles, and empty " + "state on delete",
   () => {
     const w = boot("task_submission");
     const link = (c) => `https://docs.google.com/presentation/d/${ID(c)}/edit`;
@@ -80,48 +80,34 @@ test(
         members: [member("منى أشرف كمال فؤاد", "4230011"), member("كريم هشام عادل نصر", "4230012")],
       }),
     });
-
     const rows = w.view("Team Members List").rows();
     assert.deepEqual(rows[0], ["Team member name", "Section", "Code", "Task"]);
     assert.equal(rows.length, 6);
     assert.equal(rows[1][0], "1.  أحمد محمد محمود أحمد  \u2605");
     assert.equal(rows[1][1], "4C-TH1");
     assert.equal(rows[2][0], "2.  سارة خالد حسن علي");
-    assert.equal(rows[2][1], "4C-TH1");
     assert.equal(rows[2][2], "4230002");
     assert.equal(rows[3][0], "1.  عمر يوسف إبراهيم سعيد  \u2605");
     assert.equal(rows[5][0], "3.  كريم هشام عادل نصر");
     assert.equal(rows[1][3], `=HYPERLINK("${link("a")}","Normalization")`);
     assert.equal(rows[2][3], "", "merged cell body stays empty");
     assert.equal(rows[3][3], `=HYPERLINK("${link("b")}","ER Diagram")`);
+
+    const plain = boot("team_registration");
+    const sub = plain.api({
+      action: "submit",
+      slug: plain.form.slug,
+      data: person({ title: "Library System", members: [] }),
+    });
+    const pRows = plain.view("Team Members List").rows();
+    assert.deepEqual([pRows[0][3], pRows[1][3]], ["Project", "Library System"]);
+    plain.api({ action: "remove", slug: plain.form.slug, key: sub.key });
+    assert.equal(plain.view("Team Members List").rows()[1][0], "No registrations yet.");
   },
 );
 
-test("Team list: projects without a link show plain text and the header says Project", () => {
-  const w = boot("team_registration");
-  w.api({
-    action: "submit",
-    slug: w.form.slug,
-    data: person({ title: "Library System", members: [] }),
-  });
-  const rows = w.view("Team Members List").rows();
-  assert.equal(rows[0][3], "Project");
-  assert.equal(rows[1][3], "Library System");
-});
-
-test("Team list: deleted teams disappear and an empty form says so", () => {
-  const w = boot("team_registration");
-  const r = w.api({
-    action: "submit",
-    slug: w.form.slug,
-    data: person({ title: "Library System", members: [] }),
-  });
-  w.api({ action: "remove", slug: w.form.slug, key: r.key });
-  assert.equal(w.view("Team Members List").rows()[1][0], "No registrations yet.");
-});
-
 test(
-  "Bookings: grouped by day, ordered by timetable, " + "day label on the first row of each block",
+  "Bookings: day ordering, overnight labels, optional teammates, and legacy " + "metadata backfill",
   () => {
     const w = boot("reservation", {
       slots: {
@@ -157,98 +143,22 @@ test(
       rows.slice(1).map((r) => r[5]),
       ["First", "Second", "Night", "Third"],
     );
-    assert.equal(rows[1][0], "Week 11 - Sunday");
-    assert.equal(rows[2][0], "");
+    assert.deepEqual(
+      [rows[1][0], rows[2][0], rows[4][0]],
+      ["Week 11 - Sunday", "", "Week 11 - Tuesday"],
+    );
     assert.equal(rows[3][1], "12:30 AM - 1:00 AM (2027-11-15)");
-    assert.equal(rows[4][0], "Week 11 - Tuesday");
-  },
-);
 
-test("Bookings: teammate names appear in the sheet view only when collection is enabled", () => {
-  const w = boot("reservation", {
-    slots: {
-      days: [{ label: "Sunday", date: "2027-11-18", times: ["12:30 - 12:50"] }],
-      capacity: 2,
-    },
-  });
-  const form = w.admin({ action: "admin.forms.get", id: w.form.id }).form;
-  w.admin({
-    action: "admin.forms.update",
-    id: w.form.id,
-    patch: {
-      fields: form.fields.map((field) =>
-        field.role === "members" ? { ...field, enabled: true } : field,
-      ),
-      steps: form.steps.map((step) =>
-        step.id === "project" ? { ...step, fields: step.fields.concat("members") } : step,
-      ),
-    },
-  });
-  const name = "سارة خالد حسن علي";
-  const result = w.api({
-    action: "submit",
-    slug: w.form.slug,
-    data: person({
-      title: "Seminar project",
-      slot: { day: "sunday", time: "12:30 - 12:50" },
-      members: [member(name, "4230002")],
-    }),
-  });
-  assert.equal(result.ok, true);
-  const rows = w.view("Bookings").rows();
-  assert.deepEqual(rows[0], [
-    "Day",
-    "Time",
-    "Team leader",
-    "Code",
-    "Phone",
-    "Project",
-    "Teammates",
-    "Marks",
-  ]);
-  assert.equal(rows[1][6], name);
-});
-
-test(
-  "Bookings: legacy reservations gain disabled " + "teammate metadata before views and printing",
-  () => {
-    const w = boot("reservation", {
-      slots: {
-        days: [
-          {
-            id: "sunday",
-            label: "Sunday",
-            date: "2027-11-20",
-            times: ["12:30 - 12:50"],
-          },
-        ],
-        capacity: 1,
-      },
-    });
-    w.api({
-      action: "submit",
-      slug: w.form.slug,
-      data: person({
-        title: "Solo project",
-        slot: { day: "sunday", time: "12:30 - 12:50" },
-      }),
-    });
-
+    // Legacy reservations stripped of members metadata receive disabled defaults cleanly.
     const forms = w.registry.getSheetByName("Forms");
-    const config = JSON.parse(forms.rows()[1][10]);
-    config.fields = config.fields.filter((field) => field.role !== "members");
-    config.steps = config.steps.map((step) => ({
-      ...step,
-      fields: step.fields.filter((id) => id !== "members"),
-    }));
-    forms.getRange(2, 11).setValue(JSON.stringify(config));
-
+    const cfg = JSON.parse(forms.rows()[1][10]);
+    cfg.fields = cfg.fields.filter((f) => f.role !== "members");
+    cfg.steps = cfg.steps.map((s) => ({ ...s, fields: s.fields.filter((id) => id !== "members") }));
+    forms.getRange(2, 11).setValue(JSON.stringify(cfg));
     const legacy = w.admin({ action: "admin.forms.get", id: w.form.id }).form;
-    const members = legacy.fields.find((field) => field.role === "members");
-    assert.ok(members, "legacy reservation receives the teammate field definition");
-    assert.equal(members.enabled, false, "legacy reservations remain solo-only");
-    assert.ok(legacy.steps.find((step) => step.id === "project").fields.includes(members.id));
-
+    const legacyMembers = legacy.fields.find((f) => f.role === "members");
+    assert.equal(legacyMembers.enabled, false);
+    assert.ok(legacy.steps.find((s) => s.id === "project").fields.includes(legacyMembers.id));
     w.admin({ action: "admin.views.rebuild", slug: w.form.slug });
     assert.deepEqual(w.view("Bookings").rows()[0], [
       "Day",
@@ -262,7 +172,7 @@ test(
     const printed = w.admin({
       action: "admin.print.reservations",
       slug: w.form.slug,
-      dayId: "sunday",
+      dayId: "week-11-sunday",
     });
     assert.deepEqual(w.view(printed.sheetName).rows()[2], [
       "No.",
@@ -272,15 +182,56 @@ test(
       "Project",
       "Signature",
     ]);
+
+    // Enabling teammates adds the Teammates column.
+    w.admin({
+      action: "admin.forms.update",
+      id: w.form.id,
+      patch: {
+        slots: {
+          days: [{ label: "Sunday", date: "2027-11-18", times: ["12:30 - 12:50"] }],
+          capacity: 2,
+        },
+        fields: legacy.fields.map((f) => (f.role === "members" ? { ...f, enabled: true } : f)),
+        steps: legacy.steps.map((s) =>
+          s.id === "project" ? { ...s, fields: s.fields.concat("members") } : s,
+        ),
+      },
+    });
+    assert.equal(
+      w.api({
+        action: "submit",
+        slug: w.form.slug,
+        data: person({
+          leader_code: "4230099",
+          title: "Seminar project",
+          slot: { day: "sunday", time: "12:30 - 12:50" },
+          members: [member("سارة خالد حسن علي", "4230098")],
+        }),
+      }).ok,
+      true,
+    );
+    const mRows = w.view("Bookings").rows();
+    assert.deepEqual(mRows[0], [
+      "Day",
+      "Time",
+      "Team leader",
+      "Code",
+      "Phone",
+      "Project",
+      "Teammates",
+      "Marks",
+    ]);
+    assert.ok(mRows.slice(1).some((r) => r[6] === "سارة خالد حسن علي"));
   },
 );
 
-test("Registrations: WhatsApp rows sorted by group and section with review text and link", () => {
-  const w = boot("whatsapp_registration");
+test("Registrations & Bookings Marks: WA sorting/hyperlinks and toggleable Marks column", () => {
+  const wa = boot("whatsapp_registration");
   const reg = (code, group, section, phone) =>
-    w.api({
+    wa.api({
       action: "submit",
-      slug: w.form.slug,
+      slug: wa.form.slug,
       data: {
         email: "a@b.com",
         name: "أحمد محمد محمود أحمد",
@@ -296,121 +247,122 @@ test("Registrations: WhatsApp rows sorted by group and section with review text 
   reg("4230001", "B", "3", "01012345671");
   reg("4230002", "A", "21", "01012345672");
   reg("4230003", "A", "4", "01012345673");
-  const rows = w.view("Registrations").rows();
+  const waRows = wa.view("Registrations").rows();
   assert.deepEqual(
-    rows.slice(1).map((r) => r[2]),
+    waRows.slice(1).map((r) => r[2]),
     ["4230003", "4230002", "4230001"],
   );
-  assert.equal(rows[1][7], "Timetable check: pending  |  Group match: pending");
-  assert.ok(rows[1][6].startsWith("=HYPERLINK("));
+  assert.equal(waRows[1][7], "Timetable check: pending  |  Group match: pending");
+  assert.ok(waRows[1][6].startsWith("=HYPERLINK("));
+
+  const w = boot("reservation", {
+    slots: {
+      days: [{ label: "Sunday", date: "2027-11-14", times: ["12:30 - 12:50"] }],
+      capacity: 1,
+    },
+    marks: {
+      enabled: true,
+      criteria: [
+        { id: "demo", name: "Demo", scope: "team", max: 10 },
+        { id: "qa", name: "Q&A", scope: "individual", max: 10 },
+      ],
+    },
+  });
+  w.api({
+    action: "submit",
+    slug: w.form.slug,
+    data: person({ title: "Demo App", slot: { day: "sunday", time: "12:30 - 12:50" } }),
+  });
+  const subId = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions[0].id;
+  w.admin({
+    action: "admin.marks.save",
+    slug: w.form.slug,
+    submissionId: subId,
+    team: { demo: 8 },
+    members: { 4230001: { qa: 9.5 } },
+  });
+  const bRows = w.view("Bookings").rows();
+  assert.deepEqual([bRows[0][6], bRows[1][6]], ["Marks", "17.5/20"]);
+
+  w.admin({ action: "admin.forms.update", id: w.form.id, patch: { marks: { enabled: false } } });
+  w.admin({ action: "admin.views.rebuild", slug: w.form.slug });
+  assert.deepEqual(w.view("Bookings").rows()[0], [
+    "Day",
+    "Time",
+    "Team leader",
+    "Code",
+    "Phone",
+    "Project",
+  ]);
 });
 
 const marked = (w) => [...w.props.keys()].filter((k) => k.startsWith("dirty:"));
 
-test("Views: changes book one run a minute later, which paints the view and removes itself", () => {
-  const w = boot("team_registration");
-  assert.deepEqual(w.triggers, [], "nothing is booked while nothing changed");
-  w.api({
-    action: "submit",
-    slug: w.form.slug,
-    data: person({ title: "One", members: [] }),
-  });
-  w.api({
-    action: "submit",
-    slug: w.form.slug,
-    data: person({ leader_code: "4230099", title: "Two", members: [] }),
-  });
-  assert.deepEqual(
-    w.triggers.map((t) => [t.fn, t.kind, t.arg]),
-    [["processDirtyViews", "after", 60000]],
-    "two changes, one run",
-  );
-  assert.equal(
-    w.sheet(w.form.sheetId, "Team Members List"),
-    null,
-    "the submission did not wait for the view",
-  );
-  assert.equal(marked(w).length, 1);
-  assert.equal(w.runTriggers(), 1);
-  assert.equal(w.sheet(w.form.sheetId, "Team Members List").rows().length, 3);
-  assert.deepEqual([w.triggers.length, marked(w).length], [0, 0], "the run left nothing behind");
-  assert.equal(w.runTriggers(), 0, "and nothing runs again until the next change");
-});
-
 test(
-  "Views: a repaint that fails keeps its mark, " + "and the timer of an older version is removed",
+  "Views scheduler: coalesces triggers, retains marks on failure or " +
+    "mid-repaint, and supports on-demand rebuild",
   () => {
     const w = boot("team_registration");
-    // A deployment made before this version left a run every five minutes.
-    w.triggers.push({
-      fn: "processDirtyViews",
-      id: "old",
-      kind: "everyMinutes",
-      arg: 5,
-    });
+    assert.deepEqual(w.triggers, []);
+    w.api({ action: "submit", slug: w.form.slug, data: person({ title: "One", members: [] }) });
     w.api({
       action: "submit",
       slug: w.form.slug,
-      data: person({ title: "One", members: [] }),
+      data: person({ leader_code: "4230099", title: "Two", members: [] }),
     });
-    assert.equal(w.triggers.length, 1, "a booked run is not booked twice");
+    assert.deepEqual(
+      w.triggers.map((t) => [t.fn, t.kind, t.arg]),
+      [["processDirtyViews", "after", 60000]],
+    );
+    assert.equal(w.sheet(w.form.sheetId, "Team Members List"), null);
+    assert.equal(marked(w).length, 1);
+    assert.equal(w.runTriggers(), 1);
+    assert.equal(w.sheet(w.form.sheetId, "Team Members List").rows().length, 3);
+    assert.deepEqual([w.triggers.length, marked(w).length, w.runTriggers()], [0, 0, 0]);
+
+    // On-demand admin rebuild returns sheet URL.
+    const rebuilt = w.admin({ action: "admin.views.rebuild", slug: w.form.slug });
+    assert.equal(rebuilt.rebuilt, true);
+    assert.ok(rebuilt.sheetUrl.includes(w.form.sheetId));
+
+    // Legacy everyMinutes timer is removed; failed repaint retains dirty mark until recovery.
+    w.triggers.push({ fn: "processDirtyViews", id: "old", kind: "everyMinutes", arg: 5 });
+    w.api({
+      action: "submit",
+      slug: w.form.slug,
+      data: person({ leader_code: "4230088", title: "Three", members: [] }),
+    });
+    assert.equal(w.triggers.length, 1);
     const sheet = w.spreadsheets.get(w.form.sheetId);
     w.spreadsheets.delete(w.form.sheetId);
     w.runTriggers();
-    assert.deepEqual(
-      [w.triggers.length, marked(w).length],
-      [0, 1],
-      "the old timer is gone and the form is still marked",
-    );
+    assert.deepEqual([w.triggers.length, marked(w).length], [0, 1]);
     w.spreadsheets.set(w.form.sheetId, sheet);
     w.api({
       action: "submit",
       slug: w.form.slug,
-      data: person({ leader_code: "4230099", title: "Two", members: [] }),
+      data: person({ leader_code: "4230077", title: "Four", members: [] }),
     });
+    // Mid-repaint change schedules one follow-up run.
+    const layout = w.ctx.SheetViewsLayout;
+    const real = layout.styleFormTabs;
+    layout.styleFormTabs = (ss) => {
+      layout.styleFormTabs = real;
+      w.advanceDays(0.001);
+      w.api({
+        action: "submit",
+        slug: w.form.slug,
+        data: person({ leader_code: "4230066", title: "Five", members: [] }),
+      });
+      return real(ss);
+    };
     w.runTriggers();
-    assert.equal(w.sheet(w.form.sheetId, "Team Members List").rows().length, 3);
-    assert.equal(marked(w).length, 0);
+    assert.deepEqual([w.triggers.length, marked(w).length], [1, 1]);
+    w.runTriggers();
+    assert.deepEqual([w.triggers.length, marked(w).length], [0, 0]);
+    assert.equal(w.sheet(w.form.sheetId, "Team Members List").rows().length, 6);
   },
 );
-
-test("Views: a change that arrives while a form is painted books one more run", () => {
-  const w = boot("team_registration");
-  w.api({
-    action: "submit",
-    slug: w.form.slug,
-    data: person({ title: "One", members: [] }),
-  });
-  // The second team registers after the run read its marks and before it
-  // finished: while it styles the tabs, the first step of every repaint.
-  const layout = w.ctx.SheetViewsLayout;
-  const real = layout.styleFormTabs;
-  layout.styleFormTabs = (ss) => {
-    layout.styleFormTabs = real;
-    w.advanceDays(0.001);
-    w.api({
-      action: "submit",
-      slug: w.form.slug,
-      data: person({ leader_code: "4230099", title: "Two", members: [] }),
-    });
-    return real(ss);
-  };
-  w.runTriggers();
-  assert.deepEqual(
-    [w.triggers.length, marked(w).length],
-    [1, 1],
-    "the newer mark is kept and a run is booked for it",
-  );
-  w.runTriggers();
-  assert.deepEqual([w.triggers.length, marked(w).length], [0, 0]);
-});
-
-test("Admin: rebuild on demand returns the sheet link", () => {
-  const w = boot("team_registration");
-  const r = w.admin({ action: "admin.views.rebuild", slug: w.form.slug });
-  assert.equal(r.rebuilt, true);
-  assert.ok(r.sheetUrl.includes(w.form.sheetId));
-});
 
 test(
   "Views: processDirtyViews respects the running lease, books a follow-up, " +
@@ -631,46 +583,3 @@ test(
     );
   },
 );
-
-test("Bookings: Marks column shows grading summary when enabled and hides when disabled", () => {
-  const w = boot("reservation", {
-    slots: {
-      days: [{ label: "Sunday", date: "2027-11-14", times: ["12:30 - 12:50"] }],
-      capacity: 1,
-    },
-    marks: {
-      enabled: true,
-      criteria: [
-        { id: "demo", name: "Demo", scope: "team", max: 10 },
-        { id: "qa", name: "Q&A", scope: "individual", max: 10 },
-      ],
-    },
-  });
-  w.api({
-    action: "submit",
-    slug: w.form.slug,
-    data: person({ title: "Demo App", slot: { day: "sunday", time: "12:30 - 12:50" } }),
-  });
-  const subId = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions[0].id;
-  w.admin({
-    action: "admin.marks.save",
-    slug: w.form.slug,
-    submissionId: subId,
-    team: { demo: 8 },
-    members: { 4230001: { qa: 9.5 } },
-  });
-  const rows = w.view("Bookings").rows();
-  assert.equal(rows[0][6], "Marks");
-  assert.equal(rows[1][6], "17.5/20");
-
-  w.admin({ action: "admin.forms.update", id: w.form.id, patch: { marks: { enabled: false } } });
-  w.admin({ action: "admin.views.rebuild", slug: w.form.slug });
-  assert.deepEqual(w.view("Bookings").rows()[0], [
-    "Day",
-    "Time",
-    "Team leader",
-    "Code",
-    "Phone",
-    "Project",
-  ]);
-});

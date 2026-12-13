@@ -246,9 +246,9 @@
   V.paintBody = function () {
     if (V.resetPrint) V.resetPrint();
     var body = document.getElementById("body");
-    if (!body) return;
-    ui.clear(body);
     var d = S.data;
+    if (!body || !d) return;
+    ui.clear(body);
     body.appendChild(
       d.kind === "reservation"
         ? V.bookings(d)

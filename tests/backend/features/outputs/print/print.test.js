@@ -51,147 +51,121 @@ const slots = {
   capacity: 1,
 };
 
-test("Print reservations: one tab per day, in timetable order, with a signature column", () => {
-  const w = boot("reservation", { slots });
-  const book = (code, time, title) =>
-    w.api({
-      action: "submit",
-      slug: w.form.slug,
-      data: person({
-        leader_code: code,
-        title,
-        slot: { day: "week-11-sunday", time },
-      }),
-    });
-  book("4230002", "13:20 - 13:40", "Second");
-  book("4230001", "12:30 - 12:50", "First");
-  const r = w.admin({
-    action: "admin.print.reservations",
-    slug: w.form.slug,
-    dayId: "week-11-sunday",
-  });
-  assert.equal(r.count, 2);
-  assert.equal(r.sheetName, "Print - Week 11 - Sunday");
-  assert.ok(r.sheetUrl.includes("#gid="));
-  const rows = w.view(r.sheetName).rows();
-  assert.equal(rows[0][0], "Seminar Booking  -  Week 11 - Sunday  (2027-11-14)");
-  assert.deepEqual(rows[2], ["No.", "Time", "Team leader", "Code", "Project", "Signature"]);
-  assert.deepEqual(
-    rows.slice(3).map((x) => [x[0], x[1], x[4]]),
-    [
-      [1, "12:30 PM - 12:50 PM", "First"],
-      [2, "1:20 PM - 1:40 PM", "Second"],
-    ],
-  );
-});
+test(
+  "Print reservations: prints ordered day sheets, optional teammates, empty " +
+    "slots, and rejects wrong types",
+  () => {
+    const w = boot("reservation", { slots });
+    const book = (code, time, title, extra = {}) =>
+      w.api({
+        action: "submit",
+        slug: w.form.slug,
+        data: person({
+          leader_code: code,
+          title,
+          slot: { day: "week-11-sunday", time },
+          ...extra,
+        }),
+      });
+    book("4230002", "13:20 - 13:40", "Second");
+    book("4230001", "12:30 - 12:50", "First");
 
-test("Print reservations: teammate names are printed when collection is enabled", () => {
-  const w = boot("reservation", { slots });
-  const form = w.admin({ action: "admin.forms.get", id: w.form.id }).form;
-  form.slots.capacity = 2;
-  w.admin({
-    action: "admin.forms.update",
-    id: w.form.id,
-    patch: {
-      slots: form.slots,
-      fields: form.fields.map((field) =>
-        field.role === "members" ? { ...field, enabled: true } : field,
-      ),
-    },
-  });
-  w.api({
-    action: "submit",
-    slug: w.form.slug,
-    data: person({
-      title: "First",
-      slot: { day: "week-11-sunday", time: "12:30 - 12:50" },
+    const r = w.admin({
+      action: "admin.print.reservations",
+      slug: w.form.slug,
+      dayId: "week-11-sunday",
+    });
+    assert.equal(r.count, 2);
+    assert.equal(r.sheetName, "Print - Week 11 - Sunday");
+    assert.ok(r.sheetUrl.includes("#gid="));
+    const rows = w.view(r.sheetName).rows();
+    assert.equal(rows[0][0], "Seminar Booking  -  Week 11 - Sunday  (2027-11-14)");
+    assert.deepEqual(rows[2], ["No.", "Time", "Team leader", "Code", "Project", "Signature"]);
+    assert.deepEqual(
+      rows.slice(3).map((x) => [x[0], x[1], x[4]]),
+      [
+        [1, "12:30 PM - 12:50 PM", "First"],
+        [2, "1:20 PM - 1:40 PM", "Second"],
+      ],
+    );
+
+    const withEmpty = w.admin({
+      action: "admin.print.reservations",
+      slug: w.form.slug,
+      dayId: "week-11-sunday",
+      includeEmpty: true,
+    });
+    assert.equal(withEmpty.count, 3);
+    assert.equal(w.view(withEmpty.sheetName).rows()[4][2], "");
+
+    // Unknown day and wrong form types rejected cleanly.
+    assert.equal(
+      w.admin({ action: "admin.print.reservations", slug: w.form.slug, dayId: "nope" }).error.code,
+      "day_not_found",
+    );
+    assert.equal(
+      w.admin({ action: "admin.print.teamList", slug: w.form.slug }).error.code,
+      "wrong_type",
+    );
+    assert.equal(
+      w.admin({ action: "admin.print.marks", slug: w.form.slug }).sheetName,
+      "Print - Marks",
+    );
+    const t = boot("team_registration");
+    assert.equal(
+      t.admin({ action: "admin.print.reservations", slug: t.form.slug, dayId: "x" }).error.code,
+      "wrong_type",
+    );
+    assert.equal(
+      t.admin({ action: "admin.print.marks", slug: t.form.slug }).error.code,
+      "wrong_type",
+    );
+
+    // Enabling teammate collection adds the Teammates column.
+    const form = w.admin({ action: "admin.forms.get", id: w.form.id }).form;
+    form.slots.capacity = 2;
+    w.admin({
+      action: "admin.forms.update",
+      id: w.form.id,
+      patch: {
+        slots: form.slots,
+        fields: form.fields.map((field) =>
+          field.role === "members" ? { ...field, enabled: true } : field,
+        ),
+      },
+    });
+    book("4230003", "12:55 - 13:15", "Third", {
       members: [
         {
           name: "سارة خالد حسن علي",
           phone: "01112345678",
-          code: "4230002",
+          code: "4230004",
           level: "صفر / الأولى",
           curriculum: "2020",
           section: "4C-TH1",
         },
       ],
-    }),
-  });
-  const printed = w.admin({
-    action: "admin.print.reservations",
-    slug: w.form.slug,
-    dayId: "week-11-sunday",
-  });
-  const rows = w.view(printed.sheetName).rows();
-  assert.deepEqual(rows[2], [
-    "No.",
-    "Time",
-    "Team leader",
-    "Code",
-    "Project",
-    "Teammates",
-    "Signature",
-  ]);
-  assert.equal(rows[3][5], "سارة خالد حسن علي");
-});
-
-test("Print reservations: can include the empty slots", () => {
-  const w = boot("reservation", { slots });
-  w.api({
-    action: "submit",
-    slug: w.form.slug,
-    data: person({
-      title: "First",
-      slot: { day: "week-11-sunday", time: "12:55 - 13:15" },
-    }),
-  });
-  const r = w.admin({
-    action: "admin.print.reservations",
-    slug: w.form.slug,
-    dayId: "week-11-sunday",
-    includeEmpty: true,
-  });
-  assert.equal(r.count, 3);
-  assert.equal(w.view(r.sheetName).rows()[3][2], "");
-});
-
-test("Print reservations: rejects unknown days and wrong form types", () => {
-  const w = boot("reservation", { slots });
-  assert.equal(
-    w.admin({
+    });
+    const withMembers = w.admin({
       action: "admin.print.reservations",
       slug: w.form.slug,
-      dayId: "nope",
-    }).error.code,
-    "day_not_found",
-  );
-  const t = boot("team_registration");
-  assert.equal(
-    t.admin({
-      action: "admin.print.reservations",
-      slug: t.form.slug,
-      dayId: "x",
-    }).error.code,
-    "wrong_type",
-  );
-  assert.equal(
-    w.admin({ action: "admin.print.teamList", slug: w.form.slug }).error.code,
-    "wrong_type",
-    "teamList belongs to team and task forms only",
-  );
-  assert.equal(
-    w.admin({ action: "admin.print.marks", slug: w.form.slug }).sheetName,
-    "Print - Marks",
-    "a booking form prints its marks through admin.print.marks",
-  );
-  assert.equal(
-    t.admin({ action: "admin.print.marks", slug: t.form.slug }).error.code,
-    "wrong_type",
-    "non-reservation forms reject admin.print.marks",
-  );
-});
+      dayId: "week-11-sunday",
+    });
+    const mRows = w.view(withMembers.sheetName).rows();
+    assert.deepEqual(mRows[2], [
+      "No.",
+      "Time",
+      "Team leader",
+      "Code",
+      "Project",
+      "Teammates",
+      "Signature",
+    ]);
+    assert.equal(mRows[4][5], "سارة خالد حسن علي");
+  },
+);
 
-test("Print team list: numbered teams, members, and a merged project", () => {
+test("Print team list: numbers teams with merged projects and batches RangeList borders", () => {
   const w = boot("team_registration");
   const m = (name, code) => ({
     name,
@@ -204,10 +178,7 @@ test("Print team list: numbered teams, members, and a merged project", () => {
   w.api({
     action: "submit",
     slug: w.form.slug,
-    data: person({
-      title: "Alpha",
-      members: [m("سارة خالد حسن علي", "4230002")],
-    }),
+    data: person({ title: "Alpha", members: [m("سارة خالد حسن علي", "4230002")] }),
   });
   w.api({
     action: "submit",
@@ -218,13 +189,8 @@ test("Print team list: numbered teams, members, and a merged project", () => {
   assert.equal(r.count, 2);
   const rows = w.view("Print - Team list").rows();
   assert.deepEqual(rows[2], ["Team", "Team member name", "Code", "Project"]);
-  assert.equal(rows[3][0], 1);
-  assert.equal(rows[3][3], "Alpha");
-  assert.equal(rows[5][0], 2);
-  assert.equal(rows[5][3], "Beta");
-});
+  assert.deepEqual([rows[3][0], rows[3][3], rows[5][0], rows[5][3]], [1, "Alpha", 2, "Beta"]);
 
-test("Print team list: batches outer block borders via RangeList across N teams", () => {
   const soloOne = boot("team_registration");
   soloOne.api({
     action: "submit",
@@ -252,73 +218,20 @@ test("Print team list: batches outer block borders via RangeList across N teams"
     soloTen.admin({ action: "admin.print.teamList", slug: soloTen.form.slug }).count,
     10,
   );
-  assert.equal(
-    soloTen.metrics.formatOps,
-    oneTeamOps,
-    "printing 10 solo teams takes the same formatOps as 1 team (saves N-1 border RPCs)",
-  );
+  assert.equal(soloTen.metrics.formatOps, oneTeamOps, "O(1) RangeList borders across 10 teams");
   const thickFrames = soloTen
     .view("Print - Team list")
     .borders.filter((b) => b.style === "SOLID_THICK");
-  assert.equal(thickFrames.length, 10, "all 10 printed team blocks receive thick ink frames");
+  assert.equal(thickFrames.length, 10);
   assert.deepEqual(
     thickFrames.map((b) => [b.r, b.c, b.nr, b.nc]),
     Array.from({ length: 10 }, (_, i) => [4 + i, 1, 1, 4]),
   );
 });
 
-test("PDF export: returns a Drive link when Google answers, null when it refuses", () => {
-  const w = boot("reservation", { slots });
-  w.api({
-    action: "submit",
-    slug: w.form.slug,
-    data: person({
-      title: "First",
-      slot: { day: "week-11-sunday", time: "12:30 - 12:50" },
-    }),
-  });
-  let url = "";
-  w.fetch = (u, opts) => {
-    url = u;
-    assert.equal(opts.headers.Authorization, "Bearer test-token");
-    return {
-      getResponseCode: () => 200,
-      getBlob: () => ({
-        setName(n) {
-          this.name = n;
-          return this;
-        },
-      }),
-    };
-  };
-  const ok = w.admin({
-    action: "admin.print.reservations",
-    slug: w.form.slug,
-    dayId: "week-11-sunday",
-  });
-  assert.ok(ok.pdfUrl.startsWith("https://drive.google.com/file/d/"));
-  assert.ok(url.includes("format=pdf") && url.includes("fitw=true"));
-  w.fetch = () => ({ getResponseCode: () => 403, getBlob: () => null });
-  assert.equal(
-    w.admin({
-      action: "admin.print.reservations",
-      slug: w.form.slug,
-      dayId: "week-11-sunday",
-    }).pdfUrl,
-    null,
-  );
-  w.fetch = null;
-  const none = w.admin({
-    action: "admin.print.reservations",
-    slug: w.form.slug,
-    dayId: "week-11-sunday",
-  });
-  assert.equal(none.pdfUrl, null);
-  assert.equal(none.count, 1);
-});
-
 test(
-  "PDF export: flushes spreadsheet before fetch " + "and replaces older PDFs with the same name",
+  "PDF export: flushes before fetch, replaces duplicate PDFs per form, and " +
+    "returns null on refusal",
   () => {
     const w = boot("reservation", { slots });
     w.api({
@@ -329,9 +242,12 @@ test(
         slot: { day: "week-11-sunday", time: "12:30 - 12:50" },
       }),
     });
+    let url = "";
     let flushedBeforeFetch = 0;
-    w.fetch = () => {
+    w.fetch = (u, opts) => {
+      url = u;
       flushedBeforeFetch = w.flushCount;
+      assert.equal(opts.headers.Authorization, "Bearer test-token");
       return {
         getResponseCode: () => 200,
         getBlob: () => new w.MockBlob("%PDF-1.4", "application/pdf", "tmp.pdf"),
@@ -342,7 +258,10 @@ test(
       slug: w.form.slug,
       dayId: "week-11-sunday",
     });
+    assert.ok(first.pdfUrl.startsWith("https://drive.google.com/file/d/"));
+    assert.ok(url.includes("format=pdf") && url.includes("fitw=true"));
     assert.equal(flushedBeforeFetch, 1, "SpreadsheetApp.flush ran before UrlFetchApp.fetch");
+
     const second = w.admin({
       action: "admin.print.reservations",
       slug: w.form.slug,
@@ -352,16 +271,18 @@ test(
     assert.notEqual(first.pdfUrl, second.pdfUrl);
 
     const pdfName = `${w.form.slug} - Week 11 - Sunday.pdf`;
-    const activePdfs = [...w.drive.files.entries()].filter(
-      ([id, f]) => f.name === pdfName && !w.drive.trashed.has(id),
-    );
-    const trashedPdfs = [...w.drive.files.entries()].filter(
-      ([id, f]) => f.name === pdfName && w.drive.trashed.has(id),
-    );
-    assert.equal(activePdfs.length, 1, "only the latest PDF stays active");
-    assert.equal(trashedPdfs.length, 1, "the older duplicate PDF was moved to trash");
+    const active = () =>
+      [...w.drive.files.entries()].filter(
+        ([id, f]) => f.name === pdfName && !w.drive.trashed.has(id),
+      );
+    const trashed = () =>
+      [...w.drive.files.entries()].filter(
+        ([id, f]) => f.name === pdfName && w.drive.trashed.has(id),
+      );
+    assert.equal(active().length, 1);
+    assert.equal(trashed().length, 1);
 
-    // Printing a second form with the same day label keeps the first form's PDF intact.
+    // Printing another form with the same day label leaves the first PDF active.
     const other = w.admin({
       action: "admin.forms.create",
       type: "reservation",
@@ -369,16 +290,27 @@ test(
       term: "Fall 2027",
     }).form;
     w.admin({ action: "admin.forms.update", id: other.id, patch: { status: "open", slots } });
-    const otherPdf = w.admin({
+    assert.ok(
+      w
+        .admin({ action: "admin.print.reservations", slug: other.slug, dayId: "week-11-sunday" })
+        .pdfUrl.startsWith("https://drive.google.com/file/d/"),
+    );
+    assert.equal(active().length, 1);
+
+    // Refused/null fetch yields null pdfUrl without failing the sheet build.
+    w.fetch = () => ({ getResponseCode: () => 403, getBlob: () => null });
+    assert.equal(
+      w.admin({ action: "admin.print.reservations", slug: w.form.slug, dayId: "week-11-sunday" })
+        .pdfUrl,
+      null,
+    );
+    w.fetch = null;
+    const none = w.admin({
       action: "admin.print.reservations",
-      slug: other.slug,
+      slug: w.form.slug,
       dayId: "week-11-sunday",
     });
-    assert.ok(otherPdf.pdfUrl.startsWith("https://drive.google.com/file/d/"));
-    const stillActiveFirst = [...w.drive.files.entries()].filter(
-      ([id, f]) => f.name === pdfName && !w.drive.trashed.has(id),
-    );
-    assert.equal(stillActiveFirst.length, 1, "other form print did not trash first form PDF");
+    assert.deepEqual([none.pdfUrl, none.count], [null, 1]);
   },
 );
 

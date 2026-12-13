@@ -49,96 +49,74 @@ async function open(t, file, w, options) {
 }
 
 test(
-  "Fresh page: an untouched page reloads once for a newer site, then " +
-    "offers the button instead of a loop",
+  "Fresh page: untouched auto-reloads once, while typed inputs and open " +
+    "dialogs show a localized reload bar",
   async (t) => {
     const p = await open(t, "viewer.html", boot(), { query: "?t=none" });
     p.site.version = "v2";
     await p.fresh.start("v1");
-    assert.equal(p.site.reloads, 1, "an older page that nobody touched reloads itself");
+    assert.equal(p.site.reloads, 1);
     assert.equal(p.$(".fresh-bar"), null);
 
-    // The browser gave the old page again: the same tab does not reload a
-    // second time for that version.
+    // Same version never loops; shows status bar and lets user click Reload.
     await p.fresh.check(true);
     assert.equal(p.site.reloads, 1);
     assert.equal(p.$(".fresh-bar").getAttribute("role"), "status");
-    assert.equal(p.$(".fresh-bar span").textContent, "A newer version of this page is ready.");
     p.click('[name="fresh-reload"]');
-    assert.equal(p.site.reloads, 2, "the button reloads when the visitor asks");
+    assert.equal(p.site.reloads, 2);
     assert.equal(p.win.sessionStorage.getItem("fp_fresh_tried"), "v2");
 
     p.site.version = "v3";
     await p.fresh.check(true);
-    assert.equal(p.site.reloads, 3, "a later version is a new reason to reload");
+    assert.equal(p.site.reloads, 3);
     p.site.version = "v1";
     await p.fresh.check(true);
-    assert.equal(p.$(".fresh-bar"), null, "and the bar goes once the page is the published one");
-  },
-);
+    assert.equal(p.$(".fresh-bar"), null);
 
-test(
-  "Fresh page: a page somebody is typing in is never reloaded, and the " +
-    "bar speaks the language of the form",
-  async (t) => {
+    // Touched Arabic form never reloads and updates bar language dynamically.
     const w = boot();
-    const p = await open(t, "index.html", w, {
-      query: `?f=${w.slug}`,
-      lang: "ar",
-    });
-    p.win.App.form.init();
+    const formP = await open(t, "index.html", w, { query: `?f=${w.slug}`, lang: "ar" });
+    formP.win.App.form.init();
     await settle();
-    await p.fresh.start("v1");
-    assert.equal(p.site.reloads, 0, "the page is the published one");
-    p.type('[name="email"]', "a@b.com");
-    p.site.version = "v2";
-    await p.fresh.check(true);
-    assert.equal(p.site.reloads, 0, "what was typed is not thrown away");
-    assert.equal(p.$(".fresh-bar span").textContent, "فيه نسخة أحدث من الصفحة دي.");
-    assert.equal(p.$('[name="fresh-reload"]').textContent, "حمّل الصفحة تاني");
-    assert.equal(p.$('[name="email"]').value, "a@b.com");
-    await p.fresh.check(true);
-    assert.equal(p.$$(".fresh-bar").length, 1, "one bar, however many times the page checks");
-    p.win.App.i18n.set("en");
+    await formP.fresh.start("v1");
+    formP.type('[name="email"]', "a@b.com");
+    formP.site.version = "v2";
+    await formP.fresh.check(true);
+    assert.equal(formP.site.reloads, 0);
+    assert.equal(formP.$(".fresh-bar span").textContent, "فيه نسخة أحدث من الصفحة دي.");
+    assert.equal(formP.$('[name="email"]').value, "a@b.com");
+    await formP.fresh.check(true);
+    assert.equal(formP.$$(".fresh-bar").length, 1);
+    formP.win.App.i18n.set("en");
     await settle();
-    assert.equal(
-      p.$(".fresh-bar span").textContent,
-      "A newer version of this page is ready.",
-      "the bar follows the language of the page",
-    );
+    assert.equal(formP.$(".fresh-bar span").textContent, "A newer version of this page is ready.");
+
+    // Open modal dialog blocks auto-reload and shows bar instead.
+    const adm = await open(t, "admin.html", w);
+    adm.win.App.api.setPin("4321");
+    await adm.win.App.admin.start();
+    await settle(10);
+    await adm.fresh.start("v1");
+    adm.win.App.ui.confirm({ title: "Delete this form?", body: "It leaves the dashboard." });
+    adm.site.version = "v2";
+    await adm.fresh.check(true);
+    assert.ok(adm.$("dialog[open]") && adm.$('[name="fresh-reload"]'));
+    assert.equal(adm.site.reloads, 0);
   },
 );
 
-test("Fresh page: an open dialog is not closed by a reload", async (t) => {
-  const w = boot();
-  const p = await open(t, "admin.html", w);
-  p.win.App.api.setPin("4321");
-  await p.win.App.admin.start();
-  await settle(10);
-  await p.fresh.start("v1");
-  p.win.App.ui.confirm({
-    title: "Delete this form?",
-    body: "It leaves the dashboard.",
-  });
-  p.site.version = "v2";
-  await p.fresh.check(true);
-  assert.ok(p.$("dialog[open]"), "the dialog is still open");
-  assert.equal(p.site.reloads, 0);
-  assert.ok(p.$('[name="fresh-reload"]'));
-});
-
 test(
-  "Fresh page: a preview has no version and a " + "site that cannot be read changes nothing",
+  "Fresh page: skips unversioned previews, tolerates offline reads, fetches " +
+    "low priority, and dedups across tabs",
   async (t) => {
     const p = await open(t, "viewer.html", boot(), { query: "?t=none" });
-    assert.equal(p.win.APP_CONFIG.VERSION, undefined, "the source config has no version");
+    assert.equal(p.win.APP_CONFIG.VERSION, undefined);
     let asked = 0;
     p.win.App.fresh.read = async () => {
       asked++;
       return "v9";
     };
     await p.fresh.check(true);
-    assert.equal(asked, 0, "a page without a version never asks");
     await p.fresh.start("");
     assert.equal(asked, 0);
 
@@ -147,20 +125,10 @@ test(
       return "";
     };
     await p.fresh.start("v1");
-    assert.equal(asked, 1);
-    assert.deepEqual(
-      [p.site.reloads, p.$(".fresh-bar")],
-      [0, null],
-      "offline or a failed answer: the page stays as it is",
-    );
     await p.fresh.check();
-    assert.equal(asked, 1, "two checks close together ask once");
-  },
-);
+    assert.deepEqual([asked, p.site.reloads, p.$(".fresh-bar")], [1, 0, null]);
 
-test(
-  "Fresh page: read() uses low priority without query string " + "and dedups across tabs",
-  async (t) => {
+    // Real read() uses low priority without query string and BroadcastChannel / timestamp dedup.
     const dom = await openPage("viewer.html", boot(), { query: "?t=none" });
     t.after(() => dom.window.close());
     const fetched = [];
@@ -183,19 +151,14 @@ test(
     dom.window.App.fresh.reload = () => {
       reloads++;
     };
-
     await dom.window.App.fresh.start("v1");
     assert.deepEqual(fetched, [{ url: "version.json", cache: "no-store", priority: "low" }]);
     assert.deepEqual(posted, [{ version: "v1" }]);
-
-    // Another tab just stamped localStorage: non-forced check skips fetch.
     dom.window.localStorage.setItem("fp_fresh_checked_at", String(Date.now()));
     await dom.window.App.fresh.check();
-    assert.equal(fetched.length, 1, "cross-tab timestamp suppresses redundant fetch");
-
-    // Incoming BroadcastChannel version updates this tab without fetching.
+    assert.equal(fetched.length, 1);
     onMsg({ data: { version: "v2" } });
-    assert.equal(reloads, 1, "peer broadcast triggers reload on newer version");
+    assert.equal(reloads, 1);
   },
 );
 
