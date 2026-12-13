@@ -109,53 +109,59 @@ var PrintService = (function () {
   }
 
   /**
-   * Describes a printed tab with its links, exporting it as a PDF.
+   * Describes a printed tab with its links, exporting it as a PDF and
+   * providing a direct styled Excel (`.xlsx`) export URL.
    *
    * @param {!Object} form The form.
    * @param {{sheetName: string, gid: number, count: number,
    *     landscape: boolean}} printed The tab.
    * @return {{count: number, sheetName: string, sheetUrl: string,
-   *     pdfUrl: ?string}} The result.
+   *     pdfUrl: ?string, xlsxUrl: string}} The result.
    */
   function printResult_(form, printed) {
+    var base = sheetBase_(form);
     return {
       count: printed.count,
       sheetName: printed.sheetName,
-      sheetUrl: sheetBase_(form) + "/edit#gid=" + printed.gid,
+      sheetUrl: base + "/edit#gid=" + printed.gid,
       pdfUrl: exportPdf_(form, printed),
+      xlsxUrl: base + "/export?format=xlsx&gid=" + printed.gid,
     };
   }
 
   /**
-   * Rebuilds the print tab of one day of reservations.
+   * Rebuilds the print tab of one day or all days of reservations.
    *
    * @param {!Object} form The form.
-   * @param {string} dayId The id of the day.
+   * @param {string} dayId The id of the day, or `"all"`.
    * @param {boolean} includeEmpty Whether free times get an empty row.
+   * @param {?Array<string>=} columns Optional selected column ids.
    * @return {!Object} The tab, for `printResult`.
    */
-  function printReservations_(form, dayId, includeEmpty) {
-    return PrintReservations.printDay(form, dayId, includeEmpty);
+  function printReservations_(form, dayId, includeEmpty, columns) {
+    return PrintReservations.printDay(form, dayId, includeEmpty, columns);
   }
 
   /**
    * Rebuilds the print tab of the team list.
    *
    * @param {!Object} form The form.
+   * @param {?Array<string>=} columns Optional selected column ids.
    * @return {!Object} The tab, for `printResult`.
    */
-  function printTeamList_(form) {
-    return PrintTeamList.printList(form);
+  function printTeamList_(form, columns) {
+    return PrintTeamList.printList(form, columns);
   }
 
   /**
    * Rebuilds the print tab of the marks of every booking.
    *
    * @param {!Object} form The form.
+   * @param {?Array<string>=} columns Optional selected column ids.
    * @return {!Object} The tab, for `printResult`.
    */
-  function printMarks_(form) {
-    return PrintMarks.printMarks(form);
+  function printMarks_(form, columns) {
+    return PrintMarks.printMarks(form, columns);
   }
 
   return {

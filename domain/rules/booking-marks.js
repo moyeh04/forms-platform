@@ -132,6 +132,10 @@
       return {
         name: p.name,
         code: p.code,
+        section: p.section || "",
+        level: p.level || "",
+        phone: p.phone || "",
+        email: p.email || "",
         leader: p.leader,
         values: indTally.values,
         individualSubtotal: indSub,

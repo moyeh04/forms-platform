@@ -501,3 +501,183 @@ test(
     );
   },
 );
+
+test(
+  "Print styling & columns: cohesive sage/parchment team colors, emoji-safe " +
+    "titles, auto widths, optional columns, and xlsxUrl",
+  () => {
+    const w = boot("reservation", { slots, title: "📅 Seminar 🚀 Booking" });
+    const full = w.admin({ action: "admin.forms.get", id: w.form.id }).form;
+    w.admin({
+      action: "admin.forms.update",
+      id: w.form.id,
+      patch: {
+        title: "📅 Seminar 🚀 Booking",
+        fields: full.fields.map((f) => (f.role === "members" ? { ...f, enabled: true } : f)),
+      },
+    });
+    const mate = (name, code, section) => ({
+      name,
+      phone: "01112345678",
+      code,
+      level: "صفر / الأولى",
+      curriculum: "2020",
+      section,
+    });
+    w.api({
+      action: "submit",
+      slug: w.form.slug,
+      data: person({
+        leader_code: "4230101",
+        section: "4C-TH1",
+        title: "Alpha",
+        slot: { day: "week-11-sunday", time: "12:30 - 12:50" },
+        members: [mate("سارة خالد حسن علي", "4230102", "4C-TH2")],
+      }),
+    });
+    w.api({
+      action: "submit",
+      slug: w.form.slug,
+      data: person({
+        leader_code: "4230201",
+        section: "4C-TH3",
+        title: "Beta",
+        slot: { day: "week-11-sunday", time: "12:55 - 13:15" },
+        members: [mate("مريم طارق حسن علي", "4230202", "4C-TH4")],
+      }),
+    });
+
+    const marks = w.admin({
+      action: "admin.print.marks",
+      slug: w.form.slug,
+      columns: ["time", "name", "code", "section", "title"],
+    });
+    assert.match(marks.xlsxUrl, /\/export\?format=xlsx&gid=\d+$/);
+    const ms = w.view(marks.sheetName);
+    const rows = ms.rows();
+    assert.equal(rows[0][0].includes("📅") || rows[0][0].includes("🚀"), false);
+    assert.ok(rows[0][0].includes("Seminar Booking"), "emoji stripped without corrupting text");
+    assert.ok(rows[3][1].includes("★"), "leader star preserved");
+    assert.deepEqual(rows[2], [
+      "Time",
+      "Team member name",
+      "Code",
+      "Section",
+      "Team / 10",
+      "Individual / 10",
+      "Total / 20",
+      "Project",
+    ]);
+    assert.equal(rows[3][3], "4C-TH1");
+    assert.equal(rows[4][3], "4C-TH2");
+    assert.equal(ms.backgrounds.get("3,1"), "#2E5E58", "deep teal header row");
+    // Team 0 (sage): merged Time/Team/Project use #DCEAE4; member rows alternate #EEF5F1/#FFFFFF.
+    assert.equal(ms.backgrounds.get("4,1"), "#DCEAE4", "team 0 merged Time uses sage");
+    assert.equal(ms.backgrounds.get("4,5"), "#DCEAE4", "team 0 merged Team mark uses sage");
+    assert.equal(ms.backgrounds.get("4,8"), "#DCEAE4", "team 0 merged Project uses sage");
+    assert.equal(ms.backgrounds.get("4,2"), "#EEF5F1", "team 0 row 0 uses soft sage");
+    assert.equal(ms.backgrounds.get("5,2"), "#FFFFFF", "team 0 row 1 uses crisp white");
+    // Team 1 (parchment): merged cells use #EFE3C8; member rows alternate #F9F3E5/#FFFFFF.
+    assert.equal(ms.backgrounds.get("6,1"), "#EFE3C8", "team 1 merged Time uses parchment");
+    assert.equal(ms.backgrounds.get("6,8"), "#EFE3C8", "team 1 merged Project uses parchment");
+    assert.equal(ms.backgrounds.get("6,2"), "#F9F3E5", "team 1 row 0 uses pale parchment");
+    assert.equal(ms.backgrounds.get("7,2"), "#FFFFFF", "team 1 row 1 uses crisp white");
+    assert.ok(ms.widths.get(6) >= 120, "Individual / 10 auto width fits full header");
+
+    // Team list respects optional columns (section + phone) and returns xlsxUrl.
+    const tw = boot("team_registration");
+    tw.api({
+      action: "submit",
+      slug: tw.form.slug,
+      data: person({
+        title: "Bridge",
+        section: "4C-TH1",
+        members: [mate("سارة خالد حسن علي", "4230302", "4C-TH2")],
+      }),
+    });
+    const tl = tw.admin({
+      action: "admin.print.teamList",
+      slug: tw.form.slug,
+      columns: ["team", "name", "section", "code", "phone", "title"],
+    });
+    assert.match(tl.xlsxUrl, /\/export\?format=xlsx&gid=\d+$/);
+    const ts = tw.view(tl.sheetName);
+    assert.deepEqual(ts.rows()[2], [
+      "Team",
+      "Team member name",
+      "Code",
+      "Section",
+      "Phone",
+      "Project",
+    ]);
+    assert.equal(ts.backgrounds.get("3,1"), "#2E5E58");
+    assert.equal(ts.backgrounds.get("4,1"), "#DCEAE4", "team 0 merged Team cell uses sage");
+    assert.equal(ts.backgrounds.get("4,6"), "#DCEAE4", "team 0 merged Project cell uses sage");
+  },
+);
+
+test(
+  "Print reservations: dayId 'all' builds All Bookings overview with day " +
+    "group tints, optional columns, and xlsxUrl",
+  () => {
+    const twoDays = {
+      days: [
+        {
+          label: "Week 11 - Sunday",
+          date: "2027-11-14",
+          times: ["12:30 - 12:50", "12:55 - 13:15"],
+        },
+        { label: "Week 11 - Tuesday", date: "2027-11-16", times: ["12:30 - 12:50"] },
+      ],
+      capacity: 1,
+    };
+    const w = boot("reservation", { slots: twoDays });
+    w.api({
+      action: "submit",
+      slug: w.form.slug,
+      data: person({
+        leader_code: "4230401",
+        section: "4C-TH1",
+        title: "Sun A",
+        slot: { day: "week-11-sunday", time: "12:30 - 12:50" },
+      }),
+    });
+    w.api({
+      action: "submit",
+      slug: w.form.slug,
+      data: person({
+        leader_code: "4230402",
+        section: "4C-TH2",
+        title: "Tue B",
+        slot: { day: "week-11-tuesday", time: "12:30 - 12:50" },
+      }),
+    });
+
+    const all = w.admin({
+      action: "admin.print.reservations",
+      slug: w.form.slug,
+      dayId: "all",
+      includeEmpty: false,
+      columns: ["time", "name", "code", "section", "title"],
+    });
+    assert.equal(all.sheetName, "Print - All Bookings");
+    assert.equal(all.count, 2);
+    assert.match(all.xlsxUrl, /\/export\?format=xlsx&gid=\d+$/);
+    const sh = w.view(all.sheetName);
+    const rows = sh.rows();
+    assert.deepEqual(rows[2], ["Day", "Time", "Team leader", "Code", "Section", "Project"]);
+    assert.equal(rows[3][0], "Week 11 - Sunday (2027-11-14)");
+    assert.equal(rows[3][4], "4C-TH1");
+    assert.equal(rows[4][0], "Week 11 - Tuesday (2027-11-16)");
+    assert.equal(sh.backgrounds.get("4,1"), "#EEF5F1", "day 0 rows use sage tint");
+    assert.equal(sh.backgrounds.get("5,1"), "#F9F3E5", "day 1 rows use parchment tint");
+
+    const allEmpty = w.admin({
+      action: "admin.print.reservations",
+      slug: w.form.slug,
+      dayId: "all",
+      includeEmpty: true,
+    });
+    assert.equal(allEmpty.count, 3, "includeEmpty includes unbooked slots across all days");
+  },
+);
