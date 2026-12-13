@@ -90,9 +90,10 @@
    * Draws the panels of a reservation: its teammates and its timetable.
    *
    * @param {!Object} s The settings page, which keeps them.
+   * @param {boolean} linked True when linked live to a parent registration form.
    */
-  function reservationPanels(s) {
-    if (s.members) s.teammates = A.teammatesPanel(s);
+  function reservationPanels(s, linked) {
+    if (!linked && s.members) s.teammates = A.teammatesPanel(s);
     s.timetable = A.timetable(s.f, s.res.taken, { today: s.res.today, clockNow: s.res.clockNow });
     s.timetablePanel = A.panel(
       "Timetable",
@@ -104,38 +105,37 @@
   }
 
   /**
-   * Draws every panel and puts them in their tabs. The order matters: the
-   * question list reads the section rule, and the teammates reuse the
-   * question rows.
-   *
+   * Draws every panel and puts them in their tabs. Linked key-booked
+   * reservations omit the redundant Questions tab and show a live-link card.
    * @param {!Object} s The settings page, which keeps the panels.
-   * @return {!Array<!Object>} The tabs: `id`, `label`, `panels`, and
-   *     `alert()` when the tab can ask for attention.
+   * @return {!Array<!Object>} Tabs with `id`, `label`, `panels`, and `alert`.
    */
   function buildTabs(s) {
+    var linked = !!(s.isReservation && s.f.keyBooking?.enabled);
     var general = A.generalPanel(s);
-    var who = A.whoPanel(s);
+    var who = linked ? null : A.whoPanel(s);
     var keyBooking = s.isReservation ? A.keyBookingPanel(s) : null;
+    s.keyBookingPanel = keyBooking;
     if (s.hasSize) s.size = A.teamSizePanels(s);
     var size = s.size || {};
     var editKey = A.editKeyPanel(s);
     s.editKeyPanel = editKey;
     var limits = A.limitsPanel(s);
     var emails = A.emailsPanel(s);
-    s.questionsPanel = A.questionsPanel(s);
-    if (s.isReservation) reservationPanels(s);
+    s.questionsPanel = linked ? null : A.questionsPanel(s);
+    if (s.isReservation) reservationPanels(s, linked);
     var review = A.reviewPanel(s);
     var progress = s.f.type === FormType.TEAM_REGISTRATION ? A.progressPanel(s) : null;
     s.marksPanel = s.isReservation ? A.marksPanel(s) : null;
-    var questions = [s.questionsPanel, size.sizePanel, s.teammates?.panel];
-    var setup = [general, who, editKey, emails, limits, size.alertsPanel];
+    var questions = linked ? [] : [s.questionsPanel, size.sizePanel, s.teammates?.panel];
+    var setup = [A.linkedBanner(s), general, who, editKey, emails, limits, size.alertsPanel];
     return [
-      { id: "questions", label: "Questions", panels: questions },
+      linked ? null : { id: "questions", label: "Questions", panels: questions },
       s.timetablePanel
         ? {
             id: "timetable",
             label: "Timetable",
-            panels: [s.timetablePanel, keyBooking],
+            panels: [A.linkedBanner(s), s.timetablePanel, keyBooking],
             alert: noDays.bind(null, s.f),
           }
         : null,
@@ -148,22 +148,17 @@
   }
 
   /**
-   * Links each panel to its tab, pins the work areas open, and opens the
-   * sections that were open before the page was drawn again.
-   *
-   * @param {!Object} s The settings page: `tabs`. `sections` is set here,
-   *     every panel in order.
+   * Links each panel to its tab, pins work areas open, and restores open folds.
+   * @param {!Object} s The settings page: `tabs`.
    */
   function placePanels(s) {
     s.sections = [];
     s.tabs.forEach(function (tab) {
       tab.panels = tab.panels.filter(Boolean);
-      tab.panels.forEach(function (n) {
-        n.tab = tab;
-      });
+      tab.panels.forEach((n) => (n.tab = tab));
       s.sections = s.sections.concat(tab.panels);
     });
-    s.questionsPanel.pin();
+    if (s.questionsPanel) s.questionsPanel.pin();
     if (s.timetablePanel) s.timetablePanel.pin();
     opened[s.f.id] = opened[s.f.id] || {};
     var open = opened[s.f.id];

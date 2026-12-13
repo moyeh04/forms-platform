@@ -12,12 +12,12 @@
 
   /** What booking with a key does, in the words of the page. */
   var HOW = [
-    "Name, code, phone and every other question the two forms share are" +
-      " copied from the registration. Students are not asked them again.",
-    "The Questions section below still decides which answers are kept and shown.",
-    "The same key opens and cancels the booking. A key that has expired for" +
+    "Team members, leader details, project links, and keys stay linked live" +
+      " to the registration form. Edits on the parent form appear here automatically.",
+    "Students type their 5-digit registration key, confirm their team, and pick a slot.",
+    "The same key opens, moves, or cancels the booking. A key that has expired for" +
       " editing still books.",
-    "Each team books once.",
+    "Each team books once. Uncheck above to switch this form to standalone booking.",
   ];
 
   /**
@@ -127,6 +127,83 @@
     return "On" + (from ? ", keys of " + from.title : ", no form chosen");
   }
 
+  /** No-op summary painter for pinned notice cards. */
+  function noopSummary() {}
+
+  /**
+   * Builds the action buttons of the linked-live notice card.
+   *
+   * @param {!Object} s Settings page state.
+   * @param {?Object} src Linked parent form entry.
+   * @return {!Element} Actions bar.
+   */
+  function linkedActions(s, src) {
+    return h(
+      "div",
+      { class: "actions" },
+      src?.slug
+        ? h(
+            "a",
+            {
+              class: "btn btn-quiet sm",
+              name: "open-parent-form",
+              href: "#/f/" + encodeURIComponent(src.slug) + "/settings",
+            },
+            "Open parent form",
+          )
+        : null,
+      h(
+        "button",
+        {
+          type: "button",
+          class: "link-btn",
+          name: "manage-link",
+          onclick: () => {
+            var kb = s.keyBookingPanel;
+            if (!kb) return;
+            if (kb.tab && s.show) s.show(kb.tab);
+            kb.setOpen(true);
+            kb.scrollIntoView?.({ block: "nearest" });
+          },
+        },
+        "Change link or switch to standalone",
+      ),
+    );
+  }
+
+  /**
+   * Draws a calm notice card shown on Timetable and Setup tabs when a
+   * reservation is linked live to a parent registration form.
+   *
+   * @param {!Object} s Settings page state.
+   * @return {?Element} Notice banner node, or null when standalone.
+   */
+  A.linkedBanner = function (s) {
+    if (!s.isReservation || !s.f.keyBooking?.enabled) return null;
+    var src = (s.res.keySources || []).find((x) => x.id === s.f.keyBooking.source) || null;
+    var title = src ? src.title : "the parent registration";
+    var node = h(
+      "section",
+      { class: "linked-banner", role: "note" },
+      h(
+        "div",
+        { class: "linked-banner-text" },
+        h("h3", null, "Linked live to ", src ? src.title : "parent form"),
+        h(
+          "p",
+          null,
+          "Team members, leader details, project links, and keys update live from " +
+            title +
+            ". Edit questions or team rules on the parent form.",
+        ),
+      ),
+      linkedActions(s, src),
+    );
+    node.pinned = true;
+    node.paintSummary = noopSummary;
+    return node;
+  };
+
   /**
    * Draws the Booking with a key panel. f.keyBooking is filled in.
    *
@@ -140,7 +217,7 @@
     paint(k);
     var panel = A.panel(
       "Booking with a key",
-      "Let teams that already registered book a slot without typing their details again.",
+      "Link this reservation live to a registration form so teams book with their key.",
       k.body,
     );
     panel.summary = summary.bind(null, k);

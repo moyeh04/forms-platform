@@ -121,3 +121,86 @@ test(
     assert.equal(reopened.$("details.series").open, false, "a new window starts folded");
   },
 );
+
+test(
+  "Linked booking setup: hides Questions tab, shows live-link banner, " + "and unlinks cleanly",
+  async () => {
+    const w = boot();
+    const p = await openAdmin(w, `#/f/${w.form.slug}/timetable`);
+    assert.equal(p.$('[name="tab-questions"]'), null, "Questions tab hidden for linked booking");
+    const banner = p.$(".linked-banner");
+    assert.ok(banner, "live-link banner shown on Timetable");
+    assert.ok(banner.textContent.includes("Linked live to Database Teams"));
+    assert.ok(
+      banner.querySelector('[name="open-parent-form"]').getAttribute("href").includes(w.teams.slug),
+    );
+    p.click('[name="tab-settings"]');
+    assert.ok(p.$(".linked-banner"), "live-link banner shown on Setup");
+
+    // Clicking "Change link or switch to standalone" opens Booking with a key panel.
+    p.click('[name="manage-link"]');
+    assert.ok(p.$('[name="keyBooking"]'), "Booking with a key toggle revealed");
+    p.click('[name="keyBooking"]');
+    p.click('[name="save"]');
+    await settle(12);
+    assert.ok(p.$('[name="tab-questions"]'), "Questions tab restored once switched to standalone");
+    assert.equal(p.$(".linked-banner"), null, "live-link banner gone on standalone booking");
+  },
+);
+
+test(
+  "Unbooked teams & Book/Move/Cancel: books unbooked team in place, moves slot, " +
+    "and cancels back to Not booked",
+  async () => {
+    const w = boot();
+    assert.equal(w.book(w.keyA, { day: "sunday", time: "12:30 - 12:50" }).ok, true);
+    const p = await openAdmin(w, `#/f/${w.form.slug}`);
+    assert.equal(p.$('[name="booking-view-booked"]').textContent, "Booked (1)");
+    assert.equal(p.$('[name="booking-view-unbooked"]').textContent, "Not booked (1)");
+
+    // Switch to Not booked, filter by search, and book the unbooked team via modal.
+    p.click('[name="booking-view-unbooked"]');
+    assert.equal(p.$$(".unbooked-card").length, 1);
+    assert.ok(p.$(".unbooked-card").textContent.includes("Clinic Booking"));
+    p.type('[name="search"]', "no-such-team");
+    assert.equal(p.$$(".unbooked-card").length, 0);
+    p.type('[name="search"]', "Clinic");
+    assert.equal(p.$$(".unbooked-card").length, 1);
+    p.type('[name="search"]', "");
+
+    const mailBefore = w.mail.length;
+    p.click('[name="book-for-team"]');
+    await settle(2);
+    assert.ok(p.$("dialog[open]"), "Book slot dialog opened");
+    p.click('dialog[open] [name="send-email"]');
+    p.click('dialog[open] [name="confirm-book"]');
+    await settle(12);
+    assert.equal(p.$('[name="booking-view-booked"]').textContent, "Booked (2)");
+    assert.equal(p.$('[name="booking-view-unbooked"]').textContent, "Not booked (0)");
+    assert.equal(w.mail.length, mailBefore + 1, "confirmation email sent when checked");
+
+    // Add a third slot so Move slot can move a booking in 2 clicks.
+    const curForm = w.admin({ action: "admin.forms.get", id: w.form.id }).form;
+    curForm.slots.days[0].times.push("13:20 - 13:40");
+    w.update({ slots: curForm.slots });
+
+    const p2 = await openAdmin(w, `#/f/${w.form.slug}`);
+    p2.click('[name="move-slot"]');
+    await settle(2);
+    assert.ok(p2.$("dialog[open]").textContent.includes("Move slot"));
+    p2.click('dialog[open] [name="confirm-move"]');
+    await settle(12);
+    assert.ok(p2.text().includes("1:20 PM"), "moved booking appears in its new time slot");
+
+    // Direct row Cancel button uses Cancel booking copy and returns team to Not booked.
+    p2.click('[name="cancel-submission"]');
+    await settle(2);
+    const dlgText = p2.$("dialog[open]").textContent;
+    assert.ok(dlgText.includes("Cancel booking"));
+    assert.ok(dlgText.includes("moves back to Not booked"));
+    p2.click("dialog[open] .btn-danger");
+    await settle(12);
+    assert.equal(p2.$('[name="booking-view-booked"]').textContent, "Booked (1)");
+    assert.equal(p2.$('[name="booking-view-unbooked"]').textContent, "Not booked (1)");
+  },
+);

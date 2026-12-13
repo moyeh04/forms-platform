@@ -119,4 +119,92 @@
       { size: "md" },
     );
   };
+
+  /**
+   * Renders quick-pick category chips synced with the Move-to-category input.
+   *
+   * @param {!Element} chips Container element.
+   * @param {!Array<string>} cats Known category names.
+   * @param {string} current Current input text.
+   * @param {function(string)} onPick Invoked when a chip is clicked.
+   */
+  function paintCategoryChips(chips, cats, current, onPick) {
+    App.ui.clear(chips);
+    var clean = FormMetadata.category(current);
+    var opts = cats.map((c) => [c, c]).concat([["", A.UNCATEGORIZED + " (none)"]]);
+    opts.forEach((o) =>
+      chips.appendChild(
+        h(
+          "button",
+          {
+            type: "button",
+            class: "toggle-chip sm",
+            "aria-pressed": clean === o[0] ? "true" : "false",
+            onclick: () => onPick(o[0]),
+          },
+          o[1],
+        ),
+      ),
+    );
+  }
+
+  /**
+   * Opens a quick dialog to assign or clear a form's category and updates the
+   * dashboard in place.
+   *
+   * @param {!Object} f The form.
+   */
+  A.moveCategory = function (f) {
+    var value = A.categoryOf(f);
+    var cats = A.knownCategories(value ? [value] : []);
+    var chips = h("div", { class: "toggle-chips", role: "group", "aria-label": "Categories" });
+    var input = A.text(value, (v) => ((value = v), repaint()), {
+      name: "move-category-input",
+      maxlength: String(FormMetadata.MAX_CATEGORY_LENGTH),
+      placeholder: "Type a new category or leave blank for General",
+      autocomplete: "off",
+    });
+
+    /** Repaints category chips for the current input value. */
+    function repaint() {
+      paintCategoryChips(chips, cats, value, (picked) => {
+        value = input.value = picked;
+        repaint();
+      });
+    }
+
+    /**
+     * Saves the category change via `admin.forms.update`.
+     * @return {!Promise} Settles once saved and patched.
+     */
+    async function save() {
+      var next = FormMetadata.category(value);
+      var out = await A.call("admin.forms.update", {
+        id: f.id,
+        base: f.updatedAt,
+        patch: { category: next },
+      });
+      f.category = out.form.category;
+      f.updatedAt = out.form.updatedAt;
+      toast(next ? 'Moved to "' + next + '"' : "Moved to " + A.UNCATEGORIZED, "ok");
+      if (!A.updateListedForm || !A.updateListedForm(out.form)) A.render();
+    }
+
+    repaint();
+    var body = h(
+      "div",
+      null,
+      cats.length ? chips : null,
+      A.field("Category name", input, "Leave empty to move back to " + A.UNCATEGORIZED + "."),
+    );
+    A.modal(
+      'Move "' + f.title + '"',
+      body,
+      [
+        { text: "Cancel", kind: "quiet" },
+        { text: "Save", kind: "primary", name: "save-category", onclick: save },
+      ],
+      { size: "sm" },
+    );
+  };
 })(window.App);
