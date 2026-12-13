@@ -249,3 +249,61 @@ test("Edit key: Close skips getForm on non-reservations and guards double lookup
     "closing a non-reservation edit skips getForm refresh",
   );
 });
+
+test(
+  "Edit key: lockout countdown ticks, expires to non-clock copy, " +
+    "and clears on validation error",
+  async (t) => {
+    const w = boot("team_registration");
+    for (let i = 0; i < 10; i++) {
+      w.api({ action: "lookup", slug: w.form.slug, key: "00000" });
+    }
+    const p = await open(w);
+    t.after(() => p.dom.window.close());
+    let now = Date.parse("2027-10-15T10:00:00Z");
+    const timers = new Map();
+    let nextId = 1;
+    p.win.Date.now = () => now;
+    p.win.setTimeout = (fn) => {
+      const id = nextId++;
+      timers.set(id, fn);
+      return id;
+    };
+    p.win.clearTimeout = (id) => timers.delete(id);
+    const flushOneTick = () => {
+      const first = [...timers.entries()][0];
+      assert.ok(first, "a countdown timer is scheduled");
+      timers.delete(first[0]);
+      first[1]();
+    };
+
+    p.clickText("Edit or cancel with your key");
+    await settle(4);
+    p.type("#key-input", "00000");
+    p.submitForm();
+    await settle(4);
+    assert.ok(p.$(".error").textContent.includes("00:01:00"), "initial lockout clock shown");
+
+    now += 1000;
+    flushOneTick();
+    assert.ok(p.$(".error").textContent.includes("00:00:59"), "countdown ticks down by 1s");
+
+    // Submitting a short key clears the active countdown instead of getting overwritten.
+    p.type("#key-input", "123");
+    p.submitForm();
+    await settle(4);
+    assert.equal(p.$(".error").textContent, "That key is not right.");
+    assert.equal(timers.size, 0, "short-key validation clears active lockout timer");
+
+    // Re-trigger lockout and expire past 60s -> non-clock retry text, never 00:00:00.
+    p.type("#key-input", "00000");
+    p.submitForm();
+    await settle(4);
+    assert.ok(p.$(".error").textContent.includes("00:01:00"));
+    now += 61 * 1000;
+    flushOneTick();
+    assert.equal(p.$(".error").textContent.includes("00:00:00"), false);
+    assert.equal(p.$(".error").textContent, "Too many tries. Try again later.");
+    assert.equal(timers.size, 0);
+  },
+);

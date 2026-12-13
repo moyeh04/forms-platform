@@ -4,7 +4,7 @@
  * other requests for the same student.
  */
 
-var TransferDecision = (function () {
+var TransfersDecision = (function () {
   /**
    * Finds a waiting request.
    *
@@ -85,8 +85,8 @@ var TransferDecision = (function () {
    * @param {!Object} r The registration.
    */
   function saveTeam_(form, r) {
-    TransferMembers.setTeamSize(form, r.data);
-    ResponsesRepository.applyDerived(form, r);
+    TransfersMembers.setTeamSize(form, r.data);
+    ResponsesService.applyDerived(form, r);
     ResponsesRepository.saveResponse(form, r);
   }
 
@@ -112,7 +112,12 @@ var TransferDecision = (function () {
       );
     }
     var email = String(Rules.valueByRole(form, r.data, "email") || "");
-    SubmissionsService.cancelResponse(form, r.id, undefined, t.id);
+    r.deleted = true;
+    r.keyHash = "";
+    r.keySeal = "";
+    ResponsesRepository.saveResponse(form, r);
+    TransfersService.closeTransfersOf(form, r.id, t.id);
+    KeyBookingSeries.cancelChildBookings(form, r);
     return { ref: r.ref, email: email };
   }
 
@@ -130,28 +135,28 @@ var TransferDecision = (function () {
    */
   function takeFromOthers_(form, rows, t, answer) {
     var mf = Rules.fieldByRole(form, "members");
-    var codeId = TransferMembers.codeId(form);
+    var codeId = TransfersMembers.codeId(form);
     var min = Rules.teamSizeRange(form).min;
     var out = { underMin: false, handed: false, cancelled: "", cancelledEmail: "" };
     rows.forEach(function (r) {
       if (r.id === t.toId) return;
       var mine = Rules.membersOf(form, r.data).find((m) => m.code === t.code);
       if (!mine) return;
-      if (mine.leader && !TransferMembers.listOf(form, r.data).length) {
+      if (mine.leader && !TransfersMembers.listOf(form, r.data).length) {
         var gone = cancelLoneTeam_(form, r, t, answer);
         out.cancelled = gone.ref;
         out.cancelledEmail = gone.email;
         return;
       }
       if (mine.leader) {
-        TransferMembers.handOver(form, r.data, answer.next);
+        TransfersMembers.handOver(form, r.data, answer.next);
         out.handed = true;
       } else {
         r.data[mf.id] = (r.data[mf.id] || []).filter((m) => String(m[codeId]) !== t.code);
       }
-      TransferMembers.setTeamSize(form, r.data);
+      TransfersMembers.setTeamSize(form, r.data);
       out.underMin = out.underMin || r.data[mf.id].length + 1 < min;
-      ResponsesRepository.applyDerived(form, r);
+      ResponsesService.applyDerived(form, r);
       ResponsesRepository.saveResponse(form, r);
     });
     return out;
@@ -186,13 +191,13 @@ var TransferDecision = (function () {
   function approve_(form, all, t, answer) {
     var rows = ResponsesRepository.readResponses(form);
     var to = requireAsker_(form, rows, t);
-    var toList = TransferMembers.listOf(form, to.data);
+    var toList = TransfersMembers.listOf(form, to.data);
     checkRoom_(form, to, toList, t);
     TeamNumbers.keepTeamNumbers(form, rows);
     var moved = takeFromOthers_(form, rows, t, answer);
     if (moved.cancelled) {
       to = requireAsker_(form, ResponsesRepository.readResponses(form), t);
-      toList = TransferMembers.listOf(form, to.data);
+      toList = TransfersMembers.listOf(form, to.data);
     }
     if (!holds_(form, to, t)) {
       to.data[Rules.fieldByRole(form, "members").id] = toList.concat([t.member]);
@@ -249,5 +254,23 @@ var TransferDecision = (function () {
     };
   }
 
-  return { decide };
+  /**
+   * Answers a transfer request under `Lock.withLock`, then notifies views
+   * and sends transfer decision emails outside the lock.
+   *
+   * @param {!Object} form The form.
+   * @param {*} id The transfer id.
+   * @param {!Object} answer Decision parameters.
+   * @return {!Object} Decision outcome.
+   */
+  function decideLocked(form, id, answer) {
+    var out = Lock.withLock(function () {
+      return decide(form, id, answer);
+    });
+    ResponsesNotify.afterChange(form);
+    TransfersMail.mailDecision(form, out);
+    return out;
+  }
+
+  return { decide, decideLocked };
 })();

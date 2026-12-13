@@ -65,7 +65,7 @@ var ResponsesNotify = (function () {
     try {
       to = Rules.valueByRole(form, data, "email");
       if (n.confirmEmail !== false && to) {
-        MailApp.sendEmail({
+        Mailer.send({
           to: to,
           subject: "[" + form.title + "] Registration received - " + result.ref,
           body: confirmationBody_(form, result),
@@ -73,7 +73,7 @@ var ResponsesNotify = (function () {
         sent = true;
       }
       if (n.alertEmail)
-        MailApp.sendEmail({
+        Mailer.send({
           to: n.alertEmail,
           subject: "[" + form.title + "] New submission " + result.ref,
           body: "A new submission arrived: " + result.ref,
@@ -92,7 +92,7 @@ var ResponsesNotify = (function () {
    */
   function afterChange_(form) {
     try {
-      SheetViewsScheduler.refreshViews(form);
+      Triggers.scheduleDirtyView(form.id);
     } catch (e) {
       Logger.log("Views not marked: " + e.message);
     }

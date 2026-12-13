@@ -23,7 +23,7 @@ var MatchingController = (function () {
     var match = MatchingService.matchList(form);
     return {
       requests: match.requests,
-      submissions: match.submissions.map(AdminSubmissionsService.adminView),
+      submissions: match.submissions.map(ResponsesService.adminView),
       notRequested: match.notRequested,
     };
   }
@@ -36,11 +36,7 @@ var MatchingController = (function () {
    */
   function decide(req) {
     var form = MatchingService.requireMatchingForm(req.slug || req.id);
-    var decision = String(req.decision);
-    if (Object.values(ReviewStatus).indexOf(decision) === -1)
-      ApiError.fail("bad_status", "Decision must be pending, approved, or rejected.");
-    var linked = MatchingService.decide(form, req.requestId, decision, req.note);
-    if (linked) ResponsesNotify.afterChange(form);
+    var linked = MatchingService.decide(form, req.requestId, req.decision, req.note);
     return { decided: true, submissionId: linked };
   }
 

@@ -44,3 +44,22 @@ switch (kind) {
 `;
   assert.deepEqual(problems(source), []);
 });
+
+test("Enum check: a property mapped to multiple enums flags raw values from each", () => {
+  const multi = {
+    properties: { status: ["FormStatus", "SubmissionStatus"] },
+    enums: {
+      FormStatus: { OPEN: "open", CLOSED: "closed" },
+      SubmissionStatus: { NEW: "new", APPROVED: "approved" },
+    },
+  };
+  const found = checkSource(
+    "b.js",
+    "if (form.status === 'open') go();\nif (row.status === 'approved') ok();\n",
+    multi,
+  ).map((f) => `${f.line} ${f.message}`);
+  assert.deepEqual(found, [
+    "1 write FormStatus.OPEN, not 'open'",
+    "2 write SubmissionStatus.APPROVED, not 'approved'",
+  ]);
+});

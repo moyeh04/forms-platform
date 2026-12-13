@@ -5,56 +5,13 @@
 
 var KeyBookingService = (function () {
   /**
-   * Lists the forms a reservation may take keys from: any other form that
-   * gives its students a key.
-   * @param {!Object} form The reservation form.
-   * @return {!Array<!Object>} The forms.
-   */
-  function keyBookingSources_(form) {
-    return FormsRepository.readForms().filter((f) => f.id !== form.id && issuesKeys_(f));
-  }
-
-  /**
-   * Cleans the key booking setting an admin saves.
-   * @param {!Object} form The form.
-   * @param {?Object} next The setting as saved.
-   * @return {{enabled: boolean, source: string}} The setting.
-   * @throws {ApiError} `bad_key_booking` for a form that cannot use it.
-   */
-  function normalizeKeyBooking_(form, next) {
-    var enabled = !!next?.enabled;
-    var source = String(next?.source || "");
-    if (!enabled) return { enabled: false, source: source };
-    if (form.type !== FormType.RESERVATION)
-      ApiError.fail("bad_key_booking", "Only a reservation form can be booked with a key.");
-    if (!keyBookingSources_(form).some((f) => f.id === source))
-      ApiError.fail(
-        "bad_key_booking",
-        "Choose the registration form whose keys students book with.",
-      );
-    return { enabled: true, source: source };
-  }
-
-  /**
-   * Finds the form whose keys open a reservation.
-   * @param {!Object} form The form.
-   * @return {?Object} The source form, or null when filled in by hand.
-   */
-  function keyBookingSource_(form) {
-    var kb = form.keyBooking;
-    if (form.type !== FormType.RESERVATION || !kb?.enabled || !kb.source) return null;
-    var source = FormsRepository.findForm(kb.source);
-    return source && source.id !== form.id ? source : null;
-  }
-
-  /**
    * Finds the form whose keys open a reservation, or fails.
    * @param {!Object} form The form.
    * @return {!Object} The source form.
    * @throws {ApiError} `key_booking_off` when the form is filled in by hand.
    */
   function requireKeyBookingSource_(form) {
-    var source = keyBookingSource_(form);
+    var source = FormsBooking.keyBookingSource(form);
     if (!source) ApiError.fail("key_booking_off", "This form is not booked with a key.");
     return source;
   }
@@ -156,18 +113,6 @@ var KeyBookingService = (function () {
   }
 
   /**
-   * Says whether the keys of a form can book: it issues keys and asks for a
-   * code.
-   * @param {!Object} f The form.
-   * @return {boolean} True when its keys can book.
-   */
-  function issuesKeys_(f) {
-    return (
-      f.type !== FormType.RESERVATION && !!f.editKey?.enabled && !!Rules.fieldByRole(f, "code")
-    );
-  }
-
-  /**
    * Says whether a booking belongs to a parent registration, matching first
    * by stored `data._source.ref` and falling back to leader code on legacy rows.
    * @param {!Object} booking The booking row.
@@ -206,7 +151,7 @@ var KeyBookingService = (function () {
     // The team's own time, so the page can show it beside the way to change it.
     if (booking) {
       out.slot = booking.data[Rules.fieldByRole(form, "slot").id] || null;
-      out.canMove = SubmissionsService.editScope(form) === "slot";
+      out.canMove = Rules.editScope(form, true) === "slot";
     }
     return out;
   }
@@ -264,7 +209,7 @@ var KeyBookingService = (function () {
   function bookingTeams_(form) {
     var byRef = Object.create(null);
     var byCode = Object.create(null);
-    var source = keyBookingSource_(form);
+    var source = FormsBooking.keyBookingSource(form);
     if (source) {
       ResponsesRepository.readResponses(source).forEach(function (r) {
         if (r.ref && !byRef[r.ref]) byRef[r.ref] = r;
@@ -281,14 +226,10 @@ var KeyBookingService = (function () {
   }
 
   return {
-    keyBookingSources: keyBookingSources_,
     bookingTeams: bookingTeams_,
-    keyBookingSource: keyBookingSource_,
-    normalizeKeyBooking: normalizeKeyBooking_,
     requireKeyBookingSource: requireKeyBookingSource_,
     registrationByKey: registrationByKey_,
     teamPreview: teamPreview_,
-    issuesKeys: issuesKeys_,
     bookingData: bookingData_,
     movedBooking: movedBooking_,
     bookingTeam: bookingTeam_,

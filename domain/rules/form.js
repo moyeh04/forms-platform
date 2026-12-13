@@ -10,6 +10,14 @@
   var enums = node ? require("../enums.js") : root;
 
   var FormStatus = enums.FormStatus;
+  var FormType = enums.FormType;
+
+  /**
+   * The rules that limit a form to some values: `rules.majors` for the Majors
+   * list, and `rules.sections` for whichever list of sections the section
+   * question reads.
+   */
+  var LIMITED_LISTS = Object.freeze(["majors", "sections"]);
 
   /**
    * Finds the field of a form that has a role.
@@ -185,7 +193,56 @@
     return statusState(form.status) || dateState(form, now);
   }
 
+  /**
+   * Says whether a form gathers teams.
+   *
+   * @param {?Object} form The form.
+   * @return {boolean} True for team registrations and task submissions.
+   */
+  function isTeamForm(form) {
+    var type = form && form.type;
+    return type === FormType.TEAM_REGISTRATION || type === FormType.TASK_SUBMISSION;
+  }
+
+  /**
+   * Says whether the keys of a form can book: it issues keys and asks for a
+   * code.
+   *
+   * @param {?Object} form The form.
+   * @return {boolean} True when its keys can book.
+   */
+  function issuesKeys(form) {
+    return !!(
+      form &&
+      form.type !== FormType.RESERVATION &&
+      form.editKey &&
+      form.editKey.enabled &&
+      fieldByRole(form, "code")
+    );
+  }
+
+  /**
+   * Gives what a key may change on a form. A task form stops accepting edits
+   * once closed; a booking that may be cancelled may also move its slot; a
+   * booking made with a source form's key holds that team's answers so only
+   * its slot ever changes.
+   *
+   * @param {?Object} form The form.
+   * @param {boolean=} hasKeySource True when booked with a source form's key.
+   * @return {string} `all`, `slot`, or an empty string for nothing.
+   */
+  function editScope(form, hasKeySource) {
+    if (!form) return "";
+    if (form.type === FormType.TASK_SUBMISSION && formState(form) !== "open") return "";
+    var editKey = form.editKey || {};
+    var edit = !!editKey.allowEdit;
+    if (form.type !== FormType.RESERVATION) return edit ? "all" : "";
+    if (edit && !hasKeySource) return "all";
+    return edit || editKey.allowDelete ? "slot" : "";
+  }
+
   var api = {
+    LIMITED_LISTS: LIMITED_LISTS,
     fieldByRole: fieldByRole,
     valueByRole: valueByRole,
     driveLinkOf: driveLinkOf,
@@ -193,6 +250,9 @@
     teammatesOf: teammatesOf,
     countPeople: countPeople,
     formState: formState,
+    isTeamForm: isTeamForm,
+    issuesKeys: issuesKeys,
+    editScope: editScope,
   };
   if (node) module.exports = api;
   root.RulesForm = api;

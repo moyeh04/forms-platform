@@ -16,7 +16,7 @@ var DriveLinks = (function () {
    */
   function openItem_(p) {
     try {
-      return p.kind === "folder" ? DriveApp.getFolderById(p.id) : DriveApp.getFileById(p.id);
+      return p.kind === "folder" ? Drive.getFolderById(p.id) : Drive.getFileById(p.id);
     } catch (_e) {
       return null;
     }

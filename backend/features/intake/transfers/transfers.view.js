@@ -16,13 +16,16 @@ var TransfersView = (function () {
    */
   function leaderContacts(form) {
     var rules = form.rules || {};
-    var rows = null;
+    var byId = null;
     return function (teamId) {
       if (rules.transferPhones !== true) return {};
-      rows = rows || ResponsesRepository.readResponses(form);
-      var team = rows.find(function (r) {
-        return r.id === teamId;
-      });
+      if (!byId) {
+        byId = Object.create(null);
+        ResponsesRepository.readResponses(form).forEach(function (r) {
+          byId[r.id] = r;
+        });
+      }
+      var team = byId[teamId];
       var phone = team ? String(Rules.valueByRole(form, team.data, "phone") || "") : "";
       if (!phone) return {};
       return rules.transferWhatsapp === true ? { phone: phone, whatsapp: true } : { phone: phone };
@@ -158,11 +161,14 @@ var TransfersView = (function () {
     var waiting = TransfersRepository.readTransfers(form).filter(function (t) {
       return t.status === "pending";
     });
-    var rows = waiting.length ? ResponsesRepository.readResponses(form) : [];
-    return waiting.map(function (t) {
-      var from = rows.find(function (r) {
-        return r.id === t.fromId;
+    var byId = Object.create(null);
+    if (waiting.length) {
+      ResponsesRepository.readResponses(form).forEach(function (r) {
+        byId[r.id] = r;
       });
+    }
+    return waiting.map(function (t) {
+      var from = byId[t.fromId];
       return Object.assign(
         {
           id: t.id,

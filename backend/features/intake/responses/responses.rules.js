@@ -187,70 +187,7 @@ var ResponsesRules = (function () {
     checkSlot_(form, data, others, self?.slot || "");
   }
 
-  /**
-   * Computes non-PII admin summary counters (`teamSizes`, `teammateCounts`,
-   * `progressMarks`) in a single pass over live responses.
-   *
-   * @param {!Object} form The form.
-   * @param {?Object} sizeField The `team_size` field, or null.
-   * @param {?Object} membersField The reservation `members` field, or null.
-   * @param {boolean} trackProgress True for team registration forms.
-   * @return {!Object} Non-PII integer bucket maps for the form editor.
-   */
-  function countFormStats_(form, sizeField, membersField, trackProgress) {
-    var rows = ResponsesRepository.readResponses(form);
-    var out = {};
-    var sizes = sizeField ? {} : null;
-    var mates = membersField ? {} : null;
-    var marks = trackProgress ? [] : null;
-    rows.forEach(function (r) {
-      if (sizes) {
-        var n = parseInt(r.data[sizeField.id], 10) || 0;
-        sizes[n] = (sizes[n] || 0) + 1;
-      }
-      if (mates) {
-        var list = r.data[membersField.id];
-        var m = Array.isArray(list) ? list.length : 0;
-        mates[m] = (mates[m] || 0) + 1;
-      }
-      if (marks) marks.push(r.progress);
-    });
-    if (sizes) out.teamSizes = sizes;
-    if (mates) out.teammateCounts = mates;
-    if (marks) out.progressMarks = Rules.markCounts(marks);
-    return out;
-  }
-
-  /**
-   * Reads non-PII admin summary counters for `admin.forms.get`, serving from
-   * revision-guarded `SheetCache` when unlocked and live Sheets inside locks.
-   *
-   * @param {!Object} form The form.
-   * @return {!Object} Zero or more of `teamSizes`, `teammateCounts`,
-   *     and `progressMarks`.
-   */
-  function formStats_(form) {
-    var sizeField = Rules.fieldByRole(form, "team_size");
-    var membersField =
-      form.type === FormType.RESERVATION ? Rules.fieldByRole(form, "members") : null;
-    var trackProgress = form.type === FormType.TEAM_REGISTRATION;
-    if (!sizeField && !membersField && !trackProgress) return {};
-    return RequestMemo.getTable(ResponsesRepository.STATS_MEMO_PREFIX + form.sheetId, function () {
-      var cacheable = !Lock.isLocked() && !!form.id;
-      var key = cacheable ? Constants.CACHE.SC_STATS_PREFIX + form.id : "";
-      var rev = cacheable ? SheetCache.readRevision(Constants.PROPS.REV_STATS) : "";
-      if (cacheable) {
-        var cached = SheetCache.getVersioned(key, rev);
-        if (cached) return cached;
-      }
-      var stats = countFormStats_(form, sizeField, membersField, trackProgress);
-      if (cacheable) SheetCache.putVersioned(key, Constants.PROPS.REV_STATS, rev, stats);
-      return stats;
-    });
-  }
-
   return {
-    formStats: formStats_,
     assertAcceptingSubmissions: assertAcceptingSubmissions_,
     checkLimits: checkLimits_,
   };

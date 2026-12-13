@@ -6,24 +6,15 @@
  */
 
 var KeysService = (function () {
-  /** How many digits an edit key has. */
   var KEY_DIGITS_ = Rules.editKeyDigits();
-
-  /** How many random keys to try before a form counts as full. */
   var ISSUE_TRIES_ = 60;
-
-  /** How many days a key works when the form does not say. */
   var DEFAULT_KEY_DAYS_ = 7;
-
-  /** How many wrong keys a form takes before it waits. */
   var MAX_BAD_KEYS_ = 10;
-
-  /** How long the count of wrong keys lasts, in seconds. */
   var BAD_KEY_WINDOW_S_ = 60;
+  var KEY_EXTEND_MAX_DAYS_ = 365;
 
   /**
    * Hashes a key of a form.
-   *
    * @param {!Object} form The form.
    * @param {string} key The key.
    * @return {string} The hash stored in the `keyHash` column.
@@ -33,11 +24,8 @@ var KeysService = (function () {
   }
 
   /**
-   * Makes the pad that seals the key of one registration. A sealed copy of a
-   * key can be opened only by this script, so the admin can look a lost key
-   * up. Each digit is shifted by a pad made from the private pepper, the form
-   * and the registration: the sheet alone reveals nothing.
-   *
+   * Makes the pad that seals the key of one registration using the private
+   * pepper, the form id, and the registration id.
    * @param {!Object} form The form.
    * @param {string} responseId The id of the registration.
    * @return {string} The pad, as hex digits.
@@ -48,7 +36,6 @@ var KeysService = (function () {
 
   /**
    * Seals the key of a registration.
-   *
    * @param {!Object} form The form.
    * @param {string} responseId The id of the registration.
    * @param {string} key The key.
@@ -60,7 +47,6 @@ var KeysService = (function () {
 
   /**
    * Opens the sealed key of a registration.
-   *
    * @param {!Object} form The form.
    * @param {string} responseId The id of the registration.
    * @param {*} seal The sealed key.
@@ -72,32 +58,26 @@ var KeysService = (function () {
 
   /**
    * Makes a key no live registration of the form holds.
-   *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} rows The responses of the form.
    * @return {{key: string, hash: string}} The key and its hash.
    * @throws {ApiError} `keys_exhausted` when no free key was found.
    */
   function issueKey_(form, rows) {
-    var used = {};
-    var i;
-    var key;
-    var h;
-    rows.forEach(function (r) {
+    var used = Object.create(null);
+    rows.forEach((r) => {
       if (!r.deleted && r.keyHash) used[r.keyHash] = true;
     });
-    for (i = 0; i < ISSUE_TRIES_; i++) {
-      key = Crypto.randomDigits(KEY_DIGITS_);
-      h = keyHash_(form, key);
+    for (var i = 0; i < ISSUE_TRIES_; i++) {
+      var key = Crypto.randomDigits(KEY_DIGITS_);
+      var h = keyHash_(form, key);
       if (!used[h]) return { key: key, hash: h };
     }
     ApiError.fail("keys_exhausted", "No free edit keys are left for this form.");
   }
 
   /**
-   * Gives the key of a booking. A booking made with a registration key is
-   * opened by that same key, unless another booking already holds it.
-   *
+   * Gives the key of a booking, reusing the registration key when free.
    * @param {!Object} form The booking form.
    * @param {!Array<!Object>} rows Its responses.
    * @param {*} key The registration key.
@@ -106,26 +86,21 @@ var KeysService = (function () {
   function bookingKey_(form, rows, key) {
     key = String(key || "").trim();
     var hash = keyHash_(form, key);
-    var used = rows.some(function (r) {
-      return !r.deleted && r.keyHash === hash;
-    });
+    var used = rows.some((r) => !r.deleted && r.keyHash === hash);
     return used ? issueKey_(form, rows) : { key: key, hash: hash };
   }
 
   /**
    * Gives the end of a new key of the form.
-   *
    * @param {!Object} form The form.
    * @return {string} The instant the key stops working, in ISO form.
    */
   function keyExpiry_(form) {
-    var days = form.editKey?.days || DEFAULT_KEY_DAYS_;
-    return Time.isoAfterDays(Date.now(), days);
+    return Time.isoAfterDays(Date.now(), form.editKey?.days || DEFAULT_KEY_DAYS_);
   }
 
   /**
    * Refuses a form whose edit keys are turned off.
-   *
    * @param {!Object} form The form.
    * @throws {ApiError} `key_disabled` when keys are off.
    */
@@ -136,25 +111,26 @@ var KeysService = (function () {
 
   /**
    * Reads the wrong-key count of a form and refuses once full.
-   *
-   * @param {!Object} cache The script cache.
    * @param {string} tag The cache key for the form.
    * @return {number} The current count of wrong keys.
    * @throws {ApiError} `too_many_attempts`.
    */
-  function readBadKeys_(cache, tag) {
-    var fails = parseInt(cache.get(tag) || "0", 10);
-    if (fails >= MAX_BAD_KEYS_)
-      ApiError.fail("too_many_attempts", "Too many wrong keys. Wait a minute and try again.");
-    return fails;
+  function readBadKeys_(tag) {
+    var fails = RateLimit.read(tag);
+    if (fails.count >= MAX_BAD_KEYS_) {
+      var details = RateLimit.details(fails.untilMs);
+      var msg =
+        details.seconds > 0
+          ? "Too many wrong keys. Try again in " + Time.clockText(details.seconds) + "."
+          : "Too many wrong keys. Try again shortly.";
+      ApiError.fail("too_many_attempts", msg, details);
+    }
+    return fails.count;
   }
 
   /**
    * Finds the registration a key belongs to. Fast-fails an active lockout
-   * before taking the lock, then checks the live Responses sheet and counter
-   * atomically inside the lock so key resets and deletions take effect
-   * immediately.
-   *
+   * before locking, then checks the live Responses sheet atomically.
    * @param {!Object} form The form.
    * @param {*} key The typed key.
    * @param {boolean=} anyAge True to accept a key that has expired.
@@ -163,17 +139,16 @@ var KeysService = (function () {
    */
   function findByKey_(form, key, anyAge) {
     requireKeyEnabled_(form);
-    var cache = CacheService.getScriptCache();
     var tag = Constants.CACHE.BAD_KEY_PREFIX + form.id;
-    readBadKeys_(cache, tag);
+    readBadKeys_(tag);
     var trimmed = String(key || "").trim();
     var validFormat = Rules.isEditKey(trimmed);
     var hit = Lock.withLock(function () {
-      var fails = readBadKeys_(cache, tag);
+      var fails = readBadKeys_(tag);
       var h = validFormat ? keyHash_(form, trimmed) : "";
       var found = h ? ResponsesRepository.findByKeyHash(form, h) : null;
       if (!found) {
-        cache.put(tag, String(fails + 1), BAD_KEY_WINDOW_S_);
+        RateLimit.record(tag, fails + 1, BAD_KEY_WINDOW_S_);
         ApiError.fail("bad_key", "That key is not right.");
       }
       return found;
@@ -189,7 +164,6 @@ var KeysService = (function () {
 
   /**
    * Says whether the key of a registration has stopped working.
-   *
    * @param {!Object} r The registration.
    * @return {boolean} True when its end date has passed.
    */
@@ -199,7 +173,6 @@ var KeysService = (function () {
 
   /**
    * Makes the row of one key for the admin page.
-   *
    * @param {!Object} r The registration.
    * @return {!Object} Its id, ref, name, title, key end and whether it ended.
    */
@@ -215,30 +188,16 @@ var KeysService = (function () {
   }
 
   /**
-   * Reads the registrations of a form that hold a key.
-   *
-   * @param {!Object} form The form.
-   * @return {!Array<!Object>} The registrations.
-   */
-  function keyedRows_(form) {
-    return ResponsesRepository.readResponses(form).filter(function (r) {
-      return r.keyHash;
-    });
-  }
-
-  /**
-   * Lists the keys of a form for the admin page.
-   *
+   * Lists the keys of a form for the admin page without parsing row JSON.
    * @param {!Object} form The form.
    * @return {!Array<!Object>} One row for each key.
    */
   function listKeys_(form) {
-    return keyedRows_(form).map(keyRow_);
+    return ResponsesRepository.readKeyedRows(form).map(keyRow_);
   }
 
   /**
    * Gives the new end of one key.
-   *
    * @param {string} current Its end now.
    * @param {number} days The days to add to the later of now and its end.
    * @param {string} until An end to use as given instead, or empty.
@@ -250,24 +209,38 @@ var KeysService = (function () {
   }
 
   /**
+   * Parses and validates an extension request's `days` or `until` span.
+   * @param {!Object} req Request body holding `until` or `days`.
+   * @return {{days: number, until: string}} Normalized span.
+   * @throws {ApiError} `bad_date` or `bad_days`.
+   */
+  function parseSpan_(req) {
+    if (req.until) {
+      var t = Date.parse(String(req.until));
+      if (Number.isNaN(t)) ApiError.fail("bad_date", "That end date is not a date.");
+      if (t <= Date.now()) ApiError.fail("bad_date", "Pick an end date in the future.");
+      return { days: 0, until: new Date(t).toISOString() };
+    }
+    var days = parseInt(req.days, 10);
+    if (!(days >= 1 && days <= KEY_EXTEND_MAX_DAYS_))
+      ApiError.fail("bad_days", "Extend by 1 to " + KEY_EXTEND_MAX_DAYS_ + " days.");
+    return { days: days, until: "" };
+  }
+
+  /**
    * Moves the end of some keys of a form.
-   *
    * @param {!Object} form The form.
    * @param {string} which `all`, `expired` or `chosen`.
    * @param {!Array<string>} ids The chosen registrations, for `chosen`.
-   * @param {{days: number, until: string}} span The days to add, or the end
-   *     to set.
+   * @param {{days: number, until: string}} span Days to add or end date.
    * @return {number} How many keys it changed.
-   * @throws {ApiError} `submission_not_found` when a chosen registration is
-   *     gone.
+   * @throws {ApiError} `submission_not_found`.
    */
   function extendKeys_(form, which, ids, span) {
     return Lock.withLock(function () {
-      var picked = keyedRows_(form).filter(function (r) {
-        if (which === "all") return true;
-        if (which === "expired") return keyExpired_(r);
-        return ids.indexOf(r.id) !== -1;
-      });
+      var picked = ResponsesRepository.readKeyedRows(form).filter((r) =>
+        which === "all" ? true : which === "expired" ? keyExpired_(r) : ids.indexOf(r.id) !== -1,
+      );
       if (which === "chosen" && picked.length !== ids.length)
         ApiError.fail(
           "submission_not_found",
@@ -280,6 +253,22 @@ var KeysService = (function () {
       if (updates.length) ResponsesRepository.updateKeyExpiry(form, updates);
       return picked.length;
     });
+  }
+
+  /**
+   * Validates an admin key-extension request, updates keys, and lists them.
+   * @param {!Object} form The form.
+   * @param {!Object} req Request body with `which`, `ids`, `days` or `until`.
+   * @return {{changed: number, keys: !Array<!Object>}} Result payload.
+   */
+  function extendFromRequest_(form, req) {
+    requireKeyEnabled_(form);
+    var span = parseSpan_(req);
+    var which = String(req.which || "chosen");
+    var ids = Array.isArray(req.ids) ? req.ids.map(String) : [];
+    if (which === "chosen" && !ids.length)
+      ApiError.fail("none_chosen", "Choose at least one registration.");
+    return { changed: extendKeys_(form, which, ids, span), keys: listKeys_(form) };
   }
 
   return {
@@ -295,5 +284,6 @@ var KeysService = (function () {
     keyExpired: keyExpired_,
     listKeys: listKeys_,
     extendKeys: extendKeys_,
+    extendFromRequest: extendFromRequest_,
   };
 })();

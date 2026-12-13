@@ -47,7 +47,6 @@
       // Over 300 lines before the rule; each split is its own change. They are listed here, not
       // in exceptions.json, so the editor and pnpm lint agree with the checks.
       "files": [
-        "backend/features/catalog/templates/templates.service.js",
         "web/js/admin/questions/questions.model.js",
         "web/js/admin/keys/extend-keys.view.js",
         "web/js/teams/progress-board.view.js",

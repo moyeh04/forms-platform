@@ -81,19 +81,30 @@ var ViewerRules = (function () {
   }
 
   /**
-   * Lists the forms a link may see: its own, neither draft nor archived.
+   * Resolves the requested reservation mode, handling `"auto"` by picking
+   * `"today"` when today matches a scheduled day (including overnight spillover
+   * from yesterday) and `"all"` otherwise.
    *
-   * @param {!Object} client The private link.
-   * @return {!Array<!Object>} The forms.
+   * @param {!Object} req The request body.
+   * @param {string} kind The view kind (`reservation`, `team` or `whatsapp`).
+   * @param {!Object} form The form.
+   * @param {string} today Today's date as `yyyy-MM-dd`.
+   * @return {string} One of `today`, `day` or `all`.
    */
-  function viewerForms_(client) {
-    return FormsRepository.readForms().filter(function (f) {
-      return (
-        f.status !== FormStatus.DRAFT &&
-        f.status !== FormStatus.ARCHIVED &&
-        ClientsAccess.clientAllows(client, f)
-      );
-    });
+  function resolveMode_(req, kind, form, today) {
+    if (req.mode === "today" || req.mode === "day") return req.mode;
+    if (req.mode === "auto" && kind === "reservation") {
+      var slots = form.slots || {};
+      var hasToday = (slots.days || []).some(function (d) {
+        if (d.date === today) return true;
+        if (!d.date || Rules.shiftDate(d.date, 1) !== today) return false;
+        return (d.times || []).some(function (tm) {
+          return Rules.isOvernightSlot(d, tm);
+        });
+      });
+      return hasToday ? "today" : "all";
+    }
+    return "all";
   }
 
   /**
@@ -111,7 +122,7 @@ var ViewerRules = (function () {
   }
 
   return {
-    viewerForms: viewerForms_,
+    resolveMode: resolveMode_,
     viewFormMetadata: viewFormMetadata_,
     viewKind: viewKind_,
     visibleColumns: visibleColumns_,

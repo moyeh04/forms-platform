@@ -10,16 +10,28 @@ var ViewerService = (function () {
   var DAY_WEIGHT_ = 1000;
 
   /**
+   * Lists the forms a link may see: its own, neither draft nor archived.
+   * @param {!Object} client The private link.
+   * @return {!Array<!Object>} The forms.
+   */
+  function viewerForms_(client) {
+    return FormsService.listForms().filter(
+      (f) =>
+        f.status !== FormStatus.DRAFT &&
+        f.status !== FormStatus.ARCHIVED &&
+        ClientsAccess.clientAllows(client, f),
+    );
+  }
+
+  /**
    * Reads a form the private link may see.
-   *
    * @param {!Object} client The private link.
    * @param {*} slug The slug of the form.
    * @return {!Object} The form.
-   * @throws {ApiError} `forbidden` when the link may not see it, or it is a
-   *     draft or archived.
+   * @throws {ApiError} `forbidden`.
    */
   function requireClientForm_(client, slug) {
-    var form = FormsRepository.requireForm(String(slug || ""));
+    var form = FormsService.requireForm(String(slug || ""));
     if (
       !ClientsAccess.clientAllows(client, form) ||
       form.status === FormStatus.DRAFT ||
@@ -31,19 +43,14 @@ var ViewerService = (function () {
 
   /**
    * Joins the names of the teammates of a booking, the leader left out.
-   *
    * @param {!Object} form The form.
    * @param {!Object} r The response.
    * @return {string} The names, separated by commas.
    */
   function teammates_(form, r) {
     return Rules.membersOf(form, r.data)
-      .filter(function (m) {
-        return !m.leader;
-      })
-      .map(function (m) {
-        return m.name;
-      })
+      .filter((m) => !m.leader)
+      .map((m) => m.name)
       .join(", ");
   }
 
@@ -144,11 +151,9 @@ var ViewerService = (function () {
 
   /**
    * Lists the warnings about small teams that an instructor sees.
-   *
    * @param {!Object} form The form.
    * @param {!Object} client The private link.
-   * @return {!Array<!Object>} The levels that are on, or none when the link
-   *     does not show them.
+   * @return {!Array<!Object>} Active levels, or empty when hidden.
    */
   function viewerSizeAlerts_(form, client) {
     return client.showSizeAlerts ? Rules.sizeAlertLevels(Rules.sizeAlerts(form)) : [];
@@ -157,7 +162,6 @@ var ViewerService = (function () {
   /**
    * Lists the teams of a form in number order, each with its members and the
    * columns the link may see.
-   *
    * @param {!Object} form The form.
    * @param {!Object} client The private link.
    * @return {!Array<!Object>} One group for each team.
@@ -204,20 +208,16 @@ var ViewerService = (function () {
 
   /**
    * Whether a link sees the progress of the teams of a form.
-   *
    * @param {!Object} form The form.
    * @param {!Object} client The private link.
-   * @return {boolean} True when the form has milestones and the link does
-   *     not hide them.
+   * @return {boolean} True when milestones exist and are visible.
    */
   function seesProgress_(form, client) {
     return Rules.progressOn(form) && client.progress !== ProgressAccess.HIDDEN;
   }
 
   /**
-   * Gives the instructor page the milestones of a form and what the link
-   * may do with them, or nothing when it does not see them.
-   *
+   * Gives the milestones and progress access for a link, or empty.
    * @param {!Object} form The form.
    * @param {!Object} client The private link.
    * @return {!Object} `milestones` and `progressAccess`, or empty.
@@ -232,16 +232,15 @@ var ViewerService = (function () {
 
   /**
    * Lists the registrations of a WhatsApp form, oldest first.
-   *
    * @param {!Object} form The form.
    * @param {!Object} client The private link.
    * @return {!Array<!Object>} The rows, without the hidden columns.
    */
   function whatsappRows_(form, client) {
     return ResponsesRepository.readResponses(form)
-      .sort(SheetViewsBuilder.byCreated)
-      .map(function (r) {
-        return ViewerRules.stripHidden(
+      .sort(Time.byCreated)
+      .map((r) =>
+        ViewerRules.stripHidden(
           {
             id: r.id,
             name: r.name,
@@ -255,32 +254,30 @@ var ViewerService = (function () {
             status: r.status,
           },
           client.hiddenColumns,
-        );
-      });
+        ),
+      );
   }
 
   /**
-   * Sets the status of one review step of a submission and saves it.
-   *
+   * Sets the status of one review step of a submission and notifies views.
    * @param {!Object} form The form.
    * @param {string} submissionId The id of the submission.
    * @param {string} stepId The review step.
    * @param {string} status Its new status.
-   * @throws {ApiError} `submission_not_found` when there is no such
-   *     submission.
+   * @throws {ApiError} `submission_not_found`.
    */
   function reviewSubmission_(form, submissionId, stepId, status) {
     Lock.withLock(function () {
-      var r = ResponsesRepository.readResponses(form).find(function (x) {
-        return x.id === submissionId;
-      });
+      var r = ResponsesRepository.readResponses(form).find((x) => x.id === submissionId);
       if (!r) ApiError.fail("submission_not_found", "That submission does not exist.");
       ResponsesReview.setReviewStep(form, r, stepId, status);
       ResponsesRepository.saveResponse(form, r);
     });
+    ResponsesNotify.afterChange(form);
   }
 
   return {
+    viewerForms: viewerForms_,
     requireClientForm: requireClientForm_,
     reviewSubmission: reviewSubmission_,
     reservationRows: reservationRows_,

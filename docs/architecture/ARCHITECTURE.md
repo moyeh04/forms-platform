@@ -496,7 +496,7 @@ highest, the numbers students will see, the saved answers outside a new range
 (`teamSizes` or `teammateCounts` from `admin.forms.get`, both counted by
 `countResponses_`), and the note with its preview, drawn by
 `admin/settings/range-note.view.js`. `Rules.sizeNotice` fills in both notes, and the
-backend cleans both with `normalizeSizeNotice_`. A booking shows the note under
+backend cleans both with `Rules.normalizeSizeNotice`. A booking shows the note under
 the teammates when the leader has added one of its numbers.
 
 ### Warnings about small teams
@@ -638,9 +638,16 @@ Small files under `backend/platform/` and `backend/features/<area>/<feature>/`
 that the bundler joins with `domain/rules/`. They do not import each other;
 they share one global scope (this is how Apps Script works), and each file
 defines one namespace named after it (`clients.repository.js` defines
-`ClientsRepository`) that holds its functions. `routes.js` joins each action to
-its handler, and `entry-points.js` holds the functions Apps Script calls by
-name. The diagram shows the features;
+`ClientsRepository`) that holds its functions. `backend/platform/` encapsulates
+every Google Apps Script global (`MailApp`, `DriveApp`, `UrlFetchApp`,
+`ScriptApp`, `PropertiesService`, `CacheService`, `Utilities`,
+`SpreadsheetApp`, `HtmlService`, `LockService`, `Session`, `ContentService`)
+behind explicit ports, feature rules and repositories stay strictly isolated,
+feature dependencies form a strict directed acyclic graph with zero file- or
+feature-level cycles,
+and `routes.js` acts as the composition root wiring cross-feature hooks and
+joining each action to its controller handler. `entry-points.js` holds the
+functions Apps Script calls by name. The diagram shows the features;
 [FILE-STRUCTURE.md](FILE-STRUCTURE.md) lists every file.
 
 ```mermaid
@@ -668,35 +675,36 @@ name. The diagram shows the features;
 }}%%
 flowchart TD
     subgraph entry["Entry"]
-        Main["main.js, routes.js<br/>doGet, doPost, the routes table"]
+        Main["main.js, routes.js<br/>doGet, doPost, composition root, routes"]
         Menu["outputs/menu<br/>onOpen sheet menu, print dialog"]
     end
     subgraph catalog["features/catalog"]
-        Registry["registry<br/>registry sheet and folder, setup"]
-        Forms["forms<br/>forms tab, rules, public form, questions"]
+        Registry["registry<br/>registry sheet and folder repository"]
+        Forms["forms<br/>forms tab, rules, slots, booking, public form, questions"]
         Lists["lists<br/>shared lists"]
         Templates["templates<br/>four form types as data"]
     end
     subgraph intake["features/intake"]
         Submissions["submissions<br/>submit, lookup, update, remove"]
-        Responses["responses<br/>rows, limits, review, Drive checks, emails"]
+        Responses["responses<br/>rows, queries, limits, review, Drive checks, emails"]
         Keys["keys<br/>edit keys and when they stop working"]
         Teams["teams<br/>numbered teams, shared"]
         Transfers["transfers<br/>moving a member between teams"]
-        Reservations["reservations<br/>slots, booking with a registration key"]
+        Reservations["reservations<br/>booking with a registration key, marks"]
         Matching["matching<br/>WhatsApp matching"]
     end
     subgraph access["features/access"]
         Auth["auth<br/>PIN, lockout, admin wrapper"]
         Clients["clients<br/>private links, access keys, end dates"]
-        Viewer["viewer<br/>read-only data"]
+        Viewer["viewer<br/>read-only data, reviews, progress and booking marks"]
     end
     subgraph outputs["features/outputs"]
+        Setup["setup<br/>first-time registry creation and tab styling"]
         Views["sheet-views<br/>tinted sheet blocks"]
         Print["print<br/>print tabs and PDF"]
         Download["downloads<br/>files and folders in zips"]
     end
-    Platform["platform/<br/>errors, sheet tables, lock, sheet style,<br/>crypto, properties, format, xlsx"]
+    Platform["platform/<br/>errors, tables, lock, cache, sheet style,<br/>crypto, properties, rate-limit, mail, drive,<br/>fetch, triggers, zip, format, xlsx"]
     Rules["domain/rules/<br/>pure validation"]
 
     Main --> Platform
@@ -704,7 +712,10 @@ flowchart TD
     Registry --> Platform
     Forms --> Registry
     Forms --> Lists
-    Templates --> Forms
+    Forms --> Templates
+    Setup --> Registry
+    Setup --> Forms
+    Setup --> Clients
     Submissions --> Responses
     Submissions --> Keys
     Submissions --> Transfers
@@ -724,7 +735,6 @@ flowchart TD
     Viewer --> Clients
     Viewer --> Responses
     Menu --> Print
-    Forms --> Views
     classDef cDb fill:#F3E2B3,stroke:#B8892D,stroke-width:1.5px,color:#2F2418
     classDef cActor fill:#F4D9D3,stroke:#9A3328,stroke-width:1.5px,color:#2F2418
     classDef cDec fill:#FBEFC9,stroke:#C9A24A,stroke-width:1.5px,color:#2F2418
@@ -1084,8 +1094,8 @@ Rules for this page, to keep when a setting is added:
 - **Limit a list with `allowPicker`.** A rule that keeps some values of a list
   (specializations, sections) uses the `allowPicker` chips, stores the values
   under the name of the list in `rules`, and adds that name to
-  `LIMITED_LISTS_` in `forms.public.js`, which filters the options for the browser
-  and for validation. An empty rule means every value.
+  `Rules.LIMITED_LISTS` in `domain/rules/form.js`, which filters the options for
+  the browser and for validation. An empty rule means every value.
 - **No sideways scrolling.** Questions are rows of a grid that stack at 760px,
   not a table.
 - **A work area that is large is its own file.** The timetable is
@@ -1119,14 +1129,14 @@ With `rules.transfers` also on, `transfers.service.js` turns the refusal into a 
    and `outgoing` (requests this team made). The page asks about each incoming
    one when the registration opens.
 4. `transfer.decide` (the key of the team that holds the member) and
-   `admin.transfer.decide` both call `TransferDecision.decide`. The first answer
+   `admin.transfer.decide` both call `TransfersDecision.decideLocked`. The first answer
    counts. An approval removes the member from the team that holds the code,
    adds the stored member to the team that asked, and moves both team sizes.
 
 The leader of a team can be asked for like any member, so that a team is not
 stuck with a leader who wants to leave. The team must not be left without a
 leader, so the approval carries `handover`: `{ leader, email }`, the code of the
-member who leads next and that member's email. `TransferMembers.handOver` copies
+member who leads next and that member's email. `TransfersMembers.handOver` copies
 the member's answers to the leader's questions of the same role or id, writes
 the email (members are not asked for one), and takes the member out of the list.
 What only a leader answers, like the major, stays. The team keeps its row, so
@@ -1213,7 +1223,7 @@ are in the `*.model.js` files, so each editor only draws.
 - **The save bar is the one of the settings page.** It exists only while the
   picked list differs from its saved copy, sets `A.unsaved`, and says what a
   save would change ("1 added, 2 removed"). When a removed choice is in the
-  `rules` of a form (`LIMITED_LISTS_`), the bar names that form.
+  `rules` of a form (`Rules.LIMITED_LISTS`), the bar names that form.
 - **A refused save stays on the page.** A choice that is in the list twice, a
   name without a value and an empty list are written under the choices and the
   row is marked. Nothing is reported with a toast.

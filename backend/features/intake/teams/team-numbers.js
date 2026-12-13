@@ -28,7 +28,7 @@ var TeamNumbers = (function () {
       .filter(function (r) {
         return !r.deleted && !r.number;
       })
-      .sort(SheetViewsBuilder.byCreated)
+      .sort(Time.byCreated)
       .map(function (r) {
         r.number = ++top;
         return r;
@@ -45,7 +45,7 @@ var TeamNumbers = (function () {
    */
   function numberedResponses_(form, includeDeleted) {
     var rows = ResponsesRepository.readResponses(form, includeDeleted);
-    if (TeamsService.isTeamForm(form)) {
+    if (Rules.isTeamForm(form)) {
       var top = includeDeleted ? 0 : ResponsesRepository.maxTeamNumber(form);
       numberTeams_(rows, top);
     }
@@ -61,26 +61,13 @@ var TeamNumbers = (function () {
    * @param {!Array<!Object>} rows Its live responses, as read from the sheet.
    */
   function keepTeamNumbers_(form, rows) {
-    if (!TeamsService.isTeamForm(form)) return;
+    if (!Rules.isTeamForm(form)) return;
     var top = ResponsesRepository.maxTeamNumber(form);
     var stored = numberTeams_(rows, top).filter(function (r) {
       return r._row;
     });
     if (!stored.length) return;
-    var sh = ResponsesRepository.responsesSheet(form);
-    Table.ensureHeaders(sh, ResponsesRepository.RESPONSE_COLS);
-    var column = sh.getRange(
-      2,
-      ResponsesRepository.RESPONSE_COLS.indexOf("number") + 1,
-      sh.getLastRow() - 1,
-      1,
-    );
-    var values = column.getValues();
-    stored.forEach(function (r) {
-      values[r._row - 2][0] = String(r.number);
-    });
-    column.setNumberFormat("@").setValues(values);
-    ResponsesRepository.clearCache(form);
+    ResponsesRepository.writeTeamNumbers(form, stored);
   }
 
   /**

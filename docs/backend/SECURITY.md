@@ -171,9 +171,9 @@ flowchart LR
 - **Rendering.** The pages build elements with `textContent` and text nodes, not
   by pasting student text into HTML. The only `innerHTML` use in the pages is for the
   app's own fixed icon shapes. A student cannot inject script through a name or
-  title. The print dialog of the sheet menu (`print-dialog.js`) is the one exception: it
-  builds its list of days as HTML from the day names the admin typed, in a
-  dialog only the sheet owner opens.
+  title. The print dialog of the sheet menu (`print-dialog.js`) also builds its
+  day options and result links with `document.createElement` and `textContent`,
+  escaping `<` in embedded JSON.
 - **Admin PIN in the browser.** Kept in `sessionStorage` for the current tab only
   and sent with each admin request. Closing the tab forgets it.
 - **Trusted devices.** `admin.login` gives the browser a pass, kept in

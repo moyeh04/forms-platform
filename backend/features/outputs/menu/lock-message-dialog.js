@@ -57,8 +57,7 @@ var LockMessageDialog = (function () {
 
   /** Opens the dialog over the sheet. */
   function show() {
-    var html = HtmlService.createHtmlOutput(dialogHtml()).setWidth(WIDTH_PX_).setHeight(HEIGHT_PX_);
-    SpreadsheetApp.getUi().showModalDialog(html, "Set lock message");
+    SheetStyle.showModalDialog(dialogHtml(), "Set lock message", WIDTH_PX_, HEIGHT_PX_);
   }
 
   return { dialogHtml, show };

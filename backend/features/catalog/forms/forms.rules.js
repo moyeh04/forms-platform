@@ -17,7 +17,7 @@ var FormsRules = (function () {
    * @param {!Object} merged The rules, changed in place.
    */
   function cleanLists_(merged) {
-    FormsPublic.LIMITED_LISTS.forEach(function (list) {
+    Rules.LIMITED_LISTS.forEach(function (list) {
       if (merged[list] === undefined) return;
       merged[list] = Array.isArray(merged[list]) ? merged[list].map(String).filter(Boolean) : [];
     });
@@ -49,7 +49,7 @@ var FormsRules = (function () {
         ? next.teamSize.notice
         : current?.teamSize?.notice;
     if (notice) {
-      merged.teamSize.notice = normalizeSizeNotice_(notice, min, max);
+      merged.teamSize.notice = Rules.normalizeSizeNotice(notice, min, max);
     }
   }
 
@@ -93,35 +93,6 @@ var FormsRules = (function () {
   }
 
   /**
-   * Keeps only whole sizes inside the range, and trimmed English and Arabic
-   * text.
-   *
-   * @param {!Object} n The notice: `sizes` and `text`.
-   * @param {number} min The smallest team size.
-   * @param {number} max The largest team size.
-   * @return {{sizes: !Array<number>, text: {en: string, ar: string}}} The
-   *     cleaned notice.
-   */
-  function normalizeSizeNotice_(n, min, max) {
-    var sizes = [];
-    (Array.isArray(n.sizes) ? n.sizes : []).forEach(function (x) {
-      var v = parseInt(x, DECIMAL_);
-      if (v >= min && v <= max && sizes.indexOf(v) === -1) sizes.push(v);
-    });
-    sizes.sort(function (a, b) {
-      return a - b;
-    });
-    var text = n.text || {};
-    return {
-      sizes: sizes,
-      text: {
-        en: String(text.en || "").trim(),
-        ar: String(text.ar || "").trim(),
-      },
-    };
-  }
-
-  /**
    * Checks and cleans the milestones a form copied, `form.progress`. Only a
    * team registration follows the progress of its teams.
    *
@@ -161,7 +132,6 @@ var FormsRules = (function () {
 
   return {
     normalizeRules: normalizeRules_,
-    normalizeSizeNotice: normalizeSizeNotice_,
     normalizeProgress: normalizeProgress_,
     normalizeMarks: normalizeMarks_,
   };

@@ -118,7 +118,7 @@ var PrintTeamList = (function () {
     var metadata = FormMetadata.caption(form);
     var caption = metadata ? "  -  " + metadata : "";
     PrintLayout.paintHeader(sh, form.title + caption + "  -  Team list", headers);
-    PrintLayout.setWidths(sh, WIDTHS_);
+    SheetStyle.setWidths(sh, WIDTHS_);
     var rows = teamRows_(form);
     if (!rows.values.length) {
       PrintLayout.emptyNote(sh, COLS_, "No registrations yet.");

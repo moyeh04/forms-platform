@@ -13,7 +13,7 @@ var MatchingService = (function () {
    * @throws {ApiError} `no_matching` when matching is off for the form.
    */
   function requireMatchingForm_(ref) {
-    var form = FormsRepository.requireForm(ref);
+    var form = FormsService.requireForm(ref);
     if (!form.matching?.enabled)
       ApiError.fail("no_matching", "Matching is not turned on for this form.");
     return form;
@@ -159,6 +159,9 @@ var MatchingService = (function () {
    * @throws {ApiError} `request_not_found` when there is no such request.
    */
   function decide_(form, requestId, decision, note) {
+    var status = String(decision);
+    if (Object.values(ReviewStatus).indexOf(status) === -1)
+      ApiError.fail("bad_status", "Decision must be pending, approved, or rejected.");
     var stepId = form.matching.step || "group";
     var hasStep = (form.review?.steps || []).some(function (s) {
       return s.id === stepId;
@@ -173,14 +176,15 @@ var MatchingService = (function () {
         return Rules.normalizePhone(r.phone) === q.phone;
       });
       if (hasStep && subs.length === 1) {
-        ResponsesReview.setReviewStep(form, subs[0], stepId, decision);
+        ResponsesReview.setReviewStep(form, subs[0], stepId, status);
         ResponsesRepository.saveResponse(form, subs[0]);
         linked = subs[0].id;
       }
-      q.decision = decision;
+      q.decision = status;
       if (note !== undefined) q.note = String(note);
       MatchingRepository.saveRequest(form, q);
     });
+    if (linked) ResponsesNotify.afterChange(form);
     return linked;
   }
 

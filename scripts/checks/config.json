@@ -87,7 +87,7 @@
     "source": "domain/enums.js",
     "properties": {
       "type": "FormType",
-      "status": "FormStatus",
+      "status": ["FormStatus", "SubmissionStatus"],
       "review": "ReviewStatus",
       "kind": "ListKind",
       "progress": "ProgressAccess"
@@ -96,6 +96,8 @@
   "layers": {
     "include": ["backend/"],
     "extensions": [".js"],
+    "namespaceExempt": ["backend/main.js", "backend/entry-points.js", "backend/routes.js"],
+    "featurePattern": "^backend/features/([^/]+/[^/]+)/",
     "rules": [
       {
         "files": "^backend/platform/",
@@ -104,8 +106,51 @@
       },
       {
         "files": "\\.controller\\.js$",
-        "mayNotUse": "\\.repository\\.js$",
-        "why": "a controller asks a service, which reads the repository"
+        "mayNotUse": "(\\.repository\\.js$|backend/platform/sheets/lock\\.js$)",
+        "why": "a controller asks a service, which owns locking and repository reads"
+      },
+      {
+        "files": "\\.rules\\.js$",
+        "mayNotUse": [
+          "\\.repository\\.js$",
+          "\\.service\\.js$",
+          "backend/platform/(sheets|security|mail|drive|triggers|archive)/",
+          "backend/platform/http/fetch\\.js$"
+        ],
+        "why": "feature rules stay pure and never read services, repositories, or I/O ports"
+      },
+      {
+        "files": "\\.repository\\.js$",
+        "mayNotUse": [
+          "\\.repository\\.js$",
+          "\\.(service|controller|rules)\\.js$",
+          "backend/platform/sheets/lock\\.js$"
+        ],
+        "except": "registry\\.repository\\.js$",
+        "why": "repositories hold no lock and read no services, rules, controllers, or other repos"
+      },
+      {
+        "files": "^backend/features/(catalog|intake|access)/",
+        "mayNotUse": "^backend/features/outputs/",
+        "why": "core features never depend on outputs"
+      },
+      {
+        "files": "^backend/features/",
+        "mayNotUseGlobals": [
+          "MailApp",
+          "DriveApp",
+          "UrlFetchApp",
+          "ScriptApp",
+          "PropertiesService",
+          "CacheService",
+          "Utilities",
+          "SpreadsheetApp",
+          "HtmlService",
+          "LockService",
+          "Session",
+          "ContentService"
+        ],
+        "why": "feature code uses backend/platform/ ports instead of raw Apps Script globals"
       }
     ]
   },

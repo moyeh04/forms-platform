@@ -168,7 +168,7 @@ var PrintMarks = (function () {
     var metadata = FormMetadata.caption(form);
     var caption = metadata ? "  -  " + metadata : "";
     PrintLayout.paintHeader(sh, form.title + caption + "  -  Marks", headers);
-    PrintLayout.setWidths(sh, WIDTHS_);
+    SheetStyle.setWidths(sh, WIDTHS_);
     var rows = markRows_(form, KeyBookingService.bookingTeams(form));
     if (!rows.values.length) {
       PrintLayout.emptyNote(sh, COLS_, "No bookings yet.");

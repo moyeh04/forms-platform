@@ -44,7 +44,7 @@ var SheetViewsRegistrations = (function () {
     if (ga !== gb) return ga < gb ? -1 : 1;
     var sa = parseInt(a.data.section, DECIMAL_) || 0;
     var sb = parseInt(b.data.section, DECIMAL_) || 0;
-    return sa - sb || SheetViewsBuilder.byCreated(a, b);
+    return sa - sb || Time.byCreated(a, b);
   }
 
   /**
@@ -108,7 +108,7 @@ var SheetViewsRegistrations = (function () {
       "Timetable",
       "Review",
     ]);
-    SheetViewsLayout.setWidths(sh, WIDTHS_);
+    SheetStyle.setWidths(sh, WIDTHS_);
     var rows = ResponsesRepository.readResponses(form).sort(byGroup_);
     if (!rows.length) {
       SheetViewsLayout.emptyView(sh, COLS_, "No registrations yet.");

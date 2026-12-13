@@ -197,7 +197,7 @@ var PrintReservations = (function () {
     headers.push("Signature");
     var date = day.date ? "  (" + day.date + ")" : "";
     PrintLayout.paintHeader(sh, form.title + "  -  " + day.label + date, headers);
-    PrintLayout.setWidths(sh, WIDTHS_.concat(withMembers ? [TEAMMATES_PX_] : [], [SIGNATURE_PX_]));
+    SheetStyle.setWidths(sh, WIDTHS_.concat(withMembers ? [TEAMMATES_PX_] : [], [SIGNATURE_PX_]));
     if (values.length) writeRows_(sh, values, headers.length);
     else {
       PrintLayout.emptyNote(sh, headers.length, "No bookings for this day.");

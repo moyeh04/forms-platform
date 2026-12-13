@@ -233,9 +233,40 @@
     return { ok: true, value: String(n) };
   }
 
+  /**
+   * Keeps only whole sizes inside the range, sorted ascending, and trimmed
+   * English and Arabic text.
+   *
+   * @param {?Object} n The notice: `sizes` and `text`.
+   * @param {number} min The smallest allowed number.
+   * @param {number} max The largest allowed number.
+   * @return {{sizes: !Array<number>, text: {en: string, ar: string}}} The
+   *     cleaned notice.
+   */
+  function normalizeSizeNotice(n, min, max) {
+    var raw = n || {};
+    var sizes = [];
+    (Array.isArray(raw.sizes) ? raw.sizes : []).forEach(function (x) {
+      var v = parseInt(x, 10);
+      if (v >= min && v <= max && sizes.indexOf(v) === -1) sizes.push(v);
+    });
+    sizes.sort(function (a, b) {
+      return a - b;
+    });
+    var text = raw.text || {};
+    return {
+      sizes: sizes,
+      text: {
+        en: String(text.en || "").trim(),
+        ar: String(text.ar || "").trim(),
+      },
+    };
+  }
+
   var api = {
     teamSizeRange: teamSizeRange,
     sizeNotice: sizeNotice,
+    normalizeSizeNotice: normalizeSizeNotice,
     teamSizeNotice: teamSizeNotice,
     teammateNotice: teammateNotice,
     sizeAlerts: sizeAlerts,

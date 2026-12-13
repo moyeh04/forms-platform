@@ -69,6 +69,9 @@ test("Menu: print dialogs list the right forms and days and escape titles", () =
   const html = w.call("PrintDialog.printDialogHtml", "teams");
   assert.ok(html.includes("A &lt;b&gt;team&lt;/b&gt; form"));
   assert.equal(html.includes("<b>team</b>"), false);
+  assert.equal(html.includes("innerHTML"), false, "dialog script builds DOM without innerHTML");
+  const injected = w.call("PrintDialog.printDialogHtml", "</script><img onerror=1>");
+  assert.equal(injected.includes("</script><img"), false, "kind JSON escapes <");
 });
 
 test("Menu: menuPrint creates the tab from the dialog call", () => {

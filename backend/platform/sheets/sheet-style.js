@@ -35,6 +35,12 @@ var SheetStyle = (function () {
   /** The width of a column that `DATA_TAB_WIDTHS_` does not name, in pixels. */
   var DATA_TAB_WIDTH_ = 140;
 
+  /** Letters in the Latin alphabet, for A1 column notation. */
+  var ALPHABET_LEN_ = 26;
+
+  /** ASCII code of uppercase A, for A1 column notation. */
+  var CHAR_A_ = 65;
+
   /** The width of each column by its name, in pixels. */
   var DATA_TAB_WIDTHS_ = {
     id: 110,
@@ -165,5 +171,101 @@ var SheetStyle = (function () {
       .setSecondRowColor(DATA_TAB_ROWS_[1]);
   }
 
-  return { PALETTE, styleDataTab: styleDataTab_ };
+  /**
+   * Sets the width of each column, from the first one.
+   *
+   * @param {!SpreadsheetApp.Sheet} sh The tab.
+   * @param {!Array<number>} widths The widths, in pixels.
+   */
+  function setWidths(sh, widths) {
+    widths.forEach(function (w, i) {
+      sh.setColumnWidth(i + 1, w);
+    });
+  }
+
+  /**
+   * Converts a 1-based column number to its A1 column letters.
+   *
+   * @param {number} n The 1-based column index.
+   * @return {string} The A1 column letters, such as `A`, `Z` or `AA`.
+   */
+  function colLetter(n) {
+    var out = "";
+    var cur = n;
+    while (cur > 0) {
+      var rem = (cur - 1) % ALPHABET_LEN_;
+      out = String.fromCharCode(CHAR_A_ + rem) + out;
+      cur = Math.floor((cur - 1) / ALPHABET_LEN_);
+    }
+    return out;
+  }
+
+  /**
+   * Returns a SpreadsheetApp border style constant.
+   *
+   * @param {boolean=} thick True for thick solid border, else solid.
+   * @return {!SpreadsheetApp.BorderStyle} The border style.
+   */
+  function borderStyle(thick) {
+    return thick ? SpreadsheetApp.BorderStyle.SOLID_THICK : SpreadsheetApp.BorderStyle.SOLID;
+  }
+
+  /**
+   * Creates a new spreadsheet with the given name.
+   *
+   * @param {string} name The spreadsheet name.
+   * @return {!SpreadsheetApp.Spreadsheet} The created spreadsheet.
+   */
+  function createSpreadsheet(name) {
+    return SpreadsheetApp.create(name);
+  }
+
+  /**
+   * Returns the spreadsheet the script is bound to.
+   *
+   * @return {!SpreadsheetApp.Spreadsheet} The active spreadsheet.
+   */
+  function activeSpreadsheet() {
+    return SpreadsheetApp.getActive();
+  }
+
+  /** Flushes all pending spreadsheet writes. */
+  function flush() {
+    SpreadsheetApp.flush();
+  }
+
+  /**
+   * Returns the active spreadsheet UI handle.
+   *
+   * @return {!SpreadsheetApp.Ui} The UI handle.
+   */
+  function ui() {
+    return SpreadsheetApp.getUi();
+  }
+
+  /**
+   * Opens a modal HTML dialog over the active spreadsheet.
+   *
+   * @param {string} html The dialog HTML content.
+   * @param {string} title The dialog title.
+   * @param {number} w The width in pixels.
+   * @param {number} h The height in pixels.
+   */
+  function showModalDialog(html, title, w, h) {
+    var out = HtmlService.createHtmlOutput(html).setWidth(w).setHeight(h);
+    SpreadsheetApp.getUi().showModalDialog(out, title);
+  }
+
+  return {
+    PALETTE,
+    styleDataTab: styleDataTab_,
+    setWidths,
+    colLetter,
+    borderStyle,
+    createSpreadsheet,
+    activeSpreadsheet,
+    flush,
+    ui,
+    showModalDialog,
+  };
 })();

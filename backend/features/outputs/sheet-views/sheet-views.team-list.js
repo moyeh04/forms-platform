@@ -69,7 +69,7 @@ var SheetViewsTeamList = (function () {
       "Code",
       TeamsService.teamThing(form),
     ]);
-    SheetViewsLayout.setWidths(sh, WIDTHS_);
+    SheetStyle.setWidths(sh, WIDTHS_);
     var teams = TeamsService.teamBlocks(form);
     if (!teams.length) {
       SheetViewsLayout.emptyView(sh, COLS_, "No registrations yet.");

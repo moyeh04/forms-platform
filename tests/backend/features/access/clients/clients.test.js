@@ -143,3 +143,39 @@ test(
     );
   },
 );
+
+test(
+  "Clients: warm viewer.me with a legacy-slug sibling stays zero-RPC " +
+    "and resolves own legacy slugs",
+  () => {
+    const w = boot();
+    const modern = w.client({ name: "Modern", forms: [w.res.id] });
+    const legacy = w.client({ name: "Legacy", forms: [w.res.id] });
+    // Overwrite the sibling row's forms cell with a legacy slug and clear cache.
+    const sh = w.registry.getSheetByName("Clients");
+    const formsCol = sh.rows()[0].indexOf("forms") + 1;
+    sh.getRange(3, formsCol).setValue(JSON.stringify([w.res.slug]));
+    w.cache.clear();
+
+    // Warm caches (Clients + Forms).
+    assert.equal(w.api({ action: "viewer.me", token: modern.token }).ok, true);
+    assert.equal(w.api({ action: "getForm", slug: w.res.slug }).ok, true);
+
+    w.resetMetrics();
+    const res = w.api({ action: "viewer.me", token: modern.token });
+    assert.equal(res.ok, true);
+    assert.equal(w.metrics.openById, 0, "sibling legacy slug must not open Forms");
+    assert.equal(w.metrics.getValues, 0, "warm viewer.me must read zero sheet ranges");
+    assert.ok(w.metrics.lockHoldOps <= 4, `lockHoldOps was ${w.metrics.lockHoldOps}, budget <= 4`);
+
+    // The legacy client itself resolves its slug outside the lock using cached Forms.
+    w.resetMetrics();
+    const legacyRes = w.api({ action: "viewer.me", token: legacy.token });
+    assert.equal(legacyRes.ok, true);
+    assert.equal(legacyRes.forms.length, 1);
+    assert.equal(legacyRes.forms[0].slug, w.res.slug);
+    assert.equal(w.metrics.openById, 0, "own legacy slug resolves from cached Forms outside lock");
+    assert.equal(w.metrics.getValues, 0);
+    assert.ok(w.metrics.lockHoldOps <= 4, `lockHoldOps was ${w.metrics.lockHoldOps}, budget <= 4`);
+  },
+);

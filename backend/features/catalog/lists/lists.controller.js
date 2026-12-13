@@ -2,40 +2,22 @@
 
 var ListsController = (function () {
   /**
-   * Wraps an action that changes the Lists tab: it runs inside the lock,
-   * then answers with every list.
-   *
-   * @param {function(!Object): ?Object} change The action; what it returns
-   *     is added to the answer.
-   * @return {function(!Object): !Object} The handler of the action.
-   */
-  function listChange_(change) {
-    return function (req) {
-      return Lock.withLock(function () {
-        var extra = change(req) || {};
-        return Object.assign(ListsService.listsView(), extra);
-      });
-    };
-  }
-
-  /**
    * Answers the `admin.lists.get` action.
    *
    * @return {*} The answer, sent back as JSON.
    */
   function get() {
-    return Object.assign(ListsService.listsView(), {
-      forms: FormsService.listForms(),
-    });
+    return ListsService.adminLists();
   }
 
   /**
    * Answers the `admin.lists.set` action.
    *
    * @param {!Object} req The request body.
+   * @return {*} The updated lists view.
    */
   function set(req) {
-    ListsService.setValues(req.key, req.values || []);
+    return ListsService.setValues(req.key, req.values || []);
   }
 
   /**
@@ -46,16 +28,17 @@ var ListsController = (function () {
    * @return {*} The answer, sent back as JSON.
    */
   function create(req) {
-    return { key: ListsService.createList(req.name, req.kind, req.copyOf) };
+    return ListsService.createList(req.name, req.kind, req.copyOf);
   }
 
   /**
    * Answers the `admin.lists.rename` action.
    *
    * @param {!Object} req The request body.
+   * @return {*} The updated lists view.
    */
   function rename(req) {
-    ListsService.renameList(req.key, req.name);
+    return ListsService.renameList(req.key, req.name);
   }
 
   /**
@@ -63,16 +46,11 @@ var ListsController = (function () {
    * only while no form asks it.
    *
    * @param {!Object} req The request body.
+   * @return {*} The updated lists view.
    */
   function remove(req) {
-    ListsService.removeList(req.key);
+    return ListsService.removeList(req.key);
   }
 
-  return {
-    get,
-    set: listChange_(set),
-    create: listChange_(create),
-    rename: listChange_(rename),
-    remove: listChange_(remove),
-  };
+  return { get, set, create, rename, remove };
 })();

@@ -12,7 +12,7 @@ var KeyBookingSeries = (function () {
    * @return {!Array<!Object>} The reservations.
    */
   function bookingsOf_(source) {
-    return FormsRepository.readForms()
+    return FormsService.listForms()
       .filter(function (f) {
         return (
           f.type === FormType.RESERVATION &&
@@ -114,7 +114,7 @@ var KeyBookingSeries = (function () {
    * @param {!Object} reg The cancelled registration.
    */
   function cancelChildBookings_(source, reg) {
-    if (source.type === FormType.RESERVATION || !KeyBookingService.issuesKeys(source)) return;
+    if (source.type === FormType.RESERVATION || !Rules.issuesKeys(source)) return;
     bookingsOf_(source).forEach(function (child) {
       var changed = false;
       ResponsesRepository.readResponses(child).forEach(function (b) {
@@ -133,11 +133,54 @@ var KeyBookingSeries = (function () {
     });
   }
 
+  /**
+   * Creates the next weekly booking form of a registration form: duplicates
+   * the newest booking shifted one week forward, or creates the first draft.
+   *
+   * @param {!Object} source The parent registration form.
+   * @param {*} rawTitle Optional title typed by the admin.
+   * @return {{form: !Object, copied: boolean, number: number}} Created draft.
+   * @throws {ApiError} `bad_key_booking` or `title_required`.
+   */
+  function createNext_(source, rawTitle) {
+    if (!Rules.issuesKeys(source)) {
+      ApiError.fail(
+        "bad_key_booking",
+        "Only a form that gives its students a key can have bookings.",
+      );
+    }
+    var series = bookingsOf_(source);
+    var last = series[series.length - 1];
+    var title = String(rawTitle || "").trim();
+    var form;
+    if (last) {
+      form = FormsService.duplicateForm(
+        last.id,
+        { title: title || nextTitle_(last.title) },
+        function (copy) {
+          if (copy.slots?.days.length) copy.slots = nextWeekSlots_(copy.slots);
+          copy.opensAt = "";
+          copy.closesAt = "";
+        },
+      );
+    } else {
+      if (!title) ApiError.fail("title_required", "Give the booking a title.");
+      form = FormsService.createForm(
+        Object.assign({ type: FormType.RESERVATION, title: title }, FormMetadata.read(source)),
+        function (made) {
+          made.keyBooking = { enabled: true, source: source.id };
+        },
+      );
+    }
+    return { form: form, copied: !!last, number: series.length + 1 };
+  }
+
   return {
     bookingsOf: bookingsOf_,
     nextTitle: nextTitle_,
     nextWeekSlots: nextWeekSlots_,
     hasSourceBooking: hasSourceBooking_,
     cancelChildBookings: cancelChildBookings_,
+    createNext: createNext_,
   };
 })();

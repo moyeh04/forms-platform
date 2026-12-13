@@ -167,7 +167,7 @@ var SheetViewsBookings = (function () {
     var headers = ["Day", "Time", "Team leader", "Code", "Phone", "Project"];
     if (withMembers) headers.push("Teammates");
     SheetViewsLayout.paintHeader(sh, headers);
-    SheetViewsLayout.setWidths(sh, WIDTHS_.concat(withMembers ? [TEAMMATES_PX_] : []));
+    SheetStyle.setWidths(sh, WIDTHS_.concat(withMembers ? [TEAMMATES_PX_] : []));
     var rows = bookings_(form);
     if (!rows.length) {
       SheetViewsLayout.emptyView(sh, headers.length, "No bookings yet.");

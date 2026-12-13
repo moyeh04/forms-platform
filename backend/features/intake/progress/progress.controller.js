@@ -1,6 +1,6 @@
 /**
- * The progress actions: a mark by the admin, a mark by an instructor link
- * that may mark, and a team reading its own progress with its key.
+ * The progress actions: `admin.progress.mark` and a team reading its own
+ * progress with `progress.mine`.
  */
 
 var ProgressController = (function () {
@@ -26,29 +26,6 @@ var ProgressController = (function () {
   }
 
   /**
-   * Answers the `viewer.progress.mark` action. Only a link that may mark
-   * does; it gets the marks back as a link sees them.
-   *
-   * @param {!Object} req The request body.
-   * @param {!Object} client The private link, checked by the router.
-   * @return {*} The answer, sent back as JSON.
-   */
-  function viewerMark(req, client) {
-    var form = ViewerService.requireClientForm(client, req.slug);
-    if (client.progress !== ProgressAccess.MARK) {
-      ApiError.fail("forbidden", "This link cannot mark progress.");
-    }
-    return {
-      progress: ProgressService.mark(
-        form,
-        req,
-        "c:" + client.id,
-        Rules.linkProgress.bind(null, form),
-      ),
-    };
-  }
-
-  /**
    * Answers the `progress.mine` action.
    *
    * @param {!Object} req The request body: `slug` and `key`.
@@ -59,5 +36,5 @@ var ProgressController = (function () {
     return { progress: ProgressService.mine(form, req.key) };
   }
 
-  return { adminMark, viewerMark, mine };
+  return { adminMark, mine };
 })();

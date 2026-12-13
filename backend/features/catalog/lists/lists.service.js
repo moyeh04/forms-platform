@@ -10,6 +10,55 @@ var ListsService = (function () {
   /** The first number added to a key another list has. */
   var FIRST_KEY_SUFFIX_ = 2;
 
+  /** Injected collaborators wired from the composition root (`routes.js`). */
+  var hooks_ = { listForms: null };
+
+  /**
+   * Wires cross-feature dependencies from the composition root.
+   *
+   * @param {{listForms: (function(): !Array<!Object>|undefined)}} deps Hook map.
+   */
+  function configure(deps) {
+    if (deps && deps.listForms) hooks_.listForms = deps.listForms;
+  }
+
+  /**
+   * Returns a required composition-root hook or throws loudly if unwired.
+   *
+   * @param {string} name Hook name.
+   * @return {!Function} Configured callback.
+   */
+  function requireHook_(name) {
+    if (!hooks_[name]) throw new Error("ListsService." + name + " not configured");
+    return hooks_[name];
+  }
+
+  /**
+   * Says whether some fields, or nested member fields, read a list.
+   *
+   * @param {?Array<!Object>} fields The fields.
+   * @param {string} key The key of the list.
+   * @return {boolean} True when one of them reads it.
+   */
+  function fieldsUse_(fields, key) {
+    return (fields || []).some(function (f) {
+      return f.list === key || fieldsUse_(f.fields, key);
+    });
+  }
+
+  /**
+   * Filters forms whose questions, or member questions, read a list.
+   *
+   * @param {!Array<!Object>} forms Every form.
+   * @param {string} key The key of the list.
+   * @return {!Array<!Object>} The forms using the list.
+   */
+  function formsUsingList_(forms, key) {
+    return forms.filter(function (f) {
+      return fieldsUse_(f.fields, key);
+    });
+  }
+
   /**
    * Says whether an object has a key of its own.
    *
@@ -103,82 +152,100 @@ var ListsService = (function () {
   }
 
   /**
-   * Replaces the choices of a list.
+   * Reads every list, custom list metadata, and forms for the admin Lists tab.
+   *
+   * @return {{lists: !Object, info: !Object, forms: !Array<!Object>}} Payload.
+   */
+  function adminLists_() {
+    return Object.assign(listsView_(), { forms: requireHook_("listForms")() });
+  }
+
+  /**
+   * Replaces the choices of a list under the lock and returns the updated view.
    *
    * @param {*} key The key of the list.
    * @param {!Array<*>} values The new choices.
+   * @return {{lists: !Object, info: !Object}} Updated lists view.
    */
   function setValues_(key, values) {
-    ListsRepository.saveList(requireList_(key), values);
+    return Lock.withLock(function () {
+      ListsRepository.saveList(requireList_(key), ListsRules.normalizeListValues(values));
+      return listsView_();
+    });
   }
 
   /**
-   * Makes a new list.
+   * Makes a new list under the lock and returns the updated view with its key.
    *
    * @param {*} name Its name.
    * @param {*} kind Its kind; an unknown kind makes a plain list.
-   * @param {*} copyOf The key of a list to copy the choices of, or nothing
-   *     for an empty list.
-   * @return {string} The key of the new list.
+   * @param {*} copyOf The key of a list to copy the choices of, or nothing.
+   * @return {{lists: !Object, info: !Object, key: string}} View and new key.
    */
   function createList_(name, kind, copyOf) {
-    var lists = ListsRepository.readLists();
-    var info = ListsRepository.readListInfo();
-    var cleanName = freeListName_(name, lists, info);
-    var key = freeKey_(cleanName, lists);
-    ListsRepository.saveList(key, copyOf ? lists[requireList_(copyOf)] : []);
-    info[key] = {
-      name: cleanName,
-      kind: Object.values(ListKind).indexOf(kind) === -1 ? ListKind.PLAIN : kind,
-    };
-    ListsRepository.saveListInfo(info);
-    return key;
+    return Lock.withLock(function () {
+      var lists = ListsRepository.readLists();
+      var info = ListsRepository.readListInfo();
+      var cleanName = freeListName_(name, lists, info);
+      var key = freeKey_(cleanName, lists);
+      var raw = copyOf ? lists[requireList_(copyOf)] : [];
+      ListsRepository.saveList(key, ListsRules.normalizeListValues(raw));
+      info[key] = {
+        name: cleanName,
+        kind: Object.values(ListKind).indexOf(kind) === -1 ? ListKind.PLAIN : kind,
+      };
+      ListsRepository.saveListInfo(info);
+      return Object.assign(listsView_(), { key: key });
+    });
   }
 
   /**
-   * Renames a list an admin made.
+   * Renames a list an admin made under the lock and returns the updated view.
    *
    * @param {*} key The key of the list.
    * @param {*} name The new name.
+   * @return {{lists: !Object, info: !Object}} Updated lists view.
    * @throws {ApiError} `list_builtin` for a list that came with the platform.
    */
   function renameList_(key, name) {
-    key = requireList_(key);
-    var info = ListsRepository.readListInfo();
-    if (!info[key])
-      ApiError.fail("list_builtin", "The lists that came with the platform keep their names.");
-    info[key].name = freeListName_(name, ListsRepository.readLists(), info, key);
-    ListsRepository.saveListInfo(info);
+    return Lock.withLock(function () {
+      var target = requireList_(key);
+      var info = ListsRepository.readListInfo();
+      if (!info[target])
+        ApiError.fail("list_builtin", "The lists that came with the platform keep their names.");
+      info[target].name = freeListName_(name, ListsRepository.readLists(), info, target);
+      ListsRepository.saveListInfo(info);
+      return listsView_();
+    });
   }
 
   /**
-   * Deletes a list an admin made, while no form asks it.
+   * Deletes a list an admin made under the lock while no form asks it.
    *
    * @param {*} key The key of the list.
-   * @throws {ApiError} `list_builtin` for a list that came with the platform,
-   *     `list_in_use` while a form asks it.
+   * @return {{lists: !Object, info: !Object}} Updated lists view.
+   * @throws {ApiError} `list_builtin` or `list_in_use`.
    */
   function removeList_(key) {
-    key = requireList_(key);
-    if (!ListsRepository.readListInfo()[key])
-      ApiError.fail("list_builtin", "The lists that came with the platform cannot be deleted.");
-    var users = ListsRepository.formsUsingList(key);
-    if (users.length)
-      ApiError.fail(
-        "list_in_use",
-        "A form still asks this list: " +
-          users
-            .map(function (f) {
-              return f.title;
-            })
-            .join(", ") +
-          ".",
-      );
-    ListsRepository.deleteList(key);
+    return Lock.withLock(function () {
+      var target = requireList_(key);
+      if (!ListsRepository.readListInfo()[target])
+        ApiError.fail("list_builtin", "The lists that came with the platform cannot be deleted.");
+      var users = formsUsingList_(requireHook_("listForms")(), target);
+      if (users.length)
+        ApiError.fail(
+          "list_in_use",
+          "A form still asks this list: " + users.map((f) => f.title).join(", ") + ".",
+        );
+      ListsRepository.deleteList(target);
+      return listsView_();
+    });
   }
 
   return {
+    configure,
     listsView: listsView_,
+    adminLists: adminLists_,
     setValues: setValues_,
     createList: createList_,
     renameList: renameList_,

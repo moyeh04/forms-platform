@@ -10,7 +10,7 @@ var SubmissionsController = (function () {
   function submit(req) {
     var form = FormsService.requireForm(String(req.slug || ""));
     ResponsesRules.assertAcceptingSubmissions(form);
-    var source = KeyBookingService.keyBookingSource(form);
+    var source = FormsBooking.keyBookingSource(form);
     var vform = source ? form : FormsPublic.validationForm(form);
     var data = source
       ? SubmissionsService.keyBookingAnswers(vform, source, req.sourceKey, req.data)
@@ -37,7 +37,7 @@ var SubmissionsController = (function () {
     var locked = SubmissionsService.taskLocked(form);
     var scope = SubmissionsService.editScope(form);
     return {
-      submission: SubmissionsService.publicSubmission(r),
+      submission: ResponsesService.publicSubmission(r),
       transfers: TransfersView.teamTransfers(form, r),
       keyExpires: r.keyExpires,
       canEdit: !!scope,

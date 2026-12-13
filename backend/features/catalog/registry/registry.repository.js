@@ -15,7 +15,7 @@ var RegistryRepository = (function () {
    */
   function registry() {
     var id = Properties.getProp(Constants.PROPS.REGISTRY_ID);
-    return id ? RequestMemo.openById(id) : SpreadsheetApp.getActive();
+    return id ? RequestMemo.openById(id) : SheetStyle.activeSpreadsheet();
   }
 
   /**
@@ -28,12 +28,12 @@ var RegistryRepository = (function () {
     var id = Properties.getProp(Constants.PROPS.ROOT_FOLDER_ID);
     if (id) {
       try {
-        return DriveApp.getFolderById(id);
+        return Drive.getFolderById(id);
       } catch (e) {
         /* recreate below */
       }
     }
-    var f = DriveApp.createFolder(ROOT_FOLDER_NAME_);
+    var f = Drive.createFolder(ROOT_FOLDER_NAME_);
     Properties.setProp(Constants.PROPS.ROOT_FOLDER_ID, f.getId());
     return f;
   }

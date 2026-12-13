@@ -22,12 +22,6 @@ var SheetViewsLayout = (function () {
   /** The colour of the note of an empty view. */
   var EMPTY_INK_ = "#6B5535";
 
-  /** Letters in the Latin alphabet, for A1 column notation. */
-  var ALPHABET_LEN_ = 26;
-
-  /** ASCII code of uppercase A, for A1 column notation. */
-  var CHAR_A_ = 65;
-
   /**
    * Opens a view tab empty, making it when it is missing.
    *
@@ -63,18 +57,6 @@ var SheetViewsLayout = (function () {
   }
 
   /**
-   * Sets the width of each column, from the first one.
-   *
-   * @param {!SpreadsheetApp.Sheet} sh The tab.
-   * @param {!Array<number>} widths The widths, in pixels.
-   */
-  function setWidths(sh, widths) {
-    widths.forEach(function (w, i) {
-      sh.setColumnWidth(i + 1, w);
-    });
-  }
-
-  /**
    * Writes the rows of a view under its header, with their tints.
    *
    * @param {!SpreadsheetApp.Sheet} sh The tab.
@@ -107,23 +89,6 @@ var SheetViewsLayout = (function () {
   }
 
   /**
-   * Converts a 1-based column number to its A1 column letters.
-   *
-   * @param {number} n The 1-based column index.
-   * @return {string} The A1 column letters, such as `A`, `Z` or `AA`.
-   */
-  function colLetter_(n) {
-    var out = "";
-    var cur = n;
-    while (cur > 0) {
-      var rem = (cur - 1) % ALPHABET_LEN_;
-      out = String.fromCharCode(CHAR_A_ + rem) + out;
-      cur = Math.floor((cur - 1) / ALPHABET_LEN_);
-    }
-    return out;
-  }
-
-  /**
    * Builds the A1 range covering all columns of one row block.
    *
    * @param {{start: number, length: number}} b The block.
@@ -131,7 +96,7 @@ var SheetViewsLayout = (function () {
    * @return {string} The A1 notation, such as `A2:D4`.
    */
   function blockRangeA1_(b, cols) {
-    return "A" + b.start + ":" + colLetter_(cols) + (b.start + b.length - 1);
+    return "A" + b.start + ":" + SheetStyle.colLetter(cols) + (b.start + b.length - 1);
   }
 
   /**
@@ -153,7 +118,7 @@ var SheetViewsLayout = (function () {
       true,
       true,
       SheetStyle.PALETTE.grid,
-      SpreadsheetApp.BorderStyle.SOLID,
+      SheetStyle.borderStyle(false),
     );
     if (!blocks.length) return;
     var ranges = blocks.map(function (b) {
@@ -167,7 +132,7 @@ var SheetViewsLayout = (function () {
       false,
       false,
       SheetStyle.PALETTE.ink,
-      SpreadsheetApp.BorderStyle.SOLID_THICK,
+      SheetStyle.borderStyle(true),
     );
   }
 
@@ -240,7 +205,6 @@ var SheetViewsLayout = (function () {
     hyperlink: hyperlink_,
     frameBlocks: frameBlocks_,
     paintHeader: paintHeader_,
-    setWidths,
     writeRows,
     emptyView: emptyView_,
   };

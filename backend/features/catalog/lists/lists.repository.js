@@ -55,13 +55,13 @@ var ListsRepository = (function () {
   function listRows_() {
     return RequestMemo.getTable(LISTS_CACHE_KEY_, function () {
       var rev = SheetCache.readRevision(Constants.PROPS.REV_LISTS);
-      if (!Lock.isLocked()) {
+      if (SheetCache.canCache()) {
         var cached = SheetCache.getVersioned(Constants.CACHE.SC_LISTS, rev);
         if (cached) return cached;
       }
       var sh = listsSheet_();
       var rows = sh ? Table.readTable(sh, COLS_) : [];
-      if (sh && !Lock.isLocked()) {
+      if (sh && SheetCache.canCache()) {
         SheetCache.putLongVersioned(Constants.CACHE.SC_LISTS, Constants.PROPS.REV_LISTS, rev, rows);
       }
       return rows;
@@ -101,7 +101,13 @@ var ListsRepository = (function () {
    * @return {string} The kind; `plain` when nothing names one.
    */
   function listKind_(key, info) {
-    return info?.[key]?.kind || BUILTIN_LIST_KINDS_[key] || "plain";
+    if (info && Object.prototype.hasOwnProperty.call(info, key) && info[key]?.kind) {
+      return info[key].kind;
+    }
+    if (Object.prototype.hasOwnProperty.call(BUILTIN_LIST_KINDS_, key)) {
+      return BUILTIN_LIST_KINDS_[key];
+    }
+    return "plain";
   }
 
   /**
@@ -122,13 +128,13 @@ var ListsRepository = (function () {
   }
 
   /**
-   * Saves the choices of a list, cleaned.
+   * Saves the already-normalized choices of a list.
    *
    * @param {string} key The key of the list.
-   * @param {!Array<*>} values The choices.
+   * @param {!Array<*>} values The cleaned choices.
    */
   function saveList(key, values) {
-    writeListRow_(key, JSON.stringify(ListsRules.normalizeListValues(values)));
+    writeListRow_(key, JSON.stringify(values));
   }
 
   /**
@@ -168,31 +174,6 @@ var ListsRepository = (function () {
     SheetCache.invalidate(Constants.CACHE.SC_LISTS, Constants.PROPS.REV_LISTS);
   }
 
-  /**
-   * Says whether some fields, or the fields inside them, read a list.
-   *
-   * @param {?Array<!Object>} fields The fields.
-   * @param {string} key The key of the list.
-   * @return {boolean} True when one of them reads it.
-   */
-  function fieldsUse_(fields, key) {
-    return (fields || []).some(function (f) {
-      return f.list === key || fieldsUse_(f.fields, key);
-    });
-  }
-
-  /**
-   * Lists the forms whose questions, or member questions, read a list.
-   *
-   * @param {string} key The key of the list.
-   * @return {!Array<!Object>} The forms.
-   */
-  function formsUsingList_(key) {
-    return FormsRepository.readForms().filter(function (f) {
-      return fieldsUse_(f.fields, key);
-    });
-  }
-
   return {
     readLists,
     readListInfo,
@@ -201,7 +182,6 @@ var ListsRepository = (function () {
     saveList,
     BUILTIN_LIST_KINDS: BUILTIN_LIST_KINDS_,
     saveListInfo: saveListInfo_,
-    formsUsingList: formsUsingList_,
     deleteList: deleteList_,
   };
 })();

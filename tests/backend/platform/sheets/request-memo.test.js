@@ -230,14 +230,21 @@ test(
       assert.equal(Properties.getProp("SITE_URL"), "https://old.example");
       Properties.setProp("SITE_URL", "https://new.example");
       Properties.setProp("COUNT", 42);
+      Properties.setProps({ BATCH_A: "one", BATCH_B: 2 });
       assert.equal(Properties.getProp("SITE_URL"), "https://new.example");
       assert.equal(Properties.getProp("COUNT"), "42");
+      assert.equal(Properties.getProp("BATCH_A"), "one");
+      assert.equal(Properties.getProp("BATCH_B"), "2");
       assert.equal(Properties.getAllProps().SITE_URL, "https://new.example");
       Properties.deleteProp("SITE_URL");
       assert.equal(Properties.getProp("SITE_URL"), null);
       assert.equal("SITE_URL" in Properties.getAllProps(), false);
       assert.equal(Properties.getProp("OTHER"), "keep");
-      assert.equal(w.metrics.propsGetAll, 1, "in-place setProp/deleteProp trigger 0 reloads");
+      assert.equal(
+        w.metrics.propsGetAll,
+        1,
+        "in-place setProp/setProps/deleteProp trigger 0 reloads",
+      );
       assert.equal(w.metrics.propsGet, 0);
     });
   },

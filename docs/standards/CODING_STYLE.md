@@ -51,7 +51,7 @@ hook, which stays fast. These sizes are errors too:
 | `import/no-cycle`                        | error                                                            | two modules that need each other                      |
 | `typescript/switch-exhaustiveness-check` | error                                                            | a switch that misses a case of its enum               |
 
-Ten files older than the file limit are exempt from `max-lines` in `.oxlintrc.json` until
+Eight files older than the file limit are exempt from `max-lines` in `.oxlintrc.json` until
 each is split.
 
 Rules turned off, each for a reason, which `.oxlintrc.json` repeats beside the rule:

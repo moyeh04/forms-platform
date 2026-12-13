@@ -1,28 +1,15 @@
 /**
- * Chunked, versioned JSON read-through cache over Apps Script's script cache.
- * Values over `MAX_CHUNK_BYTES_` UTF-8 bytes split across `key:0..n-1` with a
- * manifest `{ __sc: 1, v, chunks }` and `v + ":"` chunk prefixes so concurrent
- * writes never splice generations. Revision helpers pair entries with a
- * monotonic `PropertiesService` counter so unlocked reads never resurrect stale
- * rows after a locked mutation.
+ * Chunked, revision-guarded JSON read-through cache over Apps Script's script
+ * cache. Large values split across `key:0..n-1` with a versioned manifest.
  */
 
 var SheetCache = (function () {
-  /** Default TTL (3 min) and long TTL for trigger-invalidated tables (30 min). */
   var TTL_S_ = 180;
   var LONG_TTL_S_ = 1800;
-
-  /** Maximum UTF-8 bytes per cache entry, well inside Google's 100 KB cap. */
   var MAX_CHUNK_BYTES_ = 85000;
-
-  /** Maximum chunks stored for one logical key. */
   var MAX_CHUNKS_ = 8;
-
-  /** UTF-16 high surrogate code unit bounds. */
   var HIGH_SURROGATE_MIN_ = 0xd800;
   var HIGH_SURROGATE_MAX_ = 0xdbff;
-
-  /** Length of the random generation token attached to chunked payloads. */
   var GEN_LEN_ = 8;
 
   /**
@@ -35,20 +22,8 @@ var SheetCache = (function () {
   }
 
   /**
-   * Moves a cut point back by one unit when it lands inside a surrogate pair.
-   * @param {string} str The full text.
-   * @param {number} start The chunk start index.
-   * @param {number} end The candidate exclusive end index.
-   * @return {number} A safe exclusive end index.
-   */
-  function avoidSurrogate_(str, start, end) {
-    if (end <= start || end >= str.length) return end;
-    var code = str.charCodeAt(end - 1);
-    return code >= HIGH_SURROGATE_MIN_ && code <= HIGH_SURROGATE_MAX_ ? end - 1 : end;
-  }
-
-  /**
-   * Finds the largest end index whose UTF-8 slice fits within `maxBytes`.
+   * Finds the largest end index whose UTF-8 slice fits within `maxBytes`,
+   * stepping back one unit when the cut lands inside a surrogate pair.
    * @param {string} str The full text.
    * @param {number} start The chunk start index.
    * @param {number} maxBytes The per-chunk byte ceiling.
@@ -56,15 +31,18 @@ var SheetCache = (function () {
    */
   function nextCut_(str, start, maxBytes) {
     var hi = Math.min(str.length, start + maxBytes);
-    if (byteLength_(str.slice(start, hi)) <= maxBytes) return avoidSurrogate_(str, start, hi);
-    var lo = start;
-    hi--;
-    while (lo < hi) {
-      var mid = Math.ceil((lo + hi) / 2);
-      if (byteLength_(str.slice(start, mid)) <= maxBytes) lo = mid;
-      else hi = mid - 1;
+    if (byteLength_(str.slice(start, hi)) > maxBytes) {
+      var lo = start;
+      hi--;
+      while (lo < hi) {
+        var mid = Math.ceil((lo + hi) / 2);
+        if (byteLength_(str.slice(start, mid)) <= maxBytes) lo = mid;
+        else hi = mid - 1;
+      }
+      hi = lo;
     }
-    return avoidSurrogate_(str, start, lo);
+    var code = hi > start && hi < str.length ? str.charCodeAt(hi - 1) : 0;
+    return code >= HIGH_SURROGATE_MIN_ && code <= HIGH_SURROGATE_MAX_ ? hi - 1 : hi;
   }
 
   /**
@@ -106,9 +84,7 @@ var SheetCache = (function () {
    * @return {!Array<string>} The chunk keys.
    */
   function chunkKeysRange_(key, from, to) {
-    var keys = [];
-    for (var i = from; i < to; i++) keys.push(key + ":" + i);
-    return keys;
+    return Array.from({ length: to - from }, (_, i) => key + ":" + (from + i));
   }
 
   /**
@@ -135,6 +111,16 @@ var SheetCache = (function () {
   }
 
   /**
+   * Clears a cache entry and returns false for a failed or skipped write.
+   * @param {string} key The cache key.
+   * @return {boolean} Always false.
+   */
+  function failRemove_(key) {
+    remove(key);
+    return false;
+  }
+
+  /**
    * Stores an oversized serialized JSON string across versioned chunks.
    * @param {!CacheService.Cache} cache The script cache.
    * @param {string} key The base cache key.
@@ -147,22 +133,16 @@ var SheetCache = (function () {
     var prefix = gen + ":";
     var bodyMax = MAX_CHUNK_BYTES_ - prefix.length;
     var chunks = byteLength_(str) <= bodyMax * MAX_CHUNKS_ ? splitChunks_(str, bodyMax) : null;
-    if (!chunks) {
-      remove(key);
-      return false;
-    }
-    var batch = {};
-    batch[key] = JSON.stringify({ __sc: 1, v: gen, chunks: chunks.length });
+    if (!chunks) return failRemove_(key);
+    var batch = { [key]: JSON.stringify({ __sc: 1, v: gen, chunks: chunks.length }) };
     for (var i = 0; i < chunks.length; i++) batch[key + ":" + i] = prefix + chunks[i];
     try {
       cache.putAll(batch, seconds);
-      if (chunks.length < MAX_CHUNKS_) {
+      if (chunks.length < MAX_CHUNKS_)
         cache.removeAll(chunkKeysRange_(key, chunks.length, MAX_CHUNKS_));
-      }
       return true;
-    } catch (e) {
-      remove(key);
-      return false;
+    } catch (_e) {
+      return failRemove_(key);
     }
   }
 
@@ -176,28 +156,15 @@ var SheetCache = (function () {
   function putJson(key, value, ttl) {
     var seconds = ttl || TTL_S_;
     var str = JSON.stringify(value);
-    if (typeof str !== "string") {
-      remove(key);
-      return false;
-    }
+    if (typeof str !== "string") return failRemove_(key);
     var cache = CacheService.getScriptCache();
     if (byteLength_(str) > MAX_CHUNK_BYTES_) return putChunked_(cache, key, str, seconds);
     try {
       cache.put(key, str, seconds);
-      cache.removeAll(chunkKeysRange_(key, 0, MAX_CHUNKS_));
       return true;
-    } catch (e) {
-      remove(key);
-      return false;
+    } catch (_e) {
+      return failRemove_(key);
     }
-  }
-
-  /**
-   * Removes a cached entry and all of its chunk keys in one batch call.
-   * @param {string} key The cache key.
-   */
-  function remove(key) {
-    CacheService.getScriptCache().removeAll([key].concat(chunkKeysRange_(key, 0, MAX_CHUNKS_)));
   }
 
   /**
@@ -206,11 +173,16 @@ var SheetCache = (function () {
    */
   function clearAll(keys) {
     if (!keys || !keys.length) return;
-    var all = [];
-    for (var i = 0; i < keys.length; i++) {
-      all = all.concat([keys[i]], chunkKeysRange_(keys[i], 0, MAX_CHUNKS_));
-    }
+    var all = keys.reduce((acc, k) => acc.concat([k], chunkKeysRange_(k, 0, MAX_CHUNKS_)), []);
     CacheService.getScriptCache().removeAll(all);
+  }
+
+  /**
+   * Removes a cached entry and all of its chunk keys in one batch call.
+   * @param {string} key The cache key.
+   */
+  function remove(key) {
+    clearAll([key]);
   }
 
   /**
@@ -243,7 +215,7 @@ var SheetCache = (function () {
    * @return {boolean} True when written.
    */
   function putVersioned(cacheKey, propKey, rev, data) {
-    var live = PropertiesService.getScriptProperties().getProperty(propKey) || "0";
+    var live = Properties.getPropFresh(propKey) || "0";
     return live === rev && putJson(cacheKey, { __sv: 1, r: rev, d: data });
   }
 
@@ -256,7 +228,7 @@ var SheetCache = (function () {
    * @return {boolean} True when written.
    */
   function putLongVersioned(cacheKey, propKey, rev, data) {
-    var live = PropertiesService.getScriptProperties().getProperty(propKey) || "0";
+    var live = Properties.getPropFresh(propKey) || "0";
     return live === rev && putJson(cacheKey, { __sv: 1, r: rev, d: data }, LONG_TTL_S_);
   }
 
@@ -265,7 +237,7 @@ var SheetCache = (function () {
    * @param {string} propKey The `Constants.PROPS.REV_*` key.
    */
   function bumpRevision(propKey) {
-    var live = PropertiesService.getScriptProperties().getProperty(propKey);
+    var live = Properties.getPropFresh(propKey);
     Properties.setProp(propKey, String((parseInt(live || "0", 10) || 0) + 1));
   }
 
@@ -279,11 +251,37 @@ var SheetCache = (function () {
     remove(cacheKey);
   }
 
+  /**
+   * Says whether unlocked read-through caching is safe right now.
+   * @return {boolean} True outside `Lock.withLock`.
+   */
+  function canCache() {
+    return !Lock.isLocked();
+  }
+
+  /** Bumps every registry revision, then clears registry cache keys. */
+  function invalidateRegistry() {
+    var P = Constants.PROPS;
+    var C = Constants.CACHE;
+    var revs = [P.REV_FORMS, P.REV_LISTS, P.REV_CLIENTS, P.REV_SLOTS, P.REV_STATS];
+    try {
+      revs.forEach(bumpRevision);
+    } catch (_e) {
+      /* keep going */
+    }
+    try {
+      clearAll([C.SC_FORMS, C.SC_LISTS, C.SC_CLIENTS]);
+    } catch (_e) {
+      /* revisions already bumped */
+    }
+  }
+
   return {
     TTL_S: TTL_S_,
     LONG_TTL_S: LONG_TTL_S_,
     MAX_CHUNK_BYTES: MAX_CHUNK_BYTES_,
     MAX_CHUNKS: MAX_CHUNKS_,
+    canCache,
     getJson,
     putJson,
     remove,
@@ -294,5 +292,6 @@ var SheetCache = (function () {
     putLongVersioned,
     bumpRevision,
     invalidate,
+    invalidateRegistry,
   };
 })();
