@@ -7,6 +7,7 @@ var TransfersMail = (function () {
     leads: "You now lead your team",
     approved: "Your request was approved",
     rejected: "Your request was rejected",
+    cancelled: "Your team was cancelled",
   };
 
   /**
@@ -72,24 +73,31 @@ var TransfersMail = (function () {
     if (kind === "approved") {
       return [who + " moved to your team " + t.toRef + "."];
     }
+    if (kind === "cancelled") {
+      return [
+        "You moved to team " + t.toRef + ".",
+        "",
+        "Your previous team " +
+          t.fromRef +
+          " was cancelled because nobody was left in it, and its edit key no longer works.",
+      ];
+    }
     return ["Team " + t.fromRef + " kept " + who + ". Your team " + t.toRef + " stays as it is."];
   }
 
   /**
-   * Tells the leader who must answer, or the leader who asked, by email.
-   * The leaders see requests when they open the form with their key, so an
-   * email goes out only when the form switches them on. It never stops the
-   * request.
+   * Sends one transfer email to a given address, ignoring mail errors.
    *
    * @param {!Object} form The form.
    * @param {!Object} t The request.
-   * @param {string} kind `asked`, `leads`, `approved` or `rejected`.
+   * @param {string} kind `asked`, `leads`, `approved`, `rejected`, `cancelled`.
+   * @param {string=} toOverride Optional explicit email address.
    */
-  function mailTransfer_(form, t, kind) {
+  function mailTransfer_(form, t, kind, toOverride) {
     var to;
     try {
       if (form.rules?.transferEmails !== true) return;
-      to = recipient_(form, t, kind);
+      to = toOverride || recipient_(form, t, kind);
       if (!to) return;
       MailApp.sendEmail({
         to: to,
@@ -102,15 +110,20 @@ var TransfersMail = (function () {
   }
 
   /**
-   * Sends the emails after an answer: to the leader who asked, and to the
-   * new leader of a team that was handed over.
+   * Sends the emails after an answer: to the leader who asked, to the new
+   * leader of a handed-over team, or to a moved lone leader whose old team
+   * was cancelled.
    *
    * @param {!Object} form The form.
-   * @param {{transfer: !Object, handed: boolean}} out The answer.
+   * @param {{transfer: !Object, handed: boolean, cancelled: (string|undefined),
+   *     cancelledEmail: (string|undefined)}} out The answer.
    */
   function mailDecision_(form, out) {
     mailTransfer_(form, out.transfer, out.transfer.status);
     if (out.handed) mailTransfer_(form, out.transfer, "leads");
+    if (out.cancelled && out.cancelledEmail) {
+      mailTransfer_(form, out.transfer, "cancelled", out.cancelledEmail);
+    }
   }
 
   return { mailTransfer: mailTransfer_, mailDecision: mailDecision_ };

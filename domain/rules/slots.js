@@ -146,8 +146,11 @@
    */
   function validateSlot(field, raw, ctx) {
     var pick = raw || {};
-    if (!pick.day || !pick.time)
-      return { ok: false, error: field.required === false ? "ok" : "required" };
+    if (!pick.day || !pick.time) {
+      return field.required === false
+        ? { ok: true, value: null }
+        : { ok: false, error: "required" };
+    }
     var ok = (ctx.form?.slots?.days || []).some(
       (d) => d.id === pick.day && (d.times || []).indexOf(pick.time) !== -1,
     );

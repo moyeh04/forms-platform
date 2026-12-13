@@ -67,18 +67,23 @@ var PrintReservations = (function () {
   }
 
   /**
-   * Makes the row of one booking, with its number left empty.
+   * Makes the row of one booking using live parent registration fields and
+   * Drive link when available, with its number left empty.
    *
    * @param {string} time The time of the slot.
    * @param {!Object} r The booking.
-   * @param {boolean} withMembers Whether the tab has a teammates column.
+   * @param {{withMembers: boolean, teamOf: function(!Object): !Object}} opts
+   *     Teammate toggle and parent-team resolver.
    * @return {!Array<*>} The row.
    */
-  function bookingRow_(time, r, withMembers) {
-    var row = ["", time, r.name, r.code, r.title];
-    if (withMembers) {
+  function bookingRow_(time, r, opts) {
+    var behind = opts.teamOf(r);
+    var title = behind.title || r.title || "";
+    var project = behind.link ? SheetViewsLayout.hyperlink(behind.link, title || "Link") : title;
+    var row = ["", time, behind.name, behind.code, project];
+    if (opts.withMembers) {
       row.push(
-        (r.data.members || [])
+        behind.teammates
           .map(function (m) {
             return m.name;
           })
@@ -123,7 +128,7 @@ var PrintReservations = (function () {
       var list = byTime[t] || [];
       if (!list.length && opts.includeEmpty) values.push(emptyRow_(label, cols));
       list.forEach(function (r) {
-        values.push(bookingRow_(label, r, opts.withMembers));
+        values.push(bookingRow_(label, r, opts));
       });
     });
     Object.keys(byTime)
@@ -134,7 +139,7 @@ var PrintReservations = (function () {
       .forEach(function (t) {
         var label = Rules.formatSlotLabel(day, t);
         byTime[t].forEach(function (r) {
-          values.push(bookingRow_(label, r, opts.withMembers));
+          values.push(bookingRow_(label, r, opts));
         });
       });
     values.forEach(function (v, i) {
@@ -177,11 +182,13 @@ var PrintReservations = (function () {
    */
   function printDay(form, dayId, includeEmpty) {
     var day = requireDay_(form, dayId);
-    var withMembers = Rules.fieldByRole(form, "members").enabled !== false;
+    var membersField = Rules.fieldByRole(form, "members");
+    var withMembers = !!(membersField && membersField.enabled !== false);
     var values = dayRows_(day, bookingsByTime_(form, form, dayId), {
       withMembers: withMembers,
       includeEmpty: includeEmpty,
       slots: form.slots,
+      teamOf: KeyBookingService.bookingTeams(form),
     });
     var ss = RequestMemo.openById(form.sheetId);
     var sh = SheetViewsLayout.freshView(ss, PrintLayout.sheetName(day.label));

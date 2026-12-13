@@ -6,7 +6,6 @@
 var SubmissionsService = (function () {
   /**
    * Gives what a student sees of a submission.
-   *
    * @param {!Object} r The submission.
    * @return {!Object} Its ref, status, times and answers.
    */
@@ -24,7 +23,6 @@ var SubmissionsService = (function () {
    * Says whether a task is locked. A task is handed in by its deadline: once
    * the form stops taking answers, a key still opens the task but can no
    * longer change or cancel it. Opening the form again lifts the lock.
-   *
    * @param {!Object} form The form.
    * @return {boolean} True for a task form that is not open.
    */
@@ -34,7 +32,6 @@ var SubmissionsService = (function () {
 
   /**
    * Refuses a change to a locked task.
-   *
    * @param {!Object} form The form.
    * @throws {ApiError} `deadline_passed`.
    */
@@ -51,7 +48,6 @@ var SubmissionsService = (function () {
    * move to another time, since cancelling and booking again does the same.
    * A booking made with a team's key holds that team's answers, so only its
    * slot ever changes.
-   *
    * @param {!Object} form The form.
    * @return {string} `all`, `slot`, or an empty string for nothing.
    */
@@ -66,7 +62,6 @@ var SubmissionsService = (function () {
 
   /**
    * Validates answers and their Drive links.
-   *
    * @param {!Object} vform The form as it validates.
    * @param {?Object} answers The answers as sent.
    * @return {!Object} The cleaned answers.
@@ -81,9 +76,7 @@ var SubmissionsService = (function () {
 
   /**
    * Makes the answers of a booking made with a registration key: they come
-   * from the registration the key opens, and the student only picks the
-   * slot.
-   *
+   * from the registration the key opens, and the student only picks the slot.
    * @param {!Object} vform The booking form as it validates.
    * @param {!Object} source The registration form the key belongs to.
    * @param {*} sourceKey The registration key.
@@ -101,7 +94,6 @@ var SubmissionsService = (function () {
   /**
    * Checks the limits of a new submission. A key booking that repeats a
    * team is told the team has a booking already.
-   *
    * @param {!Object} vform The form as it validates.
    * @param {!Object} data The answers.
    * @param {!Array<!Object>} live The live submissions.
@@ -109,6 +101,12 @@ var SubmissionsService = (function () {
    * @throws {ApiError} When a limit is broken.
    */
   function checkNewLimits_(vform, data, live, keyBooking) {
+    if (keyBooking && KeyBookingSeries.hasSourceBooking(live, data._source)) {
+      ApiError.fail(
+        "already_booked",
+        "Your team already has a booking. Open it with your key to change its time.",
+      );
+    }
     try {
       ResponsesRules.checkLimits(vform, data, live, null);
     } catch (e) {
@@ -123,7 +121,6 @@ var SubmissionsService = (function () {
 
   /**
    * Makes a new submission with its key.
-   *
    * @param {!Object} form The form.
    * @param {!Object} vform The form as it validates.
    * @param {!Object} data The answers.
@@ -246,27 +243,26 @@ var SubmissionsService = (function () {
 
   /**
    * Cancels a live registration: the row stays, marked deleted, without its
-   * key, and its member requests are closed. A team keeps its number, so the
-   * teams after it do not move up. Call it inside Lock.withLock.
+   * key, its member requests are closed, and any child key-bookings are
+   * cancelled too. Call it inside Lock.withLock.
    *
    * @param {!Object} form The form.
    * @param {string} id The id of the registration.
    * @param {string=} keyHash Optional verified key hash to re-check in lock.
-   * @return {?Object} The row, or null when there is no matching live
-   *     registration.
+   * @param {string=} skipTransferId Optional transfer id left open to approve.
+   * @return {?Object} The row, or null when there is no matching registration.
    */
-  function cancelResponse_(form, id, keyHash) {
+  function cancelResponse_(form, id, keyHash, skipTransferId) {
     var rows = ResponsesRepository.readResponses(form);
-    var r = rows.find(function (x) {
-      return x.id === id;
-    });
+    var r = rows.find((x) => x.id === id);
     if (!r || (keyHash !== undefined && r.keyHash !== keyHash)) return null;
     TeamNumbers.keepTeamNumbers(form, rows);
     r.deleted = true;
     r.keyHash = "";
     r.keySeal = "";
     ResponsesRepository.saveResponse(form, r);
-    TransfersService.closeTransfersOf(form, r.id);
+    TransfersService.closeTransfersOf(form, r.id, skipTransferId);
+    KeyBookingSeries.cancelChildBookings(form, r);
     return r;
   }
 

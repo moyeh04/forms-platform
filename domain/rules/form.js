@@ -106,6 +106,20 @@
   }
 
   /**
+   * Lists everyone on a submission except the leader.
+   *
+   * @param {?Object} form The form.
+   * @param {?Object} data The answers.
+   * @return {!Array<{name: string, code: string, phone: string, section:
+   *     string, leader: boolean}>} The teammates.
+   */
+  function teammatesOf(form, data) {
+    return membersOf(form, data).filter(function (m) {
+      return !m.leader;
+    });
+  }
+
+  /**
    * Counts the different people the responses of a form hold: leaders and
    * members, a student code counted once however many responses name it.
    * A person without a code counts each time.
@@ -118,7 +132,8 @@
     var seen = {};
     var n = 0;
     (rows || []).forEach(function (r) {
-      membersOf(form, r.data).forEach(function (m) {
+      var list = Array.isArray(r.teamMembers) ? r.teamMembers : membersOf(form, r.data);
+      list.forEach(function (m) {
         var code = String(m.code || "").trim();
         if (code && seen[code]) return;
         if (code) seen[code] = true;
@@ -175,6 +190,7 @@
     valueByRole: valueByRole,
     driveLinkOf: driveLinkOf,
     membersOf: membersOf,
+    teammatesOf: teammatesOf,
     countPeople: countPeople,
     formState: formState,
   };

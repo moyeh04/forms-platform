@@ -124,6 +124,7 @@
         transfer: t.id,
         approve: approve,
         handover: next ? next.value() : undefined,
+        cancelEmpty: approve && alone ? true : undefined,
       });
       var heir = next ? t.heirs.find((m) => m.code === next.value().leader) : null;
       ui.toast(doneText(t, approve, heir, out), "ok");

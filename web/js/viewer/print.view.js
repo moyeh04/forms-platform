@@ -57,6 +57,9 @@
       return h("td", { class: "mono" }, window.Rules.formatSlotLabel(row || null, text));
     }
     if (col === "link") return h("td", null, linkTo(text));
+    if (col === "title" && row?.titleLink) {
+      return h("td", null, h("a", { href: row.titleLink }, text || "Link"));
+    }
     return h("td", { class: MONO.indexOf(col) !== -1 ? "mono" : null }, text);
   }
 

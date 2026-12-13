@@ -460,3 +460,114 @@ test("Key booking: marks list the team of the registration behind the booking", 
     [9, 10],
   );
 });
+
+test(
+  "Key booking: parent registration Drive link and leader handover flow to " +
+    "every booking consumer and prevent handover double-booking",
+  () => {
+    const w = boot();
+    const teamForm = w.admin({ action: "admin.forms.get", id: w.teams.id }).form;
+    let linkField = teamForm.fields.find((f) => f.type === "drive_link");
+    if (!linkField) {
+      linkField = {
+        id: "project_link",
+        type: "drive_link",
+        role: "link",
+        label: { en: "Project link", ar: "رابط المشروع" },
+        required: false,
+        enabled: true,
+      };
+      teamForm.fields.push(linkField);
+    } else {
+      linkField.enabled = true;
+    }
+    w.admin({
+      action: "admin.forms.update",
+      id: w.teams.id,
+      patch: { fields: teamForm.fields },
+    });
+    const bookForm = w.admin({ action: "admin.forms.get", id: w.form.id }).form;
+    bookForm.fields.find((f) => f.role === "members").enabled = true;
+    w.update({ fields: bookForm.fields });
+
+    assert.equal(w.book(w.keyA, slot(0)).ok, true);
+    const parentSub = w.admin({ action: "admin.submissions", slug: w.teams.slug }).submissions[0];
+    const driveUrl = "https://drive.google.com/drive/folders/1AbCdEfGhIjKlMnOpQrStUvWxYz0123";
+    const nextData = {
+      ...parentSub.data,
+      leader_name: "سارة خالد حسن علي",
+      leader_code: "4230501",
+      title: "Updated Library System",
+      members: [member("أحمد محمد محمود علي", "4230001")],
+      [linkField.id]: driveUrl,
+    };
+    const edited = w.admin({
+      action: "admin.submission.update",
+      slug: w.teams.slug,
+      submissionId: parentSub.id,
+      patch: { data: nextData },
+    });
+    assert.equal(edited.ok, true, JSON.stringify(edited));
+
+    // Same team cannot double-book after leader handover, and bookingTeam finds it
+    assert.equal(w.book(w.keyA, slot(1)).error.code, "already_booked");
+    const teamCheck = w.api({ action: "bookingTeam", slug: w.form.slug, key: w.keyA });
+    assert.equal(teamCheck.booked, true);
+    assert.equal(teamCheck.slot.time, slot(0).time);
+
+    // Admin, Viewer, PrintReservations, PrintMarks, and SheetViewsBookings inherit live data
+    const [adminRow] = w.rows();
+    assert.equal(adminRow.name, "سارة خالد حسن علي");
+    assert.equal(adminRow.code, "4230501");
+    assert.equal(adminRow.title, "Updated Library System");
+    assert.equal(adminRow.parentRef, parentSub.ref);
+    assert.equal(adminRow.link, driveUrl);
+
+    const link = w.admin({
+      action: "admin.clients.create",
+      name: "Instructor",
+      forms: [w.form.slug],
+      withKey: false,
+    });
+    const viewer = w.api({
+      action: "viewer.data",
+      token: link.token,
+      slug: w.form.slug,
+      mode: "all",
+    });
+    assert.equal(viewer.ok, true, JSON.stringify(viewer));
+    assert.equal(viewer.rows[0].name, "سارة خالد حسن علي");
+    assert.equal(viewer.rows[0].title, "Updated Library System");
+    assert.equal(viewer.rows[0].titleLink, driveUrl);
+
+    const printedDay = w.admin({
+      action: "admin.print.reservations",
+      slug: w.form.slug,
+      dayId: "sunday",
+      includeEmpty: false,
+    });
+    assert.equal(printedDay.ok, true);
+    const ss = w.ctx.SpreadsheetApp.openById(w.form.sheetId);
+    const daySh = ss.getSheetByName(printedDay.sheetName);
+    const dayVals = daySh.getRange(4, 1, 1, 7).getValues()[0];
+    assert.equal(dayVals[2], "سارة خالد حسن علي");
+    assert.ok(String(dayVals[4]).includes(driveUrl));
+
+    const printedMarks = w.admin({ action: "admin.print.teamList", slug: w.form.slug });
+    assert.equal(printedMarks.ok, true);
+    const marksSh = ss.getSheetByName(printedMarks.sheetName);
+    const marksRow = marksSh.getRange(4, 1, 1, 7).getValues()[0];
+    assert.ok(String(marksRow[6]).includes("Updated Library System"));
+    assert.ok(String(marksRow[6]).includes(driveUrl));
+
+    // SheetViewsBookings rebuilds with live parent fields & frames column 7 cleanly
+    w.ctx.SheetViewsScheduler.rebuildViews(
+      w.admin({ action: "admin.forms.get", id: w.form.id }).form,
+    );
+    const bookingsSh = ss.getSheetByName("Bookings");
+    const bVals = bookingsSh.getRange(2, 1, 1, 7).getValues()[0];
+    assert.equal(bVals[2], "سارة خالد حسن علي");
+    assert.equal(bVals[6], "أحمد محمد محمود علي");
+    assert.ok(String(bVals[5]).includes(driveUrl));
+  },
+);

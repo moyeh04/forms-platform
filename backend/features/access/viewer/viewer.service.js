@@ -84,11 +84,38 @@ var ViewerService = (function () {
   }
 
   /**
-   * Lists the bookings of a reservation form in day and time order.
-   *
+   * Applies live parent registration values and marks onto one viewer booking row.
+   * @param {!Object} form The reservation form.
+   * @param {!Object} client The private link.
+   * @param {{r: !Object, row: !Object}} it The booking and initial row.
+   * @param {{teamOf: function(!Object): !Object, includeMembers: boolean}} opts Options.
+   * @return {!Object} The stripped viewer row.
+   */
+  function finalizeBookingRow_(form, client, it, opts) {
+    var row = it.row;
+    var behind = opts.teamOf(it.r);
+    var marks = Rules.bookingMarksView(form, behind.team, it.r.mark);
+    ["name", "code", "phone", "email", "title", "level", "section"].forEach(function (k) {
+      row[k] = behind[k];
+    });
+    row.titleLink = behind.link;
+    if (opts.includeMembers) {
+      row.members = behind.teammates
+        .map((m) => m.name)
+        .filter(Boolean)
+        .join(", ");
+    }
+    row.mark = BookingMarksService.linkView(marks, client.hiddenColumns);
+    delete row._order;
+    if (client.hiddenColumns.indexOf("title") !== -1) delete row.titleLink;
+    return ViewerRules.stripHidden(row, client.hiddenColumns);
+  }
+
+  /**
+   * Lists the bookings of a reservation form in day and time order, filtering
+   * by mode before resolving parent registrations and marks.
    * @param {!Object} form The form.
-   * @param {!Object} client The private link, whose hidden columns are left
-   *     out.
+   * @param {!Object} client The private link, whose hidden columns are left out.
    * @param {string} mode `today`, `day` or `all`.
    * @param {string} dayId The day to keep when the mode is `day`.
    * @return {!Array<!Object>} The rows.
@@ -98,35 +125,21 @@ var ViewerService = (function () {
     var today = Time.todayIso();
     var membersField = Rules.fieldByRole(form, "members");
     var includeMembers = !!membersField && membersField.enabled !== false;
-    var teamOf = KeyBookingService.bookingTeams(form);
-    var rows = ResponsesRepository.readResponses(form)
-      .filter(function (r) {
-        return r.slot;
-      })
-      .map(function (r) {
-        var row = reservationRow_(form, r, days, includeMembers);
-        var behind = teamOf(r);
-        var marks = Rules.bookingMarksView(form, behind.team, r.mark);
-        row.titleLink = behind.link;
-        row.mark = BookingMarksService.linkView(marks, client.hiddenColumns);
-        return row;
-      });
-    if (mode === "today")
-      rows = rows.filter(function (r) {
-        return (r.date && r.date === today) || (r.effectiveDate && r.effectiveDate === today);
-      });
-    if (mode === "day")
-      rows = rows.filter(function (r) {
-        return r.dayId === dayId;
-      });
-    rows.sort(function (a, b) {
-      return a._order - b._order;
-    });
-    return rows.map(function (r) {
-      delete r._order;
-      if (client.hiddenColumns.indexOf("title") !== -1) delete r.titleLink;
-      return ViewerRules.stripHidden(r, client.hiddenColumns);
-    });
+    var items = ResponsesRepository.readResponses(form)
+      .filter((r) => r.slot)
+      .map((r) => ({ r: r, row: reservationRow_(form, r, days, includeMembers) }));
+    if (mode === "today") {
+      items = items.filter(
+        (it) =>
+          (it.row.date && it.row.date === today) ||
+          (it.row.effectiveDate && it.row.effectiveDate === today),
+      );
+    }
+    if (mode === "day") items = items.filter((it) => it.row.dayId === dayId);
+    if (!items.length) return [];
+    var opts = { teamOf: KeyBookingService.bookingTeams(form), includeMembers: includeMembers };
+    items.sort((a, b) => a.row._order - b.row._order);
+    return items.map((it) => finalizeBookingRow_(form, client, it, opts));
   }
 
   /**

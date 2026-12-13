@@ -199,3 +199,13 @@ test(
     );
   },
 );
+
+test("Slots: optional empty slot validates as null while required empty fails", () => {
+  const ctx = { form: { slots: { days: [{ id: "sun", times: ["10:00 - 10:30"] }] } } };
+  assert.deepEqual(R.validateSlot({ required: false }, null, ctx), { ok: true, value: null });
+  assert.deepEqual(R.validateSlot({ required: true }, null, ctx), { ok: false, error: "required" });
+  assert.deepEqual(R.validateSlot({ required: true }, { day: "sun", time: "10:00 - 10:30" }, ctx), {
+    ok: true,
+    value: { day: "sun", time: "10:00 - 10:30" },
+  });
+});

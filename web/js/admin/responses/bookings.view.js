@@ -73,11 +73,17 @@
    */
   function bookingRow(form, s, showTeammates, page) {
     var L = R.labelled;
+    var slot = s.data?.slot || {};
     var day = (form.slots?.days || []).find(function (d) {
-      return d.id === s.data.slot.day;
+      return d.id === slot.day;
     });
-    var timeLabel = Rules.formatSlotLabel(day || null, s.data.slot.time);
-    var teammates = (s.data.members || [])
+    var timeLabel = slot.time ? Rules.formatSlotLabel(day || null, slot.time) : "";
+    var mateList = s.data.members?.length
+      ? s.data.members
+      : (s.teamMembers || []).filter(function (m) {
+          return !m.leader;
+        });
+    var teammates = mateList
       .map(function (member) {
         return member.name;
       })

@@ -58,6 +58,7 @@ var TransfersController = (function () {
         by: "admin",
         fromId: "",
         next: req.handover,
+        cancelEmpty: !!req.cancelEmpty,
       });
     });
     ResponsesNotify.afterChange(form);

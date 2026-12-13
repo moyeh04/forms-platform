@@ -91,9 +91,53 @@ var KeyBookingSeries = (function () {
     return SlotsRules.normalizeSlots(nextSlots);
   }
 
+  /**
+   * Says whether a live list already holds a booking for a parent registration.
+   *
+   * @param {!Array<!Object>} live Live bookings on the reservation form.
+   * @param {?Object} sourceMeta `{form, ref}` stored in `data._source`.
+   * @return {boolean} True when that parent registration already has a booking.
+   */
+  function hasSourceBooking_(live, sourceMeta) {
+    if (!sourceMeta?.ref) return false;
+    return live.some(function (r) {
+      var src = r.data?._source;
+      return src?.ref === sourceMeta.ref && (!src.form || src.form === sourceMeta.form);
+    });
+  }
+
+  /**
+   * Cancels live child key-bookings belonging to a cancelled registration and
+   * revokes their booking keys so a deleted team keeps no ghost slot.
+   *
+   * @param {!Object} source The registration form.
+   * @param {!Object} reg The cancelled registration.
+   */
+  function cancelChildBookings_(source, reg) {
+    if (source.type === FormType.RESERVATION || !KeyBookingService.issuesKeys(source)) return;
+    bookingsOf_(source).forEach(function (child) {
+      var changed = false;
+      ResponsesRepository.readResponses(child).forEach(function (b) {
+        var src = b.data?._source;
+        var match = src?.ref
+          ? src.ref === reg.ref && (!src.form || src.form === source.id)
+          : !!reg.code && b.code === reg.code;
+        if (!match) return;
+        b.deleted = true;
+        b.keyHash = "";
+        b.keySeal = "";
+        ResponsesRepository.saveResponse(child, b);
+        changed = true;
+      });
+      if (changed) ResponsesNotify.afterChange(child);
+    });
+  }
+
   return {
     bookingsOf: bookingsOf_,
     nextTitle: nextTitle_,
     nextWeekSlots: nextWeekSlots_,
+    hasSourceBooking: hasSourceBooking_,
+    cancelChildBookings: cancelChildBookings_,
   };
 })();

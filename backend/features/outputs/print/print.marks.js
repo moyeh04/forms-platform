@@ -95,7 +95,7 @@ var PrintMarks = (function () {
       var tints = SheetStyle.PALETTE.groups[g % 2].shades;
       var start = out.values.length + PrintLayout.FIRST_ROW;
       var link = behind.link;
-      var title = b.r.title || "—";
+      var title = behind.title || b.r.title || "—";
       var project = link ? SheetViewsLayout.hyperlink(link, title) : title;
       view.members.forEach(function (m, i) {
         out.values.push([
