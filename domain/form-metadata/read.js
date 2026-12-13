@@ -13,6 +13,9 @@
   /** The oldest academic year offered, counted back from this one. */
   var YEARS_BACK = 6;
 
+  /** Maximum character length of a custom form category. */
+  var MAX_CATEGORY_LENGTH = 48;
+
   /**
    * A term that names its season and the year its academic year starts,
    * such as "Spring 2027", or the academic year, such as "Spring
@@ -130,9 +133,22 @@
     return year ? year[1] + "/" + (parseInt(year[1], 10) + 1) : yearFromTerm(value);
   }
 
+  /**
+   * Cleans an optional form category: trims edges, squashes whitespace, and
+   * caps length at `MAX_CATEGORY_LENGTH`.
+   *
+   * @param {*} value Raw category input.
+   * @return {string} Normalized category, or '' when empty.
+   */
+  function normalizeCategory(value) {
+    return text(value).replace(/\s+/g, " ").slice(0, MAX_CATEGORY_LENGTH).trim();
+  }
+
   var api = {
+    MAX_CATEGORY_LENGTH: MAX_CATEGORY_LENGTH,
     own: own,
     text: text,
+    normalizeCategory: normalizeCategory,
     fieldOf: fieldOf,
     academicYears: academicYears,
     academicYear: academicYear,

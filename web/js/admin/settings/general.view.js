@@ -142,6 +142,7 @@
   function summary(f) {
     return [
       f.title,
+      FormMetadata.category(f.category),
       f.opensAt ? "opens " + when(f.opensAt) : "",
       f.closesAt ? "closes " + when(f.closesAt) : "",
     ]
@@ -175,6 +176,13 @@
       A.metadataEditor(f.type, s.metadata, function (v) {
         Object.assign(s.metadata, v);
       }),
+      A.categoryField(
+        f.category || "",
+        function (v) {
+          f.category = v;
+        },
+        s.res.categories,
+      ),
       A.field(
         "Link name",
         A.text(

@@ -86,6 +86,7 @@
     );
     statusSel.classList.add("toolbar-select");
     statusSel.setAttribute("aria-label", "Filter by status");
+    if (p.parentForm && p.state.bookingTab === "unbooked") statusSel.hidden = true;
     return [search, statusSel];
   }
 
@@ -213,6 +214,37 @@
   }
 
   /**
+   * Draws one number of the stats line.
+   * @param {number} n The number.
+   * @param {string} label What it counts.
+   * @param {!Object=} attrs More attributes.
+   * @return {!Element} The stat.
+   */
+  function stat(n, label, attrs) {
+    return h("span", Object.assign({ class: "stat" }, attrs), h("b", null, String(n)), label);
+  }
+
+  /**
+   * Draws the stats line: total, people, unbooked count, and active statuses.
+   * @param {!Object} p The page.
+   */
+  R.paintStats = function (p) {
+    App.ui.clear(p.stats);
+    var tip = "Leaders and members. A student code is counted once.";
+    p.stats.append(
+      stat(p.all.length, "Total"),
+      stat(Rules.countPeople(p.form, p.all), "People", { title: tip, dataset: { stat: "people" } }),
+    );
+    if (p.parentForm && Array.isArray(p.unbooked)) {
+      p.stats.appendChild(stat(p.unbooked.length, "Not booked", { dataset: { stat: "unbooked" } }));
+    }
+    A.SUB_STATUSES.forEach((st) => {
+      var n = p.all.filter((s) => s.status === st).length;
+      if (n) p.stats.appendChild(stat(n, A.SUB_LABEL[st]));
+    });
+  };
+
+  /**
    * Draws the toolbar of the Responses page.
    * @param {!Object} p The page: form, all, state, paint, reload and filtered.
    * @return {!Element} The toolbar.
@@ -220,6 +252,7 @@
   R.toolbar = function (p) {
     var form = p.form;
     var filterItems = [];
+    if (p.parentForm && Array.isArray(p.unbooked)) filterItems.push(R.bookingSwitch(p));
     if (Rules.progressOn(form)) {
       filterItems.push(
         App.progress.viewSwitch(form.slug, p.state.view, function (v) {

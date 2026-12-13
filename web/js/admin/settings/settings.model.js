@@ -95,6 +95,7 @@
     var patch = {
       title: f.title,
       slug: f.slug,
+      category: FormMetadata.category(f.category),
       opensAt: f.opensAt || "",
       closesAt: f.closesAt || "",
       lang: f.lang,
@@ -122,8 +123,10 @@
    *     page can be saved.
    */
   A.settingsProblem = function (s) {
-    var text = A.questions.problem(s.f);
-    if (text) return { panel: s.questionsPanel, text: text };
+    if (s.questionsPanel) {
+      var text = A.questions.problem(s.f);
+      if (text) return { panel: s.questionsPanel, text: text };
+    }
     var checks = [];
     if (s.size) {
       checks.push(

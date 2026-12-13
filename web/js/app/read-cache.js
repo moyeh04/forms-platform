@@ -1,8 +1,6 @@
 /**
  * Client-side in-memory SWR read cache, in-flight request deduplication,
- * seeding, and scoped write invalidation. Private admin/viewer data stays in
- * memory only (SECURITY.md); `public-cache.model.js` adds public `getForm`
- * `localStorage` SWR on the student page.
+ * seeding, and scoped write invalidation. Private data stays in memory only.
  */
 (function (App) {
   "use strict";
@@ -27,12 +25,12 @@
     "^admin\\.(?:login|keys\\.list|submission\\.key|clients\\.showKey|" +
       "views\\.rebuild|(?:print|download)\\..+)$",
   );
-  var FORM_WRITE = /^admin\.(?:submission\.|progress\.|transfer\.|keys\.|matching\.|marks\.)/;
+  var FORM_WRITE =
+    /^admin\.(?:submission\.|progress\.|transfer\.|keys\.|matching\.|marks\.|bookings\.book)/;
   var VIEWER_FORM_WRITE =
     /^viewer\.(?:marks\.(?:save|config)|review|progress\.mark|team\.acceptSize)$/;
   var PARENT_PROPAGATE = /^admin\.(?:submission\.(?:update|delete)|transfer\.decide)$/;
-  var CLIENT_WRITE = /^admin\.clients\./;
-  var LIST_WRITE = /^admin\.lists\./;
+  var [CLIENT_WRITE, LIST_WRITE] = [/^admin\.clients\./, /^admin\.lists\./];
 
   var mem = Object.create(null);
   var inflight = Object.create(null);

@@ -1,4 +1,11 @@
 {
+ "admin.bookings.bookForTeam": [
+  "bad_pin",
+  "bad_pin",
+  "bad_pin",
+  "form_not_found",
+  "bad_pin"
+ ],
  "admin.bookings.next": [
   "bad_pin",
   "bad_pin",

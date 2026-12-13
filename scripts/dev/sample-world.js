@@ -136,6 +136,7 @@ function seedTeams(world) {
     type: "team_registration",
     title: "Database Team Project Registration Form",
     term: "Fall 2027",
+    category: "Database",
   });
   const teams = [
     leader({
@@ -188,6 +189,7 @@ function seedSeminar(world) {
       type: "reservation",
       title: "Microprocessor Project Seminar",
       term: "Spring 2028",
+      category: "Hardware",
     },
     {
       slots: {
@@ -227,6 +229,7 @@ function seedDiscussion(world, team, registered) {
       type: "reservation",
       title: "Database Project Discussion",
       term: "Fall 2027",
+      category: "Database",
     },
     {
       slots: {
@@ -308,6 +311,7 @@ function seedTasks(world) {
     type: "task_submission",
     title: "Software Engineering Tasks",
     term: "Fall 2027",
+    category: "Software Eng",
   });
   [
     ["Task 1", "application/vnd.google-apps.presentation", "", "k"],

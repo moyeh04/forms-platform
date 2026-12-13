@@ -4,6 +4,7 @@
  */
 
 var SubmissionsService = (function () {
+  var [R, AE] = [Rules, ApiError];
   /**
    * Says whether a task is locked. A task is handed in by its deadline: once
    * the form stops taking answers, a key still opens the task but can no
@@ -12,7 +13,7 @@ var SubmissionsService = (function () {
    * @return {boolean} True for a task form that is not open.
    */
   function taskLocked_(form) {
-    return form.type === FormType.TASK_SUBMISSION && Rules.formState(form) !== "open";
+    return form.type === FormType.TASK_SUBMISSION && R.formState(form) !== "open";
   }
 
   /**
@@ -21,11 +22,9 @@ var SubmissionsService = (function () {
    * @throws {ApiError} `deadline_passed`.
    */
   function assertTaskOpen_(form) {
-    if (taskLocked_(form))
-      ApiError.fail(
-        "deadline_passed",
-        "The deadline has passed, so this task can no longer be changed.",
-      );
+    if (taskLocked_(form)) {
+      AE.fail("deadline_passed", "The deadline has passed, so this task can no longer be changed.");
+    }
   }
 
   /**
@@ -37,7 +36,7 @@ var SubmissionsService = (function () {
    * @return {string} `all`, `slot`, or an empty string for nothing.
    */
   function editScope_(form) {
-    return Rules.editScope(form, !!FormsBooking.keyBookingSource(form));
+    return R.editScope(form, !!FormsBooking.keyBookingSource(form));
   }
 
   /**
@@ -48,8 +47,8 @@ var SubmissionsService = (function () {
    * @throws {ApiError} `invalid` with the error of each answer.
    */
   function checkedAnswers_(vform, answers) {
-    var v = Rules.validateSubmission(vform, answers || {});
-    if (!v.ok) ApiError.fail("invalid", "Some answers need fixing.", v.errors);
+    var v = R.validateSubmission(vform, answers || {});
+    if (!v.ok) AE.fail("invalid", "Some answers need fixing.", v.errors);
     DriveLinks.checkDriveFields(vform, v.data);
     return v.data;
   }
@@ -64,9 +63,10 @@ var SubmissionsService = (function () {
    * @return {!Object} The answers, with `_source` naming the registration.
    */
   function keyBookingAnswers_(vform, source, sourceKey, answers) {
-    var registration = KeyBookingService.registrationByKey(source, sourceKey);
-    var slotField = Rules.fieldByRole(vform, "slot");
-    var data = KeyBookingService.bookingData(vform, source, registration, answers?.[slotField.id]);
+    var kb = KeyBookingService;
+    var registration = kb.registrationByKey(source, sourceKey);
+    var slotField = R.fieldByRole(vform, "slot");
+    var data = kb.bookingData(vform, source, registration, answers && answers[slotField.id]);
     data._source = { form: source.id, ref: registration.ref };
     return data;
   }
@@ -81,20 +81,14 @@ var SubmissionsService = (function () {
    * @throws {ApiError} When a limit is broken.
    */
   function checkNewLimits_(vform, data, live, keyBooking) {
+    var msg = "Your team already has a booking. Open it with your key to change its time.";
     if (keyBooking && KeyBookingSeries.hasSourceBooking(live, data._source)) {
-      ApiError.fail(
-        "already_booked",
-        "Your team already has a booking. Open it with your key to change its time.",
-      );
+      AE.fail("already_booked", msg);
     }
     try {
       ResponsesRules.checkLimits(vform, data, live, { selfId: null, keyBooking: keyBooking });
     } catch (e) {
-      if (keyBooking && e.code === "duplicate")
-        ApiError.fail(
-          "already_booked",
-          "Your team already has a booking. Open it with your key to change its time.",
-        );
+      if (keyBooking && e.code === "duplicate") AE.fail("already_booked", msg);
       throw e;
     }
   }
@@ -108,18 +102,19 @@ var SubmissionsService = (function () {
    * @return {!Object} The submission, not saved yet.
    */
   function newResponse_(form, vform, data, k) {
+    var [rs, ks] = [ResponsesService, KeysService];
     var id = Crypto.uuid();
-    return ResponsesService.applyDerived(vform, {
+    return rs.applyDerived(vform, {
       id: id,
-      ref: ResponsesService.nextRef(form),
+      ref: rs.nextRef(form),
       created: Time.nowIso(),
       status: SubmissionStatus.NEW,
       review: ResponsesReview.defaultReview(form),
       data: data,
       keyHash: k.hash,
-      keyExpires: KeysService.keyExpiry(form),
+      keyExpires: ks.keyExpiry(form),
       deleted: false,
-      keySeal: KeysService.sealKey(form, id, k.key),
+      keySeal: ks.sealKey(form, id, k.key),
     });
   }
 
@@ -135,34 +130,30 @@ var SubmissionsService = (function () {
    * @return {!Object} The id, ref, key, key end and asked transfers.
    */
   function addSubmission_(form, vform, rawData, how) {
+    var [rr, ks, ts] = [ResponsesRepository, KeysService, TransfersService];
     return Lock.withLock(function () {
       var data = how.source
         ? keyBookingAnswers_(vform, how.source, how.sourceKey, rawData)
         : form.type === FormType.RESERVATION
           ? Object.assign({}, rawData, { _manual: true })
           : rawData;
-      var live = ResponsesRepository.readResponses(form);
+      var live = rr.readResponses(form);
       var wants = how.source
         ? []
-        : TransfersService.takeOutTransfers(vform, data, live, {
-            selfId: null,
-            asked: how.transfer,
-          });
+        : ts.takeOutTransfers(vform, data, live, { selfId: null, asked: how.transfer });
       checkNewLimits_(vform, data, live, !!how.source);
-      var k = how.source
-        ? KeysService.bookingKey(vform, live, how.sourceKey)
-        : KeysService.issueKey(vform, live);
+      var k = how.source ? ks.bookingKey(vform, live, how.sourceKey) : ks.issueKey(vform, live);
       var r = newResponse_(form, vform, data, k);
       live.push(r);
       TeamNumbers.keepTeamNumbers(form, live);
-      ResponsesRepository.saveResponse(form, r);
+      rr.saveResponse(form, r);
       return {
         id: r.id,
         ref: r.ref,
         key: form.editKey.enabled ? k.key : "",
         keyExpires: r.keyExpires,
         savedData: data,
-        asked: TransfersService.recordTransfers(form, r, wants),
+        asked: ts.recordTransfers(form, r, wants),
       };
     });
   }
@@ -179,32 +170,38 @@ var SubmissionsService = (function () {
    * @throws {ApiError} `bad_key` when the submission or key is gone.
    */
   function editSubmission_(form, vform, id, change) {
+    var [rr, ts] = [ResponsesRepository, TransfersService];
     var data = Object.assign({}, change.data);
     return Lock.withLock(function () {
-      var live = ResponsesRepository.readResponses(form);
+      var live = rr.readResponses(form);
       var current = live.find((r) => r.id === id);
       if (!current || !change.keyHash || current.keyHash !== change.keyHash) {
-        ApiError.fail("bad_key", "That key is not right.");
+        AE.fail("bad_key", "That key is not right.");
       }
-      if (current.data?._source && !data._source) data._source = current.data._source;
-      if (current.data?._manual && !data._source) data._manual = true;
+      var cd = current.data;
+      if (cd && cd._source && !data._source) data._source = cd._source;
+      if (cd && cd._manual && !data._source) data._manual = true;
       if (
-        current.data?._sizeAccepted &&
-        Rules.membersOf(vform, data).length >= Rules.membersOf(vform, current.data).length
+        cd &&
+        cd._sizeAccepted &&
+        R.membersOf(vform, data).length >= R.membersOf(vform, cd).length
       ) {
-        data._sizeAccepted = current.data._sizeAccepted;
+        data._sizeAccepted = cd._sizeAccepted;
       }
-      var wants = TransfersService.takeOutTransfers(vform, data, live, {
+      var wants = ts.takeOutTransfers(vform, data, live, {
         selfId: current.id,
         asked: change.transfer,
       });
-      var keyBooking = !!(data._source?.ref || FormsBooking.keyBookingSource(form));
+      var keyBooking = !!(
+        (data._source && data._source.ref) ||
+        FormsBooking.keyBookingSource(form)
+      );
       ResponsesRules.checkLimits(vform, data, live, { selfId: current.id, keyBooking: keyBooking });
       current.data = data;
       ResponsesService.applyDerived(vform, current);
-      ResponsesRepository.saveResponse(form, current);
-      TransfersService.closeUnheldFrom(form, current);
-      return TransfersService.recordTransfers(form, current, wants);
+      rr.saveResponse(form, current);
+      ts.closeUnheldFrom(form, current);
+      return ts.recordTransfers(form, current, wants);
     });
   }
 
@@ -246,19 +243,18 @@ var SubmissionsService = (function () {
    * @return {?{row: !Object, changedChildren: !Array<!Object>}} Result or null.
    */
   function cancelResponse_(form, id, keyHash, skipTransferId) {
-    var rows = ResponsesRepository.readResponses(form);
+    var [rr, ks] = [ResponsesRepository, KeysService];
+    var rows = rr.readResponses(form);
     var r = rows.find((x) => x.id === id);
     if (!r || (keyHash !== undefined && (!keyHash || r.keyHash !== keyHash))) return null;
-    var parentKey = r.keySeal ? KeysService.unsealKey(form, r.id, r.keySeal) : "";
-    if (parentKey && r.keyHash && KeysService.keyHash(form, parentKey) !== r.keyHash) {
-      parentKey = "";
-    }
+    var parentKey = r.keySeal ? ks.unsealKey(form, r.id, r.keySeal) : "";
+    if (parentKey && r.keyHash && ks.keyHash(form, parentKey) !== r.keyHash) parentKey = "";
     var sharedCode = !!r.code && rows.some((x) => x.id !== r.id && x.code === r.code);
     TeamNumbers.keepTeamNumbers(form, rows);
     r.deleted = true;
     r.keyHash = "";
     r.keySeal = "";
-    ResponsesRepository.saveResponse(form, r);
+    rr.saveResponse(form, r);
     TransfersService.closeTransfersOf(form, r.id, skipTransferId);
     var changedChildren = KeyBookingSeries.cancelChildBookings(form, r, {
       parentKey: parentKey,

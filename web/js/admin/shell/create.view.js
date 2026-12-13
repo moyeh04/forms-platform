@@ -141,7 +141,10 @@
     A.busy(v.btn, async function () {
       var res = await A.call(
         "admin.forms.create",
-        Object.assign({ type: v.state.type, title: v.state.title }, v.metadata[v.state.type]),
+        Object.assign(
+          { type: v.state.type, title: v.state.title, category: v.state.category },
+          v.metadata[v.state.type],
+        ),
       );
       App.ui.toast("Form created as a draft. Check its settings, then open it.", "ok");
       window.location.hash = "#/f/" + encodeURIComponent(res.form.slug) + "/settings";
@@ -218,6 +221,7 @@
           v.titleError,
         ),
         v.metadataHost,
+        A.categoryField(v.state.category, (val) => (v.state.category = val)),
       ),
     );
   }
@@ -256,7 +260,7 @@
    */
   A.views.create = async function (mount) {
     var v = {
-      state: { type: FormType.TEAM_REGISTRATION, title: "" },
+      state: { type: FormType.TEAM_REGISTRATION, title: "", category: "" },
       metadata: {},
       preview: h("div", { class: "new-preview", "aria-live": "polite" }),
       nextBox: h("ul", { class: "plain-list new-next" }),

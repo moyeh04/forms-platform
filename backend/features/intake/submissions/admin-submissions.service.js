@@ -4,6 +4,8 @@
  */
 
 var AdminSubmissionsService = (function () {
+  var [R, AE] = [Rules, ApiError];
+
   /**
    * Finds a submission among rows.
    *
@@ -13,72 +15,56 @@ var AdminSubmissionsService = (function () {
    * @throws {ApiError} `submission_not_found` when none has the id.
    */
   function requireSubmission_(rows, id) {
-    var r = rows.find(function (x) {
-      return x.id === id;
-    });
-    if (!r) ApiError.fail("submission_not_found", "That submission does not exist.");
+    var r = rows.find((x) => x.id === id);
+    if (!r) AE.fail("submission_not_found", "That submission does not exist.");
     return r;
   }
 
   /**
-   * Copies live parent registration values onto a booking's admin view so
-   * handovers, title edits, and Drive link updates appear everywhere.
+   * Lists the submissions of a form for the admin, with team numbers and live
+   * parent overlays, plus unbooked parent teams for key-booked reservations
+   * using the same single parent-sheet read.
    *
-   * @param {!Object} form The reservation form.
-   * @param {!Object} view The booking view, updated in place.
-   * @param {!Object} behind Resolved parent data from `bookingTeams`.
-   * @param {boolean} noMembers True when the reservation hides teammates.
+   * @param {!Object} form The form.
+   * @param {boolean} includeDeleted True to keep cancelled ones.
+   * @return {{rows: !Array<!Object>, unbooked: ?Array<!Object>, parentForm: ?Object}}
+   *     Submissions and optional unbooked parent teams.
    */
-  function overlayBooking_(form, view, behind, noMembers) {
-    var data = Object.assign({}, view.data);
-    ["name", "code", "phone", "email", "title"].forEach(function (role) {
-      if (!behind[role]) return;
-      view[role] = behind[role];
-      var fd = Rules.fieldByRole(form, role);
-      if (fd) data[fd.id] = behind[role];
+  function adminSubmissions_(form, includeDeleted) {
+    var [kb, ka] = [KeyBookingService, KeyBookingAdmin];
+    var booking = form.type === FormType.RESERVATION;
+    var membersField = booking ? R.fieldByRole(form, "members") : null;
+    var noMembers = booking && !(membersField && membersField.enabled !== false);
+    var idx = booking ? kb.bookingIndex(form) : null;
+    var matchedRefs = Object.create(null);
+    var rows = TeamNumbers.numberedResponses(form, includeDeleted).map((r) => {
+      var view = ResponsesService.adminView(r);
+      if (idx) {
+        var parent = idx.matchParent(r);
+        ka.overlayBooking(form, view, kb.resolvedBooking(form, idx.source, r, parent), noMembers);
+        if (!r.deleted && parent && parent.ref) matchedRefs[parent.ref] = true;
+        var src = r.data && r.data._source;
+        if (!r.deleted && src && src.ref) matchedRefs[src.ref] = true;
+      }
+      return view;
     });
-    if (behind.level && data.level !== undefined) data.level = behind.level;
-    if (behind.section && data.section !== undefined) data.section = behind.section;
-    var linkField =
-      Rules.fieldByRole(form, "link") || (form.fields || []).find((f) => f.type === "drive_link");
-    if (linkField && (behind.parentRef || behind.link)) data[linkField.id] = behind.link;
-    view.link = behind.link;
-    if (behind.parentRef) view.parentRef = behind.parentRef;
-    view.teamMembers = behind.members;
-    view.marks = Rules.bookingMarksView(form, behind.team, view.mark);
-    if (noMembers) {
-      data.members = [];
-      view.members = "";
-    } else if (behind.parentRef) {
-      data.members = behind.teammates;
-      view.members = behind.teammates
-        .map(function (m) {
-          return m.name + " (" + m.code + ")";
-        })
-        .join("; ");
-    }
-    view.data = data;
+    if (!idx || !idx.source) return { rows: rows, unbooked: null, parentForm: null };
+    return {
+      rows: rows,
+      unbooked: ka.unbookedTeams(idx.source, matchedRefs),
+      parentForm: { id: idx.source.id, slug: idx.source.slug, title: idx.source.title },
+    };
   }
 
   /**
    * Lists the submissions of a form for the admin, with their team numbers.
-   * A reservation form with its teammates turned off shows none. A booking
-   * carries the live parent registration fields, project link, and marks.
    *
    * @param {!Object} form The form.
    * @param {boolean} includeDeleted True to keep cancelled ones.
    * @return {!Array<!Object>} The admin views.
    */
   function adminRows_(form, includeDeleted) {
-    var booking = form.type === FormType.RESERVATION;
-    var membersField = booking ? Rules.fieldByRole(form, "members") : null;
-    var noMembers = booking && !(membersField && membersField.enabled !== false);
-    var teamOf = booking ? KeyBookingService.bookingTeams(form) : null;
-    return TeamNumbers.numberedResponses(form, includeDeleted).map(function (r) {
-      var view = ResponsesService.adminView(r);
-      if (teamOf) overlayBooking_(form, view, teamOf(r), noMembers);
-      return view;
-    });
+    return adminSubmissions_(form, includeDeleted).rows;
   }
 
   /**
@@ -90,14 +76,12 @@ var AdminSubmissionsService = (function () {
    * @throws {ApiError} `bad_step` for a step the form does not have.
    */
   function patchReview_(form, r, review) {
-    var steps = form.review?.steps || [];
-    var ids = steps.map(function (s) {
-      return s.id;
+    var steps = (form.review && form.review.steps) || [];
+    var ids = steps.map((s) => s.id);
+    Object.keys(review).forEach((k) => {
+      if (ids.indexOf(k) === -1) AE.fail("bad_step", "Unknown review step.");
     });
-    Object.keys(review).forEach(function (k) {
-      if (ids.indexOf(k) === -1) ApiError.fail("bad_step", "Unknown review step.");
-    });
-    steps.forEach(function (s) {
+    steps.forEach((s) => {
       if (review[s.id] !== undefined) ResponsesReview.setReviewStep(form, r, s.id, review[s.id]);
     });
   }
@@ -111,7 +95,7 @@ var AdminSubmissionsService = (function () {
    */
   function patchStatus_(r, status) {
     if (ResponsesRepository.SUBMISSION_STATUSES.indexOf(status) === -1)
-      ApiError.fail("bad_status", "Unknown status.");
+      AE.fail("bad_status", "Unknown status.");
     r.status = status;
   }
 
@@ -125,14 +109,26 @@ var AdminSubmissionsService = (function () {
    * @throws {ApiError} `invalid`, or a broken limit.
    */
   function patchData_(vform, r, answers, live) {
-    var v = Rules.validateSubmission(vform, answers);
-    if (!v.ok) ApiError.fail("invalid", "Some answers need fixing.", v.errors);
-    if (r.data?._source) v.data._source = r.data._source;
-    if (r.data?._manual && !v.data._source) v.data._manual = true;
-    if (r.data?._sizeAccepted) v.data._sizeAccepted = r.data._sizeAccepted;
-    var keyBooking = !!(v.data._source?.ref || FormsBooking.keyBookingSource(vform));
-    ResponsesRules.checkLimits(vform, v.data, live, { selfId: r.id, keyBooking: keyBooking });
-    r.data = v.data;
+    var slotField = vform.type === FormType.RESERVATION ? R.fieldByRole(vform, "slot") : null;
+    var keys = Object.keys(answers || {});
+    var slotMove = !!(slotField && keys.length === 1 && keys[0] === slotField.id);
+    var nextData;
+    if (slotMove) {
+      nextData = KeyBookingService.movedBooking(vform, r.data, answers);
+    } else {
+      var v = R.validateSubmission(vform, answers);
+      if (!v.ok) AE.fail("invalid", "Some answers need fixing.", v.errors);
+      nextData = v.data;
+      if (r.data && r.data._source) nextData._source = r.data._source;
+      if (r.data && r.data._manual && !nextData._source) nextData._manual = true;
+      if (r.data && r.data._sizeAccepted) nextData._sizeAccepted = r.data._sizeAccepted;
+    }
+    var keyBooking = !!(
+      (nextData._source && nextData._source.ref) ||
+      FormsBooking.keyBookingSource(vform)
+    );
+    ResponsesRules.checkLimits(vform, nextData, live, { selfId: r.id, keyBooking: keyBooking });
+    r.data = nextData;
     ResponsesService.applyDerived(vform, r);
   }
 
@@ -149,13 +145,14 @@ var AdminSubmissionsService = (function () {
    *     `invalid`.
    */
   function patchSubmission_(form, vform, id, patch) {
+    var rr = ResponsesRepository;
     return Lock.withLock(function () {
-      var live = ResponsesRepository.readResponses(form);
+      var live = rr.readResponses(form);
       var r = requireSubmission_(live, id);
       if (patch.review) patchReview_(form, r, patch.review);
       if (patch.status !== undefined) patchStatus_(r, patch.status);
       if (patch.data) patchData_(vform, r, patch.data, live);
-      ResponsesRepository.saveResponse(form, r);
+      rr.saveResponse(form, r);
       if (patch.data) TransfersService.closeUnheldFrom(form, r);
       return !!patch.data;
     });
@@ -169,14 +166,15 @@ var AdminSubmissionsService = (function () {
    * @return {{key: string, keyExpires: string, ref: string}} The new key.
    */
   function resetKey_(form, id) {
+    var [rr, ks] = [ResponsesRepository, KeysService];
     return Lock.withLock(function () {
-      var rows = ResponsesRepository.readResponses(form);
+      var rows = rr.readResponses(form);
       var r = requireSubmission_(rows, id);
-      var k = KeysService.issueKey(form, rows);
+      var k = ks.issueKey(form, rows);
       r.keyHash = k.hash;
-      r.keySeal = KeysService.sealKey(form, r.id, k.key);
-      r.keyExpires = KeysService.keyExpiry(form);
-      ResponsesRepository.saveResponse(form, r);
+      r.keySeal = ks.sealKey(form, r.id, k.key);
+      r.keyExpires = ks.keyExpiry(form);
+      rr.saveResponse(form, r);
       return { key: k.key, keyExpires: r.keyExpires, ref: r.ref };
     });
   }
@@ -192,23 +190,21 @@ var AdminSubmissionsService = (function () {
    *     sealed.
    */
   function shownKey_(form, id) {
+    var ks = KeysService;
     var r = requireSubmission_(ResponsesRepository.readResponses(form), id);
-    var key = KeysService.unsealKey(form, r.id, r.keySeal);
-    if (!key || KeysService.keyHash(form, key) !== r.keyHash)
-      ApiError.fail(
+    var key = ks.unsealKey(form, r.id, r.keySeal);
+    if (!key || ks.keyHash(form, key) !== r.keyHash) {
+      AE.fail(
         "key_unknown",
         "This key was issued before keys could be shown. " +
           "Reset it to give the student a new one you can see.",
       );
-    return {
-      key: key,
-      keyExpires: r.keyExpires,
-      ref: r.ref,
-      expired: KeysService.keyExpired(r),
-    };
+    }
+    return { key: key, keyExpires: r.keyExpires, ref: r.ref, expired: ks.keyExpired(r) };
   }
 
   return {
+    adminSubmissions: adminSubmissions_,
     adminRows: adminRows_,
     patchSubmission: patchSubmission_,
     resetKey: resetKey_,

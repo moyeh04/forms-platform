@@ -395,3 +395,69 @@ test("Router: signing out closes any open confirmation dialog over the login scr
   assert.equal(p.$("dialog.dialog[open]"), null, "no confirmation dialog lingers over login");
   assert.ok(p.$("#pin"), "login screen is rendered");
 });
+
+test(
+  "Categories: filters dashboard pills, toggles Category/Status grouping, " +
+    "moves form category, and saves via create and setup",
+  async () => {
+    const w = boot();
+    const db = w.make("team_registration", "DB Projects", { category: "Database" });
+    const hw = w.make("task_submission", "HW Lab", { category: "Hardware" });
+    const gen = w.make("whatsapp_registration", "Groups");
+
+    const p = await openAdmin(w);
+    assert.deepEqual(
+      p.$$(".form-group").map((g) => g.dataset.category),
+      ["Database", "Hardware", "general"],
+      "defaults to Category grouping when categorized forms exist",
+    );
+    assert.deepEqual(
+      p.$$(".cat-pills button").map((b) => b.textContent),
+      ["All (3)", "Database (1)", "Hardware (1)", "General (1)"],
+    );
+
+    // Filter by category pill and switch grouping mode to Status.
+    p.click('.cat-pills button[data-category="Database"]');
+    assert.deepEqual(
+      p.$$(".card").map((c) => c.dataset.slug),
+      [db.slug],
+    );
+    p.click('[name="cat-all"]');
+    p.click('[name="group-status"]');
+    assert.deepEqual(
+      p.$$(".form-group").map((g) => g.dataset.status),
+      ["open"],
+    );
+    p.click('[name="group-category"]');
+
+    // Move uncategorized form into a new category in place via More menu.
+    const genCard = p.$(`.card[data-slug="${gen.slug}"]`);
+    p.click(p.$('[name="move-category"]', genCard));
+    await settle(2);
+    p.type('[name="move-category-input"]', "Software Eng");
+    p.click('dialog[open] [name="save-category"]');
+    await settle(12);
+    assert.equal(w.admin({ action: "admin.forms.get", id: gen.id }).form.category, "Software Eng");
+    assert.deepEqual(
+      p.$$(".form-group").map((g) => g.dataset.category),
+      ["Database", "Hardware", "Software Eng"],
+    );
+
+    // New form creates with a category, and Setup edits it.
+    const create = await openAdmin(w, "#/new");
+    create.type('[name="title"]', "Networks Lab");
+    create.type('[name="category"]', "Networks");
+    create.click('[name="create"]');
+    await settle(12);
+    const made = w
+      .admin({ action: "admin.forms.list" })
+      .forms.find((f) => f.title === "Networks Lab");
+    assert.equal(made.category, "Networks");
+
+    const setup = await openAdmin(w, `#/f/${hw.slug}/settings`);
+    setup.type('[name="category"]', "Systems");
+    setup.click('[name="save"]');
+    await settle(12);
+    assert.equal(w.admin({ action: "admin.forms.get", id: hw.id }).form.category, "Systems");
+  },
+);

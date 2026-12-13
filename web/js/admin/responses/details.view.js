@@ -9,7 +9,6 @@
   var R = A.responses;
   var ui = App.ui;
   var h = ui.h;
-  var toast = ui.toast;
 
   /** Where the key rows go: after the reference and the date sent. */
   var KEY_ROWS_AT = 4;
@@ -160,8 +159,7 @@
   }
 
   /**
-   * Deletes the submission after a confirmation, patching the Responses page
-   * in place when available.
+   * Cancels the submission after a domain-specific confirmation.
    *
    * @param {!Object} form The form.
    * @param {!Object} s The submission.
@@ -171,24 +169,22 @@
    */
   async function remove(form, s, page, close) {
     close();
-    var ok = await ui.confirm({
-      title: "Delete " + s.ref + "?",
-      body:
-        "This frees its code" +
-        (s.slot ? " and its slot" : "") +
-        " so the team can register again.",
-      confirmText: "Delete",
-      danger: true,
-    });
-    if (!ok) return false;
-    await A.call("admin.submission.delete", {
-      slug: form.slug,
-      submissionId: s.id,
-    });
-    toast("Deleted", "ok");
-    if (typeof page === "function") page();
-    else if (page?.onDelete) page.onDelete(s);
-    else if (page?.reload) page.reload();
+    await R.cancelSubmission(form, s, page);
+    return false;
+  }
+
+  /**
+   * Closes Details and opens the Move slot dialog for a booking.
+   *
+   * @param {!Object} form Reservation form.
+   * @param {!Object} s Booking submission.
+   * @param {(!Object|function())} page Responses page state or reload callback.
+   * @param {function()} close Closes the Details dialog.
+   * @return {boolean} False, as Details is already closed.
+   */
+  function openMove(form, s, page, close) {
+    close();
+    R.moveSlot(form, s, page);
     return false;
   }
 
@@ -208,25 +204,33 @@
       return h("div", { class: "row" }, A.field(st.label.en, R.reviewSelect(form, s, st, cb)));
     });
     var body = h("div", { class: "detail" }, h("dl", null, rows), steps);
-    A.modal(
-      "Registration " + s.ref,
-      body,
-      [
-        {
-          text: "Reset key",
-          kind: "quiet",
-          lead: true,
-          onclick: resetKey.bind(null, form, s, key),
-        },
-        {
-          text: "Delete",
-          kind: "danger",
-          lead: true,
-          onclick: remove.bind(null, form, s, page),
-        },
-        { text: "Close", kind: "quiet" },
-      ],
-      { size: "md" },
+    var actions = [
+      {
+        text: "Reset key",
+        kind: "quiet",
+        lead: true,
+        onclick: resetKey.bind(null, form, s, key),
+      },
+    ];
+    if (form.type === FormType.RESERVATION && (form.slots?.days || []).length) {
+      actions.push({
+        text: "Move slot",
+        kind: "quiet",
+        lead: true,
+        name: "move-slot",
+        onclick: openMove.bind(null, form, s, page),
+      });
+    }
+    actions.push(
+      {
+        text: R.cancelCopy(form).action,
+        kind: "danger",
+        lead: true,
+        name: "cancel-submission",
+        onclick: remove.bind(null, form, s, page),
+      },
+      { text: "Close", kind: "quiet" },
     );
+    A.modal("Registration " + s.ref, body, actions, { size: "md" });
   };
 })(window.App);

@@ -7,7 +7,7 @@ var ViewerService = (function () {
   var UNKNOWN_DAY_ = 999;
   /** The sort weight of one day, larger than the number of times a day has. */
   var DAY_WEIGHT_ = 1000;
-  var R = Rules;
+  var [R, AE] = [Rules, ApiError];
 
   /**
    * Says whether `client` is allowed to read live data of `form`.
@@ -43,7 +43,7 @@ var ViewerService = (function () {
   function requireClientForm_(client, slug) {
     var form = FormsService.requireForm(String(slug || ""));
     if (!clientCanSee_(client, form)) {
-      ApiError.fail("forbidden", "You do not have access to this form.");
+      AE.fail("forbidden", "You do not have access to this form.");
     }
     return form;
   }

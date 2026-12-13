@@ -134,7 +134,17 @@
       cols.teammates ? L("Teammates", teammatesCell(mateList)) : null,
       cols.marks ? L("Mark", markCell(form, s, { day, time: timeLabel, page })) : null,
       L("Status", h("td", { class: "col-status" }, R.statusSelect(form, s, page?.onStatusChange))),
-      h("td", { class: "col-actions" }, R.detailsButton(form, s, page)),
+      h(
+        "td",
+        { class: "col-actions" },
+        h(
+          "div",
+          { class: "row-actions" },
+          R.detailsButton(form, s, page),
+          R.moveButton(form, s, page),
+          R.cancelButton(form, s, page),
+        ),
+      ),
     );
   }
 

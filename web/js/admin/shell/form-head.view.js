@@ -28,7 +28,12 @@
    * @return {!Element} Navigation bar.
    */
   A.formTabs = function (form, active, pick, alerts) {
-    var ids = A.FORM_TABS.filter((id) => id !== "timetable" || form.type === FormType.RESERVATION);
+    var linked = form.type === FormType.RESERVATION && !!form.keyBooking?.enabled;
+    var ids = A.FORM_TABS.filter(
+      (id) =>
+        (id !== "timetable" || form.type === FormType.RESERVATION) &&
+        !(linked && id === "questions"),
+    );
     return h(
       "nav",
       { class: "form-tabs", "aria-label": "Parts of this form" },
@@ -179,22 +184,13 @@
   }
 
   /**
-   * Lists the items of a form's More menu.
+   * Builds the Rebuild sheet menu item.
    * @param {!Object} f Active form.
-   * @param {!Element} more Parent `<details>` closed on pick.
-   * @param {function()=} afterDelete Optional callback after form deletion.
-   * @return {!Array<?Element>} Menu items.
+   * @param {!Element} more Parent `<details>` closed after rebuild.
+   * @return {!Element} Menu item button.
    */
-  function moreItems(f, more, afterDelete) {
-    var sheet = f.sheetUrl
-      ? h(
-          "a",
-          { role: "menuitem", href: f.sheetUrl, target: "_blank", rel: "noopener" },
-          icon("task", SIZE.MENU),
-          "Open Google Sheet",
-        )
-      : null;
-    var rebuild = menuItem(
+  function rebuildItem(f, more) {
+    return menuItem(
       {
         name: "rebuild",
         title:
@@ -210,30 +206,48 @@
       "refresh",
       "Rebuild sheet",
     );
-    var duplicate = menuItem(
-      {
-        onclick: () => {
-          more.open = false;
-          A.duplicateForm(f);
+  }
+
+  /**
+   * Lists the items of a form's More menu.
+   * @param {!Object} f Active form.
+   * @param {!Element} more Parent `<details>` closed on pick.
+   * @param {function()=} afterDelete Optional callback after form deletion.
+   * @return {!Array<?Element>} Menu items.
+   */
+  function moreItems(f, more, afterDelete) {
+    var sheet = f.sheetUrl
+      ? h(
+          "a",
+          { role: "menuitem", href: f.sheetUrl, target: "_blank", rel: "noopener" },
+          icon("task", SIZE.MENU),
+          "Open Google Sheet",
+        )
+      : null;
+    return [
+      sheet,
+      rebuildItem(f, more),
+      menuItem(
+        { name: "move-category", onclick: () => ((more.open = false), A.moveCategory(f)) },
+        "edit",
+        "Move to category...",
+      ),
+      menuItem(
+        { onclick: () => ((more.open = false), A.duplicateForm(f)) },
+        "copy",
+        "Duplicate for a new term",
+      ),
+      menuItem(
+        {
+          class: "danger",
+          name: "delete-form",
+          "aria-label": "Delete " + f.title,
+          onclick: () => ((more.open = false), A.deleteForm(f, afterDelete)),
         },
-      },
-      "copy",
-      "Duplicate for a new term",
-    );
-    var remove = menuItem(
-      {
-        class: "danger",
-        name: "delete-form",
-        "aria-label": "Delete " + f.title,
-        onclick: () => {
-          more.open = false;
-          A.deleteForm(f, afterDelete);
-        },
-      },
-      "trash",
-      "Delete form",
-    );
-    return [sheet, rebuild, duplicate, remove];
+        "trash",
+        "Delete form",
+      ),
+    ];
   }
 
   /**

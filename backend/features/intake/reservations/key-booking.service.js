@@ -4,6 +4,9 @@
  */
 
 var KeyBookingService = (function () {
+  var [R, AE, J] = [Rules, ApiError, Json];
+  var ROLE_KEYS_ = ["name", "code", "phone", "email", "title"];
+
   /**
    * Finds the form whose keys open a reservation, or fails.
    * @param {!Object} form The form.
@@ -12,13 +15,12 @@ var KeyBookingService = (function () {
    */
   function requireKeyBookingSource_(form) {
     var source = FormsBooking.keyBookingSource(form);
-    if (!source) ApiError.fail("key_booking_off", "This form is not booked with a key.");
+    if (!source) AE.fail("key_booking_off", "This form is not booked with a key.");
     return source;
   }
 
   /**
-   * Finds the registration a key opens. A registration key stays valid for
-   * booking after it has expired for editing.
+   * Finds the registration a key opens (expired keys still book).
    * @param {!Object} source The registration form.
    * @param {*} key The key.
    * @return {!Object} The registration.
@@ -28,8 +30,7 @@ var KeyBookingService = (function () {
   }
 
   /**
-   * Finds the question of the registration form matching a booking question
-   * by id+type or role+type.
+   * Finds the registration question matching a booking question by id or role.
    * @param {!Object} source The registration form.
    * @param {!Object} f The booking question.
    * @return {?Object} The question, or null.
@@ -42,21 +43,20 @@ var KeyBookingService = (function () {
   }
 
   /**
-   * Makes the answers of a booking: every question the two forms share is
-   * copied from the registration. Only the slot is new.
+   * Copies shared registration answers onto a booking and validates its slot.
    * @param {!Object} form The booking form.
    * @param {!Object} source The registration form.
    * @param {!Object} row The registration.
-   * @param {*} slot The slot the student picked.
+   * @param {*} slot The slot picked.
    * @return {!Object} The answers.
    */
   function bookingData_(form, source, row, slot) {
     var data = {};
-    (form.fields || []).forEach(function (f) {
+    (form.fields || []).forEach((f) => {
       if (f.enabled === false || f.role === "slot") return;
       var from = sharedField_(source, f);
       var value = from ? row.data[from.id] : undefined;
-      if (value !== undefined && value !== "") data[f.id] = Json.clone(value);
+      if (value !== undefined && value !== "") data[f.id] = J.clone(value);
     });
     return withSlot_(form, data, slot);
   }
@@ -70,51 +70,47 @@ var KeyBookingService = (function () {
    * @throws {ApiError} `invalid` when the slot is not right.
    */
   function withSlot_(form, data, slot) {
-    var slotField = Rules.fieldByRole(form, "slot");
-    var checked = Rules.validateField(slotField, slot, { form: form });
-    var errors = {};
+    var slotField = R.fieldByRole(form, "slot");
+    var checked = R.validateField(slotField, slot, { form: form });
     if (!checked.ok) {
+      var errors = {};
       errors[slotField.id] = { error: checked.error };
-      ApiError.fail("invalid", "Some answers need fixing.", errors);
+      AE.fail("invalid", "Some answers need fixing.", errors);
     }
     data[slotField.id] = checked.value;
     return data;
   }
 
   /**
-   * Gives the saved answers of a booking with the slot from `typed`;
-   * anything else that was typed is ignored.
+   * Keeps saved answers of a booking and replaces only the slot from `typed`.
    * @param {!Object} form The booking form.
    * @param {!Object} saved The saved answers.
    * @param {!Object} typed The answers as sent.
    * @return {!Object} The answers with the new slot.
    */
   function movedBooking_(form, saved, typed) {
-    return withSlot_(form, Json.clone(saved), typed[Rules.fieldByRole(form, "slot").id]);
+    return withSlot_(form, J.clone(saved), typed[R.fieldByRole(form, "slot").id]);
   }
 
   /**
-   * Gives what the student sees before booking, to confirm the key is
-   * theirs: names, no contact details.
+   * Builds the public team preview shown before booking (names, no contact details).
    * @param {!Object} source The registration form.
    * @param {!Object} row The registration.
    * @return {!Object} The ref, leader, code, title, size and teammates.
    */
   function teamPreview_(source, row) {
-    var members = Rules.membersOf(source, row.data);
     return {
       ref: row.ref,
-      leader: String(Rules.valueByRole(source, row.data, "name") || ""),
-      code: String(Rules.valueByRole(source, row.data, "code") || ""),
-      title: String(Rules.valueByRole(source, row.data, "title") || ""),
-      size: members.length,
-      teammates: Rules.teammatesOf(source, row.data).map((m) => String(m.name)),
+      leader: String(R.valueByRole(source, row.data, "name") || ""),
+      code: String(R.valueByRole(source, row.data, "code") || ""),
+      title: String(R.valueByRole(source, row.data, "title") || ""),
+      size: R.membersOf(source, row.data).length,
+      teammates: R.teammatesOf(source, row.data).map((m) => String(m.name)),
     };
   }
 
   /**
-   * Says whether a booking belongs to a parent registration, matching first
-   * by stored `data._source.ref` and falling back to leader code on legacy rows.
+   * Says whether a booking belongs to a parent registration (`_source.ref` first).
    * @param {!Object} booking The booking row.
    * @param {!Object} source The parent registration form.
    * @param {!Object} reg The parent registration row.
@@ -122,72 +118,52 @@ var KeyBookingService = (function () {
    * @return {boolean} True when the booking belongs to `reg`.
    */
   function bookingMatchesParent_(booking, source, reg, codeField) {
-    var src = booking.data?._source;
-    if (src?.ref) {
-      return src.ref === reg.ref && (!src.form || src.form === source.id);
-    }
-    if (booking.data?._manual) return false;
-    var regCode = String(Rules.valueByRole(source, reg.data, "code") || "");
-    var rowCode = String((codeField ? booking.data[codeField.id] : "") || booking.code || "");
+    var d = booking.data;
+    var src = d && d._source;
+    if (src && src.ref) return src.ref === reg.ref && (!src.form || src.form === source.id);
+    if (d && d._manual) return false;
+    var regCode = String(R.valueByRole(source, reg.data, "code") || "");
+    var rowCode = String((codeField ? d[codeField.id] : "") || booking.code || "");
     return !!(regCode && rowCode === regCode);
   }
 
   /**
-   * Says what the student sees after typing a registration key: the team,
-   * and its booking when it has one (matched by `_source.ref`, surviving
-   * leader handovers).
+   * Resolves the team preview and existing booking for a registration key.
    * @param {!Object} form The booking form.
    * @param {*} key The registration key.
-   * @return {!Object} The team, whether it is booked, and its slot and
-   *     whether it may move.
+   * @return {!Object} The team, whether it is booked, its slot and `canMove`.
    */
   function bookingTeam_(form, key) {
     var source = requireKeyBookingSource_(form);
     var row = registrationByKey_(source, key);
-    var code = Rules.fieldByRole(form, "code");
-    var booking = ResponsesRepository.readResponses(form).find(function (r) {
-      return bookingMatchesParent_(r, source, row, code);
-    });
+    var code = R.fieldByRole(form, "code");
+    var booking = ResponsesRepository.readResponses(form).find((r) =>
+      bookingMatchesParent_(r, source, row, code),
+    );
     var out = { team: teamPreview_(source, row), booked: !!booking };
-    // The team's own time, so the page can show it beside the way to change it.
     if (booking) {
-      out.slot = booking.data[Rules.fieldByRole(form, "slot").id] || null;
-      out.canMove = Rules.editScope(form, true) === "slot";
+      out.slot = booking.data[R.fieldByRole(form, "slot").id] || null;
+      out.canMove = R.editScope(form, true) === "slot";
     }
     return out;
   }
 
   /**
-   * Reads one role field from the live parent registration, falling back to
-   * the booking row's own stored value.
-   * @param {?Object} source The parent registration form, or null.
-   * @param {?Object} parent The matched parent registration, or null.
-   * @param {!Object} r The booking row.
-   * @param {string} role Role key (`name`, `code`, `phone`, `email`, `title`).
-   * @return {string} The resolved text value.
-   */
-  function pickRole_(source, parent, r, role) {
-    var live = parent ? Rules.valueByRole(source, parent.data, role) : "";
-    return String(live || r[role] || "");
-  }
-
-  /**
-   * Says whether a form defines a Drive link field by role or type.
+   * Returns a form's Drive link field by role or type, or null.
    * @param {?Object} form The form.
    * @return {?Object} The Drive link field, or null.
    */
   function linkFieldOf_(form) {
     if (!form) return null;
     return (
-      Rules.fieldByRole(form, "link") ||
+      R.fieldByRole(form, "link") ||
       (form.fields || []).find((f) => f.type === "drive_link") ||
       null
     );
   }
 
   /**
-   * Builds the live resolved view of a booking from its parent registration
-   * (when present) and its own answers as fallback.
+   * Builds the live resolved view of a booking from its parent registration.
    * @param {!Object} form The reservation form.
    * @param {?Object} source The parent registration form, or null.
    * @param {!Object} r The booking row.
@@ -198,10 +174,8 @@ var KeyBookingService = (function () {
     var pData = parent ? parent.data : {};
     var rData = r.data || {};
     var team = parent ? { form: source, data: pData } : { form: form, data: rData };
-    var parentLink = parent
-      ? Rules.safeHttpUrl(parent.link) || Rules.driveLinkOf(source, pData)
-      : "";
-    var ownLink = Rules.safeHttpUrl(r.link) || Rules.driveLinkOf(form, rData);
+    var parentLink = parent ? R.safeHttpUrl(parent.link) || R.driveLinkOf(source, pData) : "";
+    var ownLink = R.safeHttpUrl(r.link) || R.driveLinkOf(form, rData);
     var link = parent ? (linkFieldOf_(source) ? parentLink : parentLink || ownLink) : ownLink;
     var out = {
       parentRef: parent ? parent.ref : (rData._source && rData._source.ref) || "",
@@ -209,50 +183,80 @@ var KeyBookingService = (function () {
       level: String(pData.level || rData.level || ""),
       section: String(pData.section || rData.section || ""),
       team: team,
-      members: Rules.membersOf(team.form, team.data),
-      teammates: Rules.teammatesOf(team.form, team.data),
+      members: R.membersOf(team.form, team.data),
+      teammates: R.teammatesOf(team.form, team.data),
     };
-    ["name", "code", "phone", "email", "title"].forEach((role) => {
-      out[role] = pickRole_(source, parent, r, role);
-    });
+    ROLE_KEYS_.forEach(
+      (role) =>
+        (out[role] = String((parent ? R.valueByRole(source, pData, role) : "") || r[role] || "")),
+    );
     return out;
   }
 
   /**
-   * Resolves the live parent team behind each booking via `data._source.ref`
-   * (falling back to leader code only on legacy non-manual rows).
-   * @param {!Object} form The reservation form.
-   * @return {function(!Object): !Object} Resolver returning live fields,
-   *     Drive link, parentRef, team, members, and teammates.
+   * Finds the live parent registration matching a booking via `_source.ref`
+   * or legacy leader code.
+   * @param {!Object} r The booking row.
+   * @param {?Object} source Parent registration form.
+   * @param {!Object} byRef Parent rows keyed by ref.
+   * @param {!Object} byCode Parent rows keyed by leader code.
+   * @return {?Object} Matched live parent registration, or null.
    */
-  function bookingTeams_(form) {
+  function matchParentRow_(r, source, byRef, byCode) {
+    var d = r.data;
+    var src = d && d._source;
+    var same = !src || !src.form || !source || src.form === source.id;
+    if (src && src.ref) return same ? byRef[src.ref] || null : null;
+    return d && d._manual ? null : byCode[r.code] || null;
+  }
+
+  /**
+   * Builds a single-read parent index and live resolver for a reservation form.
+   * @param {!Object} form The reservation form.
+   * @return {{source: ?Object, matchParent: function(!Object): ?Object,
+   *     resolve: function(!Object): !Object}} Index and resolver.
+   */
+  function bookingIndex_(form) {
     var byRef = Object.create(null);
     var byCode = Object.create(null);
     var source = FormsBooking.keyBookingSource(form);
     if (source) {
-      ResponsesRepository.readResponses(source).forEach(function (r) {
+      ResponsesRepository.readResponses(source).forEach((r) => {
         if (r.ref && !byRef[r.ref]) byRef[r.ref] = r;
-        var code = String(Rules.valueByRole(source, r.data, "code") || "");
+        var code = String(R.valueByRole(source, r.data, "code") || "");
         if (code && !byCode[code]) byCode[code] = r;
       });
     }
-    return function (r) {
-      var src = r.data?._source;
-      var same = !src?.form || !source || src.form === source.id;
-      var parent = src?.ref
-        ? same
-          ? byRef[src.ref]
-          : null
-        : r.data?._manual
-          ? null
-          : byCode[r.code];
-      return resolvedBooking_(form, source, r, parent || null);
-    };
+    /**
+     * Matches one booking row against the indexed parent registrations.
+     * @param {!Object} r The booking row.
+     * @return {?Object} Matched live parent registration, or null.
+     */
+    function matchParent(r) {
+      return matchParentRow_(r, source, byRef, byCode);
+    }
+    /**
+     * Resolves live parent fields for one booking row.
+     * @param {!Object} r The booking row.
+     * @return {!Object} Resolved live booking view fields.
+     */
+    function resolve(r) {
+      return resolvedBooking_(form, source, r, matchParent(r));
+    }
+    return { source: source, matchParent: matchParent, resolve: resolve };
   }
 
   /**
-   * Overlays live parent registration fields onto a booking's public lookup
-   * payload so students see current leader, title, link, and teammates.
+   * Resolves the live parent team behind each booking.
+   * @param {!Object} form The reservation form.
+   * @return {function(!Object): !Object} Resolver returning live fields.
+   */
+  function bookingTeams_(form) {
+    return bookingIndex_(form).resolve;
+  }
+
+  /**
+   * Overlays live parent registration fields onto a booking's public lookup.
    * @param {!Object} form The reservation form.
    * @param {!Object} r The booking response.
    * @param {!Object} submission The base `ResponsesService.publicSubmission`.
@@ -261,23 +265,26 @@ var KeyBookingService = (function () {
   function publicBooking_(form, r, submission) {
     var behind = bookingTeams_(form)(r);
     var data = Object.assign({}, submission.data);
-    ["name", "code", "phone", "email", "title"].forEach(function (role) {
-      var fd = Rules.fieldByRole(form, role);
+    ROLE_KEYS_.forEach((role) => {
+      var fd = R.fieldByRole(form, role);
       if (fd && fd.enabled !== false && behind[role]) data[fd.id] = behind[role];
     });
-    ["level", "section"].forEach(function (k) {
+    ["level", "section"].forEach((k) => {
       var fd = (form.fields || []).find((f) => f.id === k);
       if (fd && fd.enabled !== false && behind[k]) data[fd.id] = behind[k];
     });
     var lf = linkFieldOf_(form);
     if (lf && lf.enabled !== false && (behind.parentRef || behind.link)) data[lf.id] = behind.link;
-    var mf = Rules.fieldByRole(form, "members");
+    var mf = R.fieldByRole(form, "members");
     if (mf && mf.enabled !== false && behind.parentRef) data[mf.id] = behind.teammates;
     return Object.assign({}, submission, { data: data });
   }
 
   return {
+    bookingIndex: bookingIndex_,
     bookingTeams: bookingTeams_,
+    bookingMatchesParent: bookingMatchesParent_,
+    resolvedBooking: resolvedBooking_,
     publicBooking: publicBooking_,
     requireKeyBookingSource: requireKeyBookingSource_,
     registrationByKey: registrationByKey_,

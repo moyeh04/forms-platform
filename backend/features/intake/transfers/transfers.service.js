@@ -23,6 +23,7 @@
  */
 
 var TransfersService = (function () {
+  var [R, AE] = [Rules, ApiError];
   /**
    * Says whether a form lets a leader ask for a member of another team:
    * transfers are on, a student may be in one team only, and the form has
@@ -39,7 +40,7 @@ var TransfersService = (function () {
       rules.transfers &&
       rules.uniqueBy &&
       rules.uniqueAcrossForm &&
-      Rules.fieldByRole(form, "members")
+      R.fieldByRole(form, "members")
     );
   }
 
@@ -55,10 +56,10 @@ var TransfersService = (function () {
    */
   function holdersOf_(form, rows, selfId) {
     var holders = Object.create(null);
-    rows.forEach(function (r) {
+    rows.forEach((r) => {
       if (r.id === selfId) return;
-      var people = Rules.membersOf(form, r.data);
-      people.forEach(function (m) {
+      var people = R.membersOf(form, r.data);
+      people.forEach((m) => {
         if (!m.code) return;
         holders[m.code] = {
           id: r.id,
@@ -86,25 +87,17 @@ var TransfersService = (function () {
     var asked = (held.asked || []).map(String);
     var askedAll =
       movable.length === clash.length &&
-      movable.every(function (m) {
-        return asked.indexOf(String(m[codeId])) !== -1;
-      });
+      movable.every((m) => asked.indexOf(String(m[codeId])) !== -1);
     if (askedAll) return;
-    ApiError.fail(
-      "duplicate_member",
-      "Someone on this team is already registered in another team.",
-      {
-        codes: clash.map(function (m) {
-          return m[codeId];
-        }),
-        transfer: movable.map(function (m) {
-          var holder = held.holders[m[codeId]];
-          return holder.leader
-            ? { code: m[codeId], team: holder.ref, leader: true }
-            : { code: m[codeId], team: holder.ref };
-        }),
-      },
-    );
+    AE.fail("duplicate_member", "Someone on this team is already registered in another team.", {
+      codes: clash.map((m) => m[codeId]),
+      transfer: movable.map((m) => {
+        var holder = held.holders[m[codeId]];
+        return holder.leader
+          ? { code: m[codeId], team: holder.ref, leader: true }
+          : { code: m[codeId], team: holder.ref };
+      }),
+    });
   }
 
   /**
@@ -123,34 +116,23 @@ var TransfersService = (function () {
    */
   function takeOutTransfers_(form, data, rows, ask) {
     if (!transfersOn_(form)) return [];
-    var mf = Rules.fieldByRole(form, "members");
-    var codeId = TransfersMembers.codeId(form);
-    var list = TransfersMembers.listOf(form, data);
+    var tm = TransfersMembers;
+    var mf = R.fieldByRole(form, "members");
+    var codeId = tm.codeId(form);
+    var list = tm.listOf(form, data);
     var holders = holdersOf_(form, rows, ask.selfId);
-    var clash = list.filter(function (m) {
-      return holders[m[codeId]];
-    });
+    var clash = list.filter((m) => holders[m[codeId]]);
     if (!clash.length) return [];
-    var movable = clash.filter(function (m) {
-      return !holders[m[codeId]].alone;
-    });
-    refuseUnasked_(clash, movable, {
-      codeId: codeId,
-      holders: holders,
-      asked: ask.asked,
-    });
-    data[mf.id] = list.filter(function (m) {
-      return !holders[m[codeId]];
-    });
-    TransfersMembers.setTeamSize(form, data);
-    return movable.map(function (m) {
-      return {
-        code: String(m[codeId]),
-        member: m,
-        fromId: holders[m[codeId]].id,
-        fromRef: holders[m[codeId]].ref,
-      };
-    });
+    var movable = clash.filter((m) => !holders[m[codeId]].alone);
+    refuseUnasked_(clash, movable, { codeId: codeId, holders: holders, asked: ask.asked });
+    data[mf.id] = list.filter((m) => !holders[m[codeId]]);
+    tm.setTeamSize(form, data);
+    return movable.map((m) => ({
+      code: String(m[codeId]),
+      member: m,
+      fromId: holders[m[codeId]].id,
+      fromRef: holders[m[codeId]].ref,
+    }));
   }
 
   /**
@@ -164,17 +146,14 @@ var TransfersService = (function () {
    */
   function recordTransfers_(form, team, wants) {
     if (!wants.length) return [];
-    var waiting = TransfersRepository.readTransfers(form).filter(function (t) {
-      return t.status === "pending" && t.toId === team.id;
-    });
+    var tr = TransfersRepository;
+    var waiting = tr
+      .readTransfers(form)
+      .filter((t) => t.status === "pending" && t.toId === team.id);
     return wants
-      .filter(function (w) {
-        return !waiting.some(function (t) {
-          return t.code === w.code;
-        });
-      })
-      .map(function (w) {
-        return TransfersRepository.saveTransfer(form, {
+      .filter((w) => !waiting.some((t) => t.code === w.code))
+      .map((w) =>
+        tr.saveTransfer(form, {
           id: Crypto.uuid(),
           created: Time.nowIso(),
           status: "pending",
@@ -185,8 +164,8 @@ var TransfersService = (function () {
           toId: team.id,
           toRef: team.ref,
           decidedBy: "",
-        });
-      });
+        }),
+      );
   }
 
   /**
@@ -198,14 +177,15 @@ var TransfersService = (function () {
    */
   function closeUnheldFrom_(form, team) {
     if (!transfersOn_(form)) return;
+    var tr = TransfersRepository;
     var held = Object.create(null);
-    Rules.membersOf(form, team.data).forEach(function (m) {
+    R.membersOf(form, team.data).forEach((m) => {
       if (m.code) held[String(m.code)] = true;
     });
-    TransfersRepository.readTransfers(form).forEach(function (t) {
+    tr.readTransfers(form).forEach((t) => {
       if (t.status === "pending" && t.fromId === team.id && !held[String(t.code)]) {
         t.status = "closed";
-        TransfersRepository.saveTransfer(form, t);
+        tr.saveTransfer(form, t);
       }
     });
   }
@@ -218,11 +198,12 @@ var TransfersService = (function () {
    * @param {string=} excludeId Optional transfer id being approved right now.
    */
   function closeTransfersOf_(form, teamId, excludeId) {
-    TransfersRepository.readTransfers(form).forEach(function (t) {
+    var tr = TransfersRepository;
+    tr.readTransfers(form).forEach((t) => {
       var mine = t.toId === teamId || t.fromId === teamId;
       if (t.status === "pending" && mine && t.id !== excludeId) {
         t.status = "closed";
-        TransfersRepository.saveTransfer(form, t);
+        tr.saveTransfer(form, t);
       }
     });
   }
@@ -237,17 +218,18 @@ var TransfersService = (function () {
    * @throws {ApiError} `bad_key` or `transfer_gone`.
    */
   function cancelTransfer_(form, id, teamId, keyHash) {
-    Lock.withLock(function () {
-      var owner = ResponsesRepository.readResponses(form).find(function (r) {
-        return r.id === teamId && keyHash && r.keyHash === keyHash;
-      });
-      if (!owner) ApiError.fail("bad_key", "That key is not right.");
-      var t = TransfersRepository.readTransfers(form).find(function (x) {
-        return x.id === String(id) && x.status === "pending" && x.toId === teamId;
-      });
-      if (!t) ApiError.fail("transfer_gone", "This request was already answered.");
+    var tr = TransfersRepository;
+    Lock.withLock(() => {
+      var owner = ResponsesRepository.readResponses(form).find(
+        (r) => r.id === teamId && keyHash && r.keyHash === keyHash,
+      );
+      if (!owner) AE.fail("bad_key", "That key is not right.");
+      var t = tr
+        .readTransfers(form)
+        .find((x) => x.id === String(id) && x.status === "pending" && x.toId === teamId);
+      if (!t) AE.fail("transfer_gone", "This request was already answered.");
       t.status = "cancelled";
-      TransfersRepository.saveTransfer(form, t);
+      tr.saveTransfer(form, t);
     });
   }
 
@@ -259,9 +241,7 @@ var TransfersService = (function () {
    * @return {!Object|undefined} The team, if it still exists.
    */
   function findTeam_(form, teamId) {
-    return ResponsesRepository.readResponses(form).find(function (r) {
-      return r.id === teamId;
-    });
+    return ResponsesRepository.readResponses(form).find((r) => r.id === teamId);
   }
 
   return {

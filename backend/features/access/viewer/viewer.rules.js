@@ -56,7 +56,12 @@ var ViewerRules = (function () {
    * @return {!Object} Its slug, title, type and public details.
    */
   function viewFormMetadata_(form) {
-    var metadata = { slug: form.slug, title: form.title, type: form.type };
+    var metadata = {
+      slug: form.slug,
+      title: form.title,
+      type: form.type,
+      category: FormMetadata.category(form.category),
+    };
     Object.assign(metadata, FormMetadata.public(form));
     return metadata;
   }

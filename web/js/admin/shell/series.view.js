@@ -119,10 +119,9 @@
         h(
           "p",
           { class: "help" },
-          "Teams book a time with the key they got from this form, so they" +
-            " do not type their details again. Later bookings are copied" +
-            " from this one, one week later, and the number in the title" +
-            " goes up.",
+          "Teams book a time with their registration key, and team details stay" +
+            " linked live to this form. Later bookings copy the timetable one" +
+            " week forward and increment the number in the title.",
         ),
         A.field(
           "Title",

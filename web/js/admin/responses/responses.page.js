@@ -7,37 +7,8 @@
 
   var A = App.admin;
   var R = A.responses;
-  var Rules = window.Rules;
   var ui = App.ui;
   var h = ui.h;
-
-  /**
-   * Draws one number of the stats line.
-   * @param {number} n The number.
-   * @param {string} label What it counts.
-   * @param {!Object=} attrs More attributes.
-   * @return {!Element} The stat.
-   */
-  function stat(n, label, attrs) {
-    return h("span", Object.assign({ class: "stat" }, attrs), h("b", null, String(n)), label);
-  }
-
-  /**
-   * Draws the stats line: total, people, and each status in use.
-   * @param {!Object} p The page.
-   */
-  function paintStats(p) {
-    ui.clear(p.stats);
-    var tip = "Leaders and members. A student code is counted once.";
-    p.stats.append(
-      stat(p.all.length, "Total"),
-      stat(Rules.countPeople(p.form, p.all), "People", { title: tip, dataset: { stat: "people" } }),
-    );
-    A.SUB_STATUSES.forEach((st) => {
-      var n = p.all.filter((s) => s.status === st).length;
-      if (n) p.stats.appendChild(stat(n, A.SUB_LABEL[st]));
-    });
-  }
 
   /**
    * Draws a tab of a form with WhatsApp matching.
@@ -54,12 +25,9 @@
         type: "button",
         class: "btn sm " + (on ? "btn-primary" : "btn-quiet"),
         role: "tab",
-        "aria-selected": on ? "true" : "false",
+        "aria-selected": String(on),
         name: "tab-" + tab,
-        onclick: () => {
-          p.state.tab = tab;
-          paintTabs(p);
-        },
+        onclick: () => ((p.state.tab = tab), paintTabs(p)),
       },
       text,
     );
@@ -71,6 +39,9 @@
    * @return {!Element} The list or empty state.
    */
   function list(p) {
+    if (p.parentForm && p.state.bookingTab === "unbooked") {
+      return R.unbooked(p.form, R.filterUnbooked(p.unbooked || [], p.state.q), p);
+    }
     var rows = p.filtered();
     if (!rows.length) {
       var empty = "No submissions yet. Share the form link to start collecting.";
@@ -106,8 +77,10 @@
     }
     ui.clear(p.tabsBox);
     var bar = h("div", { class: "actions responses-tabs", role: "tablist" });
-    bar.append(tabButton(p, "matching", "Match WhatsApp requests"));
-    bar.append(tabButton(p, "list", "All registrations"));
+    bar.append(
+      tabButton(p, "matching", "Match WhatsApp requests"),
+      tabButton(p, "list", "All registrations"),
+    );
     p.tabsBox.appendChild(bar);
     var isMatch = p.state.tab === "matching";
     p.stats.hidden = p.needsBox.hidden = p.listBox.hidden = isMatch;
@@ -123,7 +96,8 @@
    */
   function repaintAllMeta(p, wasEmpty) {
     if (wasEmpty !== !p.all.length && p.toolbar?.isConnected) p.toolbar.replaceWith(R.toolbar(p));
-    paintStats(p);
+    R.syncBookingToolbar(p);
+    R.paintStats(p);
     R.paintNeeds(p);
   }
 
@@ -132,8 +106,7 @@
    * @param {!Object} p The page.
    */
   function invalidateMatching(p) {
-    p.matchState = null;
-    p.seedMatching = null;
+    p.matchState = p.seedMatching = null;
     ui.clear(p.matchBox);
   }
 
@@ -143,7 +116,7 @@
    */
   function onStatusChange(p) {
     if (p.matchState) invalidateMatching(p);
-    paintStats(p);
+    R.paintStats(p);
     if (p.state.status !== "all") paintList(p);
   }
 
@@ -162,17 +135,18 @@
   }
 
   /**
-   * Removes a deleted submission in place without a full reload.
+   * Removes a deleted submission in place (and refreshes unbooked teams when linked).
    * @param {!Object} p The page.
    * @param {!Object} s The deleted submission.
    */
   function onDelete(p, s) {
-    var wasEmpty = p.all.length === 0;
+    var wasEmpty = !p.all.length;
     p.all = p.all.filter((x) => x.id !== s.id);
     p.transfers = p.transfers.filter((t) => t.from !== s.ref && t.to !== s.ref);
     invalidateMatching(p);
     repaintAllMeta(p, wasEmpty);
     paintList(p);
+    if (p.parentForm) void reloadInPlace(p);
   }
 
   /**
@@ -181,7 +155,7 @@
    * @param {!Object} subRes The `admin.submissions` response.
    */
   function applyResponse(p, subRes) {
-    var wasEmpty = p.all.length === 0;
+    var wasEmpty = !p.all.length;
     p.rawRes = subRes;
     p.snap = R.responseSnap(subRes);
     if (subRes.form) {
@@ -193,6 +167,8 @@
       }
     }
     p.all = subRes.submissions || [];
+    p.unbooked = Array.isArray(subRes.unbooked) ? subRes.unbooked : null;
+    p.parentForm = subRes.parentForm || null;
     p.transfers = subRes.transfers || [];
     invalidateMatching(p);
     p.seedMatching = subRes.matching || null;
@@ -215,14 +191,14 @@
   }
 
   /**
-   * Applies background SWR only when no dialog, progress popover, or active
-   * WhatsApp matching edit/selection is open.
+   * Applies background SWR when no dialog or active matching edit is open.
    * @param {?Object} p The page.
    * @param {!Object} fresh Fresh `admin.submissions` response.
    */
   function onFresh(p, fresh) {
-    if (!p?.content.isConnected) return;
-    if (document.querySelector("dialog[open], details.more[open]")) return;
+    if (!p?.content.isConnected || document.querySelector("dialog[open], details.more[open]")) {
+      return;
+    }
     if (p.matchState?.note || p.matchState?.sel) return;
     if (p.matchBox.querySelector('[name="paste"]')?.value.trim()) return;
     if (R.responseSnap(fresh) !== p.snap) applyResponse(p, fresh);
@@ -235,28 +211,32 @@
    * @return {!Object} Initialized page state.
    */
   function makePage(form, subRes) {
+    var [tabsBox, needsBox, listBox, matchBox] = [h("div"), h("div"), h("div"), h("div")];
     var p = {
       form,
       all: subRes.submissions || [],
+      unbooked: Array.isArray(subRes.unbooked) ? subRes.unbooked : null,
+      parentForm: subRes.parentForm || null,
       transfers: subRes.transfers || [],
       seedMatching: subRes.matching || null,
       rawRes: subRes,
       snap: R.responseSnap(subRes),
-      tabsBox: h("div"),
-      needsBox: h("div"),
-      listBox: h("div"),
-      matchBox: h("div"),
+      tabsBox,
+      needsBox,
+      listBox,
+      matchBox,
       stats: h("div", { class: "stats" }),
       boardView: {},
       matchState: null,
+      content: h("div", null, tabsBox, needsBox, listBox, matchBox),
       state: {
         q: "",
         status: "all",
+        bookingTab: "booked",
         tab: R.hasMatching(form) ? "matching" : "list",
         view: App.progress.savedView(form.slug),
       },
     };
-    p.content = h("div", null, p.tabsBox, p.needsBox, p.listBox, p.matchBox);
     return Object.assign(p, {
       paint: paintList.bind(null, p),
       refreshNeeds: R.paintNeeds.bind(null, p),
@@ -264,9 +244,8 @@
       onReviewChange: invalidateMatching.bind(null, p),
       syncSubmissions: syncSubmissions.bind(null, p),
       onDelete: onDelete.bind(null, p),
-      syncSnap: function () {
-        p.snap = R.responseSnap(p.rawRes);
-      },
+      onBooked: R.applyBooked.bind(null, p, repaintAllMeta),
+      syncSnap: () => (p.snap = R.responseSnap(p.rawRes)),
       reload: reloadInPlace.bind(null, p),
       filtered: () => R.filtered(p.form, p.all, p.state),
     });
@@ -290,7 +269,7 @@
     R.bindPrint(p);
     ui.clear(mount);
     mount.append(p.head, A.formTabs(p.form, "responses"), p.stats, R.toolbar(p), p.content);
-    paintStats(p);
+    R.paintStats(p);
     R.paintNeeds(p);
     paintTabs(p);
   };
