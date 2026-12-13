@@ -138,6 +138,7 @@
         { class: "actions block-actions" },
         R.statusSelect(form, s, ctx.page?.onStatusChange),
         R.detailsButton(form, s, ctx.page),
+        R.cancelButton(form, s, ctx.page),
       ),
     );
   }

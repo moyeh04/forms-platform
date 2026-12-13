@@ -27,7 +27,8 @@
     "^admin\\.(?:login|keys\\.list|submission\\.key|clients\\.showKey|" +
       "views\\.rebuild|(?:print|download)\\..+)$",
   );
-  var FORM_WRITE = /^admin\.(?:submission\.|progress\.|transfer\.|keys\.|matching\.|marks\.)/;
+  var FORM_WRITE =
+    /^admin\.(?:submission\.|progress\.|transfer\.|keys\.|matching\.|marks\.|bookings\.book)/;
   var VIEWER_FORM_WRITE = /^viewer\.(?:marks\.save|review|progress\.mark)$/;
   var PARENT_PROPAGATE = /^admin\.(?:submission\.(?:update|delete)|transfer\.decide)$/;
   var CLIENT_WRITE = /^admin\.clients\./;

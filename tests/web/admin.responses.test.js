@@ -488,7 +488,7 @@ test(
     assert.ok(tp.$('[name="download-all"]'), "Download all shown with 1 team");
     tp.click('[name="details"]');
     await settle(2);
-    tp.clickText("Delete", tp.$(".dialog"));
+    tp.clickText("Cancel team", tp.$(".dialog"));
     await settle(2);
     tp.click("dialog[open] .btn-danger");
     await settle(10);
@@ -562,4 +562,21 @@ test("Responses SWR: preserves WhatsApp paste input and syncs form header", asyn
     "closed",
     "onFresh replaces formHead so Status reflects latest server form",
   );
+});
+
+test("Cancel team: team card header Cancel warns about codes and linked bookings", async () => {
+  const w = boot();
+  const teamForm = w.make("team_registration", "Projects");
+  submit(w, teamForm, person({ title: "Alpha Project", members: [] }));
+  const p = await openAdmin(w, `#/f/${teamForm.slug}`);
+  assert.equal(p.$$(".block").length, 1);
+  p.click('[name="cancel-submission"]');
+  await settle(2);
+  const dlg = p.$("dialog[open]");
+  assert.ok(dlg.textContent.includes("Cancel team"));
+  assert.ok(dlg.textContent.includes("frees every member's student code"));
+  assert.ok(dlg.textContent.includes("cancels any linked bookings"));
+  p.click("dialog[open] .btn-danger");
+  await settle(10);
+  assert.equal(p.$$(".block").length, 0);
 });
