@@ -18,6 +18,9 @@
   /** The class of a list whose Mark column is hidden. */
   var HIDDEN_CLASS = "marks-hidden";
 
+  /** In-memory fallback for Mark column visibility when storage is blocked. */
+  var shownCache = null;
+
   /**
    * Writes a mark for reading.
    *
@@ -220,9 +223,26 @@
    */
   M.shown = function () {
     try {
-      return localStorage.getItem(SHOW_KEY) !== "hide";
+      var saved = localStorage.getItem(SHOW_KEY);
+      if (saved === "hide") return false;
+      if (saved === "show") return true;
     } catch {
-      return true;
+      // Fall through to in-memory preference.
+    }
+    return shownCache === null ? true : shownCache;
+  };
+
+  /**
+   * Remembers whether the Mark column is shown in storage and in memory.
+   *
+   * @param {boolean} on True to show it.
+   */
+  M.setShown = function (on) {
+    shownCache = !!on;
+    try {
+      localStorage.setItem(SHOW_KEY, shownCache ? "show" : "hide");
+    } catch {
+      // Keep in-memory preference when storage is blocked.
     }
   };
 
@@ -246,11 +266,7 @@
   M.toggle = function (list) {
     var box = h("input", { type: "checkbox", name: "show-marks", checked: M.shown() });
     box.addEventListener("change", function () {
-      try {
-        localStorage.setItem(SHOW_KEY, box.checked ? "show" : "hide");
-      } catch {
-        // Remembering the choice is a convenience; the switch still works.
-      }
+      M.setShown(box.checked);
       apply(list, box.checked);
     });
     apply(list, box.checked);

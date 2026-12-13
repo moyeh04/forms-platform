@@ -24,19 +24,6 @@
     return "fp_draft_" + S.slug;
   }
 
-  /**
-   * Finds the session storage, which a locked-down browser may refuse.
-   *
-   * @return {?Storage} The storage, or null.
-   */
-  function sess() {
-    try {
-      return window.sessionStorage;
-    } catch {
-      return null;
-    }
-  }
-
   /** Cancels any pending debounced draft write. */
   function cancelTimer() {
     if (timer !== null) {
@@ -49,13 +36,8 @@
   function flushDraft() {
     cancelTimer();
     dirty = false;
-    var s = sess();
-    if (!s || S.mode !== "new") return;
-    try {
-      s.setItem(draftKey(), JSON.stringify({ data: S.data, step: S.stepIndex }));
-    } catch {
-      /* quota exceeded or storage locked */
-    }
+    if (S.mode !== "new") return;
+    App.storage.sessionSet(draftKey(), JSON.stringify({ data: S.data, step: S.stepIndex }));
   }
 
   /** Writes a pending debounced draft, if any, without writing a clean form. */
@@ -91,17 +73,15 @@
    * is ignored.
    */
   function restoreDraft() {
-    var s = sess();
-    if (!s) return;
+    var raw = App.storage.sessionGet(draftKey());
+    if (!raw) return;
     var last = Math.max(0, S.steps.length - 1);
     try {
-      var raw = s.getItem(draftKey());
-      if (!raw) return;
       var d = JSON.parse(raw);
       S.data = d.data || {};
       S.stepIndex = P.keyMode() ? 0 : Math.max(0, Math.min(d.step || 0, last));
     } catch {
-      /* ignore a broken draft or blocked storage */
+      /* ignore a broken draft */
     }
   }
 
@@ -109,13 +89,7 @@
   function clearDraft() {
     cancelTimer();
     dirty = false;
-    var s = sess();
-    if (!s) return;
-    try {
-      s.removeItem(draftKey());
-    } catch {
-      /* storage locked */
-    }
+    App.storage.sessionRemove(draftKey());
   }
 
   P.restoreDraft = restoreDraft;

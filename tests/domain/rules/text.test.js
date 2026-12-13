@@ -28,3 +28,24 @@ test("English text: rejects Arabic letters", () => {
   assert.equal(R.validateEnglishText("نظام المكتبة").error, "english_only");
   assert.equal(R.validateEnglishText("A").error, "too_short");
 });
+
+test("Search & grouping: normalizes Arabic text and sorts rows by group then section", () => {
+  assert.equal(R.normalizeSearch("أَحْمَد ى ة ١٢٣"), "احمد ي ه 123");
+  const sorted = R.byGroup([
+    { data: { group: "B", section: "2" } },
+    { data: { group: "A", section: "10" } },
+    { data: { group: "A", section: "2" } },
+  ]);
+  assert.deepEqual(
+    sorted.map((r) => `${r.data.group}-${r.data.section}`),
+    ["A-2", "A-10", "B-2"],
+  );
+  const flat = R.byGroup([
+    { group: "B", section: "1" },
+    { group: "A", section: "3" },
+  ]);
+  assert.deepEqual(
+    flat.map((r) => r.group),
+    ["A", "B"],
+  );
+});

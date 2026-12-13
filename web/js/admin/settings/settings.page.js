@@ -185,11 +185,7 @@
     s.sections.forEach(function (n) {
       n.hidden = n.tab !== tab;
     });
-    var alerts = s.tabs
-      .filter(function (x) {
-        return x.alert?.();
-      })
-      .map((x) => x.id);
+    var alerts = s.tabs.filter((x) => x.alert?.()).map((x) => x.id);
     ui.clear(s.tabBar);
     s.tabBar.appendChild(
       A.formTabs(
@@ -289,11 +285,13 @@
     var initial = await load(slug, function (fresh) {
       var cur = ref.s;
       if (!cur || !mount.isConnected || A.unsaved) return;
-      if (document.querySelector(".overlay, dialog[open], details.more[open]")) return;
+      if (document.querySelector("dialog[open], details.more[open]")) return;
       if (JSON.stringify(A.settingsPatch(cur)) !== cur.saved) return;
       if (JSON.stringify(fresh) === cur.savedSnapshot) return;
       mountSettings(mount, A.settingsState(fresh, slug), cur.activeTab || startTab, ref);
     });
+    if (!mount.isConnected) return;
+    if (initial.isReservation) await App.loadChunk("timetable");
     if (!mount.isConnected) return;
     mountSettings(mount, initial, startTab, ref);
   };

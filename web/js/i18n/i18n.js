@@ -20,19 +20,6 @@
   var lang = "en";
 
   /**
-   * Finds the browser storage, which a locked-down browser may refuse.
-   *
-   * @return {?Storage} The storage, or null.
-   */
-  function store() {
-    try {
-      return window.localStorage;
-    } catch {
-      return null;
-    }
-  }
-
-  /**
    * Puts values in a text: {name} becomes `params.name`. A name without a
    * value stays as it is.
    *
@@ -86,8 +73,7 @@
     lang = l === "ar" ? "ar" : "en";
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
-    var s = store();
-    if (remember && s) s.setItem(KEY, lang);
+    if (remember) App.storage.set(KEY, lang);
   }
 
   /**
@@ -96,8 +82,7 @@
    * @return {?string} The language, or null.
    */
   function saved() {
-    var s = store();
-    return s ? s.getItem(KEY) : null;
+    return App.storage.get(KEY);
   }
 
   /**

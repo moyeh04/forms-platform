@@ -32,7 +32,7 @@
       h(
         "td",
         { class: "nm" },
-        R.bdi(m.name),
+        ui.bdi(m.name),
         m.leader ? h("span", { class: "lead-tag" }, icon("star", LEADER_ICON), "Leader") : null,
       ),
       h("td", { dataset: { label: "Section" } }, m.section || "-"),
@@ -64,11 +64,11 @@
           h(
             "tr",
             null,
-            h("th", null, "#"),
-            h("th", null, "Team member"),
-            h("th", null, "Section"),
-            h("th", null, "Code"),
-            h("th", null, "Phone"),
+            h("th", { scope: "col" }, "#"),
+            h("th", { scope: "col" }, "Team member"),
+            h("th", { scope: "col" }, "Section"),
+            h("th", { scope: "col" }, "Code"),
+            h("th", { scope: "col" }, "Phone"),
           ),
         ),
         h("tbody", null, members.map(memberRow)),
@@ -108,11 +108,10 @@
    * @param {!Object} form The form.
    * @param {!Object} s The submission.
    * @param {!Array<!Object>} members The members.
-   * @param {(!Object|function())} page Responses page state or reload callback.
+   * @param {!Object} ctx Precomputed `{alerts, levels, progressOn, milestones, page}`.
    * @return {!Element} The head.
    */
-  function teamHead(form, s, members, page) {
-    var alerts = Rules.sizeAlerts(form);
+  function teamHead(form, s, members, ctx) {
     return h(
       "header",
       { class: "block-head" },
@@ -124,23 +123,20 @@
         h("span", { class: "mono" }, s.ref),
         " · ",
         members.length === 1 ? "Solo" : members.length + " members",
-        App.sizeAlerts.tag(
-          Rules.sizeAlertLevels(alerts),
-          Rules.sizeAlertOf(alerts, members.length),
-        ),
-        Rules.progressOn(form)
+        App.sizeAlerts.tag(ctx.levels, Rules.sizeAlertOf(ctx.alerts, members.length)),
+        ctx.progressOn
           ? h(
               "span",
               { class: "progress-count" },
-              " · " + App.progress.countText(Rules.milestonesOf(form), s.progress),
+              " · " + App.progress.countText(ctx.milestones, s.progress),
             )
           : null,
       ),
       h(
         "div",
         { class: "actions block-actions" },
-        R.statusSelect(form, s, page?.onStatusChange),
-        R.detailsButton(form, s, page),
+        R.statusSelect(form, s, ctx.page?.onStatusChange),
+        R.detailsButton(form, s, ctx.page),
       ),
     );
   }
@@ -154,6 +150,15 @@
    * @return {!Element} The list.
    */
   R.teams = function (form, rows, page) {
+    var alerts = Rules.sizeAlerts(form);
+    var progressOn = Rules.progressOn(form);
+    var ctx = {
+      alerts: alerts,
+      levels: Rules.sizeAlertLevels(alerts),
+      progressOn: progressOn,
+      milestones: progressOn ? Rules.milestonesOf(form) : [],
+      page: page,
+    };
     var sorted = rows.slice().sort(function (a, b) {
       return a.number - b.number;
     });
@@ -168,7 +173,7 @@
             class: "block team-card " + (i % 2 ? "tint-b" : "tint-a"),
             dataset: { ref: s.ref },
           },
-          teamHead(form, s, members, page),
+          teamHead(form, s, members, ctx),
           memberTable(members),
         );
       }),

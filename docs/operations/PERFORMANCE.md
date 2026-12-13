@@ -91,7 +91,11 @@ path map (`scripts/build/site-map.js`):
     `_site/assets/bundles/<page>.css` (plus `<page>-print.css` where present).
   - Concatenates each page's local scripts in document order (excluding
     `assets/js/config.js`), minifies as classic ES2020 JavaScript with `esbuild`,
-    and writes `_site/assets/bundles/<page>.js`.
+    and writes `_site/assets/bundles/<page>.js`. Assets tagged with
+    `data-chunk="<name>"` (such as `admin.html`'s timetable CSS and JS) are
+    extracted into fingerprinted `_site/assets/bundles/<page>-<name>.{css,js}`
+    chunks registered on `window.__FP_CHUNKS__` and loaded on demand by
+    `App.loadChunk()`.
   - Computes a deterministic `siteVersion` over `API_URL`, source pages, copied
     images, and minified bundles, writes `_site/version.json`, and rewrites each
     page's HTML to reference one screen CSS bundle, one optional print CSS
@@ -114,9 +118,10 @@ Keep these invariants on all three pages (`web/index.html`, `web/admin.html`,
    and inline startup blocks (`admin.html`, `viewer.html`) wait for
    `DOMContentLoaded`. Never add parser-blocking `<script src="...">` tags.
 3. **Non-blocking print CSS:** print-only stylesheets (`app/print.css` on
-   `index.html`, `app/print-sheet.css` on `viewer.html`) must declare
-   `media="print"`. Screen-only rules that hide print containers (`.print-sheet`)
-   live in `web/css/app/fields.css`, not in inline `<style>` blocks.
+   `index.html`, `app/print-sheet.css` on `admin.html` and `viewer.html`) must
+   declare `media="print"`. Screen-only rules that hide print containers
+   (`.print-sheet`) live in `web/css/app/page.css`, not in inline `<style>`
+   blocks.
 4. **Double-origin `crossorigin` preconnects:** keep both
    `<link rel="preconnect" href="https://script.google.com" crossorigin />` and
    `<link rel="preconnect" href="https://script.googleusercontent.com" crossorigin />`
@@ -305,12 +310,13 @@ confirmation emails (`MailApp`), and background sheet-view repainting.
 Measured on `pnpm run build:site` output (`_site/assets/bundles/`) and
 `pnpm run build` (`dist/Code.gs`):
 
-| Artifact              | Source files (dev)         | Published files                                                                                    | Current size (raw / gzip)                          | Budget ceiling                            |
-| --------------------- | -------------------------- | -------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ----------------------------------------- |
-| `index.html` bundles  | 11 CSS, 65 JS              | `index.css`, `index-print.css` (`media="print"`), `index.js` (`defer`) + inline config/prefetch    | CSS ~25.3 KiB / 6.4 KiB; JS ~144.7 KiB / 43.9 KiB  | <= 60 KiB gzip combined (screen CSS + JS) |
-| `admin.html` bundles  | 25 CSS, 119 JS             | `admin.css`, `admin.js` (`defer`) + inline config/prefetch                                         | CSS ~57.7 KiB / 11.9 KiB; JS ~231.9 KiB / 73.6 KiB | <= 104 KiB gzip combined                  |
-| `viewer.html` bundles | 19 CSS, 38 JS              | `viewer.css`, `viewer-print.css` (`media="print"`), `viewer.js` (`defer`) + inline config/prefetch | CSS ~43.4 KiB / 9.3 KiB; JS ~66.2 KiB / 22.8 KiB   | <= 40 KiB gzip combined (screen CSS + JS) |
-| `dist/Code.gs`        | 128 domain + backend files | 1 `esbuild`-minified Apps Script file                                                              | ~202.5 KiB (minified ES2019)                       | <= 220 KiB raw                            |
+| Artifact                | Source files (dev)          | Published files                                                                                                                  | Current size (raw / gzip)                          | Budget ceiling                             |
+| ----------------------- | --------------------------- | -------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------- | ------------------------------------------ |
+| `index.html` bundles    | 11 CSS, 65 JS               | `index.css`, `index-print.css` (`media="print"`), `index.js` (`defer`) + inline config/prefetch                                  | CSS ~26.9 KiB / 6.7 KiB; JS ~131.5 KiB / 44.4 KiB  | <= 60 KiB gzip combined (screen CSS + JS)  |
+| `admin.html` bundles    | 24 CSS, 120 JS (initial)    | `admin.css`, `admin-print.css` (`media="print"`), `admin.js` (`defer`) + inline config/prefetch (excl. lazy `admin-timetable.*`) | CSS ~59.3 KiB / 12.0 KiB; JS ~240.9 KiB / 77.6 KiB | <= 100 KiB gzip combined (screen CSS + JS) |
+| `admin-timetable` chunk | 1 CSS, 13 JS (`data-chunk`) | `admin-timetable.css`, `admin-timetable.js` (loaded on demand via `App.loadChunk("timetable")`)                                  | CSS ~12.3 KiB / 2.4 KiB; JS ~45.0 KiB / 14.0 KiB   | Lazy (excluded from initial load)          |
+| `viewer.html` bundles   | 14 CSS, 38 JS               | `viewer.css`, `viewer-print.css` (`media="print"`), `viewer.js` (`defer`) + inline config/prefetch                               | CSS ~37.4 KiB / 8.2 KiB; JS ~68.1 KiB / 23.8 KiB   | <= 35 KiB gzip combined (screen CSS + JS)  |
+| `dist/Code.gs`          | 128 domain + backend files  | 1 `esbuild`-minified Apps Script file                                                                                            | ~202.5 KiB (minified ES2019)                       | <= 220 KiB raw                             |
 
 Additional asset ceilings:
 

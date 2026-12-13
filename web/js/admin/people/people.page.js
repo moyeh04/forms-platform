@@ -73,7 +73,7 @@
             "tr",
             null,
             HEADINGS.map(function (c) {
-              return h("th", null, c);
+              return h("th", { scope: "col" }, c);
             }),
           ),
         ),
@@ -158,7 +158,7 @@
     var res = await A.call("admin.clients.list", undefined, {
       onFresh: function (fresh) {
         if (!st || !st.host.isConnected || current !== st) return;
-        if (document.querySelector(".overlay, dialog[open]")) return;
+        if (document.querySelector("dialog[open]")) return;
         var nextSnap = JSON.stringify(fresh);
         if (nextSnap === snap) return;
         snap = nextSnap;

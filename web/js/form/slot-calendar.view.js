@@ -11,9 +11,6 @@
   var h = App.ui.h;
   var t = P.t;
 
-  /** A date as the form stores it, such as 2026-11-14. */
-  var ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
   /** The days in a week. */
   var WEEK = 7;
 
@@ -31,17 +28,6 @@
 
   /** The size of the month arrows, in pixels. */
   var ARROW_SIZE = 18;
-
-  /**
-   * Reads a stored date as a time at midnight UTC.
-   *
-   * @param {*} date The date, as YYYY-MM-DD.
-   * @return {?Date} The date, or null when it is not one.
-   */
-  function utc(date) {
-    var m = ISO_DATE.exec(String(date || ""));
-    return m ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3])) : null;
-  }
 
   /**
    * Writes a date in the language of the page.
@@ -89,7 +75,7 @@
   function byDate(days) {
     var out = {};
     days.forEach(function (d) {
-      if (utc(d.date) && !out[d.date]) out[d.date] = d;
+      if (Rules.utcDate(d.date, 0) && !out[d.date]) out[d.date] = d;
     });
     return out;
   }
@@ -102,7 +88,7 @@
    */
   function monthsOf(list) {
     var sorted = list.slice().sort();
-    var at = utc(monthOf(sorted[0]) + "-01");
+    var at = Rules.utcDate(monthOf(sorted[0]) + "-01", 0);
     var last = monthOf(sorted[sorted.length - 1]);
     var out = [monthOf(isoOf(at))];
     while (out[out.length - 1] < last) {
@@ -118,7 +104,7 @@
    * @return {!Array<!Element>} A head cell for each weekday.
    */
   function weekdays() {
-    var d = utc(A_SATURDAY);
+    var d = Rules.utcDate(A_SATURDAY, 0);
     var out = [];
     while (out.length < WEEK) {
       out.push(
@@ -175,7 +161,7 @@
    * @return {!Element} The cell.
    */
   function dateCell(c, date) {
-    var num = String(utc(date).getUTCDate());
+    var num = String(Rules.utcDate(date, 0).getUTCDate());
     var day = c.days[date];
     return day ? dayButton(c, day, num) : h("span", { class: "cal-date" }, num);
   }
@@ -189,7 +175,7 @@
    * @return {!Array<!Element>} The cells.
    */
   function dates(c, month) {
-    var d = utc(month + "-01");
+    var d = Rules.utcDate(month + "-01", 0);
     var out = [];
     var blanks = (d.getUTCDay() - WEEK_START + WEEK) % WEEK;
     while (out.length < blanks) out.push(h("span", { class: "cal-blank" }));
@@ -218,7 +204,7 @@
         type: "button",
         class: "icon-btn cal-nav" + (back ? " cal-prev" : ""),
         name: back ? "month-prev" : "month-next",
-        "aria-label": dateText(utc(to + "-01"), {
+        "aria-label": dateText(Rules.utcDate(to + "-01", 0), {
           month: "long",
           year: "numeric",
         }),
@@ -280,7 +266,7 @@
         h(
           "strong",
           { class: "cal-month", "aria-live": "polite" },
-          dateText(utc(month + "-01"), { month: "long", year: "numeric" }),
+          dateText(Rules.utcDate(month + "-01", 0), { month: "long", year: "numeric" }),
         ),
         arrow(c, 1),
       ),

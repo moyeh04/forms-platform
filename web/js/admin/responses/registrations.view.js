@@ -29,7 +29,7 @@
       "tr",
       { dataset: { ref: s.ref } },
       h("td", { class: "num" }, String(i + 1)),
-      h("td", { class: "nm" }, R.bdi(s.name)),
+      h("td", { class: "nm" }, ui.bdi(s.name)),
       L("Code", h("td", { class: "mono" }, s.code)),
       L("Phone", h("td", { class: "mono" }, s.phone)),
       L("Group", h("td", null, s.data.group || "")),
@@ -78,7 +78,7 @@
             "tr",
             null,
             columns.map(function (c) {
-              return h("th", null, c);
+              return h("th", { scope: "col" }, c);
             }),
           ),
         ),

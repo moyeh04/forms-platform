@@ -28,32 +28,8 @@
   /** A time inside a message, as the backend writes it. */
   var CLOCK_RE = /\d\d:\d\d:\d\d/;
 
-  /** The padding that gives a number two digits. */
-  var TWO_DIGITS = "00";
-
   /** Whether the picture has been preloaded for this session. */
   var imagePreloaded = false;
-
-  /**
-   * Writes a number with two digits.
-   *
-   * @param {number} n The number, below 100.
-   * @return {string} The digits.
-   */
-  function two(n) {
-    return (TWO_DIGITS + n).slice(-2);
-  }
-
-  /**
-   * Writes seconds as hours, minutes and seconds, as the backend does.
-   *
-   * @param {number} seconds The seconds.
-   * @return {string} The time, as `00:29:58`.
-   */
-  function clockText(seconds) {
-    var m = Math.floor(seconds / 60);
-    return two(Math.floor(m / 60)) + ":" + two(m % 60) + ":" + two(seconds % 60);
-  }
 
   /**
    * Finds when a lock ends, from the time left it was answered with.
@@ -81,7 +57,7 @@
     /** Writes the time left and books the next second. */
     function tick() {
       var left = Math.max(0, Math.ceil((endMs - Date.now()) / MS_PER_SECOND));
-      node.textContent = text(clockText(left));
+      node.textContent = text(Rules.clockText(left));
       if (left > 0 && node.isConnected) timer = setTimeout(tick, MS_PER_SECOND);
     }
     tick();
@@ -119,6 +95,7 @@
    *     down and the two buttons.
    */
   function messageLines(error, close) {
+    var title = h("h2", { class: "sr-only", id: "locked-title" }, "Dashboard locked");
     var img = h("img", {
       class: "locked-image t-stagger-line",
       alt: "",
@@ -142,28 +119,7 @@
       return h("button", { type: "button", class: cls, onclick: close }, label);
     });
     var actions = h("div", { class: "dialog-actions t-stagger-line locked-late" }, sorry);
-    return { lines: [img].concat(said, [time, actions]), time, sorry };
-  }
-
-  /**
-   * Draws the empty modal of the lock screen.
-   *
-   * @return {{overlay: !Element, box: !Element, body: !Element}} The
-   *     backdrop, the modal and the body its lines go in.
-   */
-  function frame() {
-    var body = h("div", { class: "t-stagger" });
-    var box = h(
-      "div",
-      {
-        class: "dialog locked t-modal",
-        role: "dialog",
-        "aria-modal": "true",
-        "aria-labelledby": "locked-title",
-      },
-      body,
-    );
-    return { overlay: h("div", { class: "overlay" }, box), box, body };
+    return { lines: [title, img].concat(said, [time, actions]), time, sorry };
   }
 
   /**
@@ -177,39 +133,6 @@
     body.replaceChildren.apply(body, lines);
     void body.offsetWidth;
     body.classList.add("is-shown");
-  }
-
-  /**
-   * Makes what closes the lock screen, by a button or by Escape, and
-   * returns to the PIN with it selected.
-   *
-   * @param {{overlay: !Element, box: !Element}} ui The modal.
-   * @param {!HTMLInputElement} back The PIN field.
-   * @return {function()} Closes the screen.
-   */
-  function closer(ui, back) {
-    var root = getComputedStyle(document.documentElement);
-    var closeMs = parseFloat(root.getPropertyValue("--modal-close-dur")) || 0;
-    /** Closes the screen once its closing motion has played. */
-    function close() {
-      document.removeEventListener("keydown", onKey);
-      ui.box.classList.remove("is-open");
-      ui.box.classList.add("is-closing");
-      if (closeMs) setTimeout(ui.overlay.remove.bind(ui.overlay), closeMs);
-      else ui.overlay.remove();
-      back.focus();
-      back.select();
-    }
-    /**
-     * Closes on Escape.
-     *
-     * @param {!KeyboardEvent} e The key pressed.
-     */
-    function onKey(e) {
-      if (e.key === "Escape") close();
-    }
-    document.addEventListener("keydown", onKey);
-    return close;
   }
 
   /**
@@ -237,26 +160,52 @@
    * @param {!HTMLInputElement} back The PIN field to return to.
    */
   A.lockedView = function (error, back) {
-    var ui = frame();
-    var close = closer(ui, back);
+    var closing = false;
+    var dlg = App.ui.dialog({
+      size: "md",
+      className: "locked t-modal",
+      labelledBy: "locked-title",
+      bodyClass: "t-stagger",
+      backdropDismiss: false,
+      showClose: false,
+      restoreFocus: false,
+      onClose: function () {
+        back.focus();
+        back.select();
+      },
+    });
+    var closeMs = parseFloat(getComputedStyle(dlg.el).getPropertyValue("--modal-close-dur")) || 0;
+
+    /** Closes the screen once its closing motion has played. */
+    function close() {
+      if (closing) return;
+      closing = true;
+      dlg.el.classList.remove("is-open");
+      dlg.el.classList.add("is-closing");
+      if (closeMs) {
+        setTimeout(function () {
+          dlg.close();
+        }, closeMs);
+      } else dlg.close();
+    }
+
     var go = h(
       "button",
       {
         type: "button",
         class: "btn btn-primary",
-        onclick: reveal.bind(null, error, ui.body, close),
+        onclick: reveal.bind(null, error, dlg.body, close),
       },
       "Continue to the dashboard",
     );
     console.log("%c" + error.message, CONSOLE_STYLE);
     preloadImage();
-    show(ui.body, [
+    show(dlg.body, [
       h("h2", { class: "dialog-title t-stagger-line", id: "locked-title" }, "Welcome, funny kid"),
       h("div", { class: "dialog-actions t-stagger-line locked-late" }, go),
     ]);
-    document.body.appendChild(ui.overlay);
-    void ui.box.offsetWidth;
-    ui.box.classList.add("is-open");
+    void dlg.el.offsetWidth;
+    dlg.el.classList.add("is-open");
     go.focus();
   };
 })(window.App);

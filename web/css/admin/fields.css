@@ -10,15 +10,10 @@
   font-size: 0.95rem;
   background: var(--sheet);
 }
-@media (max-width: 700px) {
+@media (max-width: 900px) {
   .desc-pair {
     grid-template-columns: 1fr;
   }
-}
-.muted-note {
-  color: var(--mute);
-  font-size: var(--fs-help);
-  font-style: italic;
 }
 .size-preview {
   display: flex;
@@ -32,7 +27,7 @@
   text-align: center;
   padding: 2px 8px;
   border: 1.5px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font-weight: 700;
   background: var(--sheet-2);
 }
@@ -49,36 +44,25 @@
 .subpanel > .help {
   margin: 0 0 10px;
 }
-.toggle-chips {
+.size-notice {
   display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin: 6px 0 12px;
-}
-.toggle-chip {
-  white-space: nowrap;
-  min-width: 46px;
-  min-height: 40px;
-  padding: 4px 14px;
-  border: 1.5px solid var(--line);
-  border-radius: 999px;
-  background: var(--sheet);
+  gap: 10px;
+  align-items: flex-start;
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border: 1.5px solid var(--sea);
+  border-inline-start-width: 5px;
+  border-radius: var(--radius-sm);
+  background: var(--tint-a);
   color: var(--ink);
+  font-size: var(--fs-label);
   font-weight: 700;
-  cursor: pointer;
+  line-height: 1.5;
+  animation: hint-in 0.2s ease-out;
 }
-.toggle-chip:hover {
-  border-color: var(--ink);
-}
-.toggle-chip[aria-pressed="true"] {
-  background: var(--sea);
-  border-color: var(--sea);
-  color: var(--on-sea);
-}
-.toggle-chip .chip-sub {
-  margin-inline-start: 8px;
-  font-weight: 400;
-  opacity: 0.8;
+.size-notice .icon {
+  color: var(--sea);
+  margin-top: 1px;
 }
 .notice-preview {
   margin-top: 6px;
@@ -105,7 +89,7 @@
   justify-content: center;
   width: 30px;
   height: 30px;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   background: var(--ink);
   color: var(--sheet);
   font-weight: 700;
@@ -122,12 +106,28 @@
   font-weight: 700;
   font-size: 1.2rem;
 }
-.btn.danger {
-  color: var(--err);
-}
 .danger-zone {
   border-color: var(--err);
 }
 .danger-zone .panel-title {
   color: var(--err);
+}
+.handover {
+  margin-top: 14px;
+}
+.handover .field:last-child {
+  margin-bottom: 0;
+}
+.tm-body {
+  --l-gap: 0;
+}
+.tm-body[hidden] {
+  display: none;
+}
+.tm-line {
+  margin: 10px 0 0;
+  font-weight: 700;
+}
+.tm-questions .q-row.sub {
+  margin-inline-start: 0;
 }

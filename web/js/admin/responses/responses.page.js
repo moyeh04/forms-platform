@@ -58,7 +58,7 @@
         role: "tab",
         "aria-selected": on ? "true" : "false",
         name: "tab-" + tab,
-        onclick: function () {
+        onclick: () => {
           p.state.tab = tab;
           paintTabs(p);
         },
@@ -89,6 +89,7 @@
    * @param {!Object} p The page.
    */
   function paintList(p) {
+    if (App.printSheet) App.printSheet.reset();
     if (R.hasMatching(p.form) && p.state.tab === "matching") return;
     ui.clear(p.listBox);
     p.listBox.appendChild(list(p));
@@ -99,13 +100,14 @@
    * @param {!Object} p The page.
    */
   function paintTabs(p) {
+    if (App.printSheet) App.printSheet.reset();
     if (!R.hasMatching(p.form)) {
       p.stats.hidden = p.needsBox.hidden = p.listBox.hidden = false;
       paintList(p);
       return;
     }
     ui.clear(p.tabsBox);
-    var bar = h("div", { class: "actions", style: { marginBottom: "14px" }, role: "tablist" });
+    var bar = h("div", { class: "actions responses-tabs", role: "tablist" });
     bar.append(tabButton(p, "matching", "Match WhatsApp requests"));
     bar.append(tabButton(p, "list", "All registrations"));
     p.tabsBox.appendChild(bar);
@@ -221,7 +223,7 @@
    */
   function onFreshResponse(p, fresh) {
     if (!p?.content.isConnected) return;
-    if (document.querySelector(".overlay, dialog[open], details.more[open]")) return;
+    if (document.querySelector("dialog[open], details.more[open]")) return;
     if (p.matchState?.note || p.matchState?.sel) return;
     if (p.matchBox.querySelector('[name="paste"]')?.value.trim()) return;
     if (JSON.stringify(fresh) !== p.snap) applyResponse(p, fresh);
@@ -287,6 +289,7 @@
     p = makePage(form, subRes);
     p.head = A.formHead(p.form);
     R.indexAll(p.form, p.all);
+    R.bindPrint(p);
     ui.clear(mount);
     mount.append(p.head, A.formTabs(p.form, "responses"), p.stats, R.toolbar(p), p.content);
     paintStats(p);

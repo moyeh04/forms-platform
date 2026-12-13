@@ -233,11 +233,7 @@
   function applyFreshLists(p, fresh) {
     if (!p?.wrap.isConnected || L.dirty(p) || p.creating || p.renaming || p.draft || p.order)
       return;
-    if (
-      document.querySelector(".overlay, dialog[open]") ||
-      p.pane.querySelector("input.sec-letter")
-    )
-      return;
+    if (document.querySelector("dialog[open]") || p.pane.querySelector("input.sec-letter")) return;
     if (Array.from(p.pane.querySelectorAll(ADD_INPUTS)).some((el) => el.value.trim())) return;
     var nextSnap = JSON.stringify(fresh);
     if (nextSnap === p.snap) return;

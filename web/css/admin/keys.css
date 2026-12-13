@@ -53,7 +53,7 @@
 .chip-count {
   margin-inline-start: 8px;
   padding: 0 6px;
-  border-radius: 9px;
+  border-radius: var(--radius-pill);
   background: var(--sheet-2);
   color: var(--ink);
   font-size: 0.8em;
@@ -76,7 +76,7 @@
   overflow: auto;
   margin-top: 8px;
   border: 1.5px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .key-row {
   display: grid;
@@ -109,7 +109,7 @@
 .keys-summary p {
   margin: 0;
 }
-@media (max-width: 560px) {
+@media (max-width: 600px) {
   .key-row {
     grid-template-columns: auto auto 1fr;
   }

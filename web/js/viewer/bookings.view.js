@@ -39,7 +39,7 @@
    * @return {!Element} The cell.
    */
   function markCell(d, r) {
-    return App.marks.cell({
+    var td = App.marks.cell({
       title: "Marks · " + (r.title || r.name || ""),
       view: r.mark,
       canEdit: !!d.canReview,
@@ -49,10 +49,13 @@
           Object.assign({ slug: S.slug, submissionId: r.id }, change),
         ).then(function (out) {
           r.mark = out.marks;
+          V.resetPrint?.();
           return out.marks;
         });
       },
     });
+    td.classList.add("col-mark");
+    return td;
   }
 
   /**
@@ -79,10 +82,10 @@
       ),
       h(
         "div",
-        { class: "scroll-x" },
+        { class: "booking-scroll" },
         h(
           "table",
-          { class: "mini" },
+          { class: "mini booking-table" },
           V.tableHead(cols),
           h(
             "tbody",
@@ -105,7 +108,8 @@
   }
 
   /**
-   * Draws the bookings that hold the search.
+   * Draws the bookings that hold the search inside a `.marks-host` container
+   * synced with the toolbar's Show marks toggle.
    *
    * @param {!Object} d The data of the form.
    * @return {!Element} The bookings.
@@ -119,11 +123,8 @@
         S.mode === "today" ? "No bookings for today." : "No bookings to show.",
       );
     }
-    var list = h("div", null, byDay(rows).map(dayBlock.bind(null, d)));
-    var hasMarks = d.columns.some(function (c) {
-      return c.id === "mark";
-    });
-    if (!hasMarks) return list;
-    return h("div", null, h("div", { class: "marks-bar" }, App.marks.toggle(list)), list);
+    var hasMarks = d.columns.some((c) => c.id === "mark");
+    var hostCls = "marks-host" + (hasMarks && !App.marks.shown() ? " marks-hidden" : "");
+    return h("div", { class: hostCls }, byDay(rows).map(dayBlock.bind(null, d)));
   };
 })(window.App);

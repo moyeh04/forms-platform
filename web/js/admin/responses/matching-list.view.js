@@ -67,7 +67,7 @@
         await m.load(true);
       });
     });
-    return [ta, h("div", { class: "actions", style: { marginTop: "8px" } }, addBtn)];
+    return [ta, h("div", { class: "actions match-paste-actions" }, addBtn)];
   }
 
   /**
@@ -101,7 +101,7 @@
     var counts = countsOf(m.data.requests);
     return h(
       "div",
-      { class: "actions", style: { marginTop: "14px" } },
+      { class: "actions match-filters" },
       FILTERS.map(function (f) {
         var on = m.filter === f[0];
         return h(
@@ -142,7 +142,7 @@
           m.paint();
         },
       },
-      h("span", null, r.label ? R.bdi(r.label) : "(no name)"),
+      h("span", null, r.label ? ui.bdi(r.label) : "(no name)"),
       h("span", { class: "mono" }, r.phone),
       h("span", { class: "req-badges" }, R.matchBadges(r)),
     );
@@ -159,7 +159,7 @@
     if (list.length) return h("div", { class: "req-list" }, list);
     return h(
       "div",
-      { class: "empty", style: { marginTop: "10px" } },
+      { class: "empty match-empty" },
       m.data.requests.length
         ? "No requests in this filter."
         : "No requests yet. Paste the list above.",
@@ -193,7 +193,7 @@
       left.appendChild(
         h(
           "p",
-          { class: "muted-note", style: { marginTop: "12px" } },
+          { class: "muted-note match-waiting" },
           waiting + " registration(s) have no matching WhatsApp request yet.",
         ),
       );

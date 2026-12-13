@@ -16,13 +16,15 @@
   var REVIEWS = ["pending", "approved", "rejected"];
 
   /**
-   * Saves the review of a step of a registration.
+   * Saves the review of a step of a registration, reverting the select on failure.
    *
    * @param {!Object} r The registration.
    * @param {!Object} st The step.
+   * @param {!Element} sel The select element.
    * @param {string} v The review.
    */
-  function saveReview(r, st, v) {
+  function saveReview(r, st, sel, v) {
+    var prev = r.review?.[st.id] || "pending";
     V.call("viewer.review", {
       slug: S.slug,
       submissionId: r.id,
@@ -35,6 +37,7 @@
         toast(st.label.en + ": " + v, "ok");
       })
       .catch(function (e) {
+        sel.value = prev;
         toast(e.message, "err");
       });
   }
@@ -58,7 +61,9 @@
       REVIEWS.map(function (x) {
         return [x, x[0].toUpperCase() + x.slice(1)];
       }),
-      saveReview.bind(null, r, st),
+      function (v) {
+        saveReview(r, st, sel, v);
+      },
     );
     sel.setAttribute("aria-label", st.label.en);
     return h("label", null, h("span", { class: "muted-note" }, st.label.en + " "), sel);
@@ -102,7 +107,7 @@
       { class: "scroll-x" },
       h(
         "table",
-        { class: "data-table" },
+        { class: "data-table cards" },
         V.tableHead(cols),
         h(
           "tbody",
@@ -112,7 +117,9 @@
               "tr",
               { dataset: { id: r.id } },
               cols.map(function (c) {
-                return c.id === "review" ? reviewCell(d, r) : V.cell(c.id, r);
+                var td = c.id === "review" ? reviewCell(d, r) : V.cell(c.id, r);
+                td.dataset.label = c.label;
+                return td;
               }),
             );
           }),

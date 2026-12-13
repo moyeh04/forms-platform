@@ -50,14 +50,13 @@
    * @return {boolean} Whether they are unfolded, when read.
    */
   function seriesOpen(id, open) {
-    var all;
     try {
-      all = JSON.parse(window.sessionStorage.getItem(SERIES_KEY) || "{}");
+      var all = JSON.parse(App.storage.sessionGet(SERIES_KEY) || "{}");
       if (open === undefined) return !!all[id];
       all[id] = open;
-      window.sessionStorage.setItem(SERIES_KEY, JSON.stringify(all));
+      App.storage.sessionSet(SERIES_KEY, JSON.stringify(all));
     } catch {
-      // Storage is not available.
+      /* invalid stored JSON */
     }
     return false;
   }
@@ -97,6 +96,7 @@
    */
   function firstBooking(f) {
     var title = "Discussion - Week 1";
+    var dlg = null;
 
     /**
      * Makes the booking, or refuses an empty title.
@@ -105,13 +105,13 @@
      */
     function create() {
       if (!title.trim()) {
-        toast("Give the booking a title.", "err");
+        if (dlg) dlg.setError("Give the booking a title.");
         return false;
       }
       return makeBooking(f, title);
     }
 
-    A.modal(
+    dlg = A.modal(
       'First booking for "' + f.title + '"',
       h(
         "div",
@@ -130,6 +130,7 @@
             title,
             function (v) {
               title = v;
+              if (dlg) dlg.setError("");
             },
             { name: "booking-title" },
           ),
@@ -139,6 +140,7 @@
         { text: "Cancel", kind: "quiet" },
         { text: "Create booking", kind: "primary", onclick: create },
       ],
+      { size: "sm" },
     );
   }
 
@@ -201,9 +203,8 @@
             type: "button",
             class: "link-btn",
             "aria-label": "Copy the link of " + k.title,
-            onclick: async function () {
-              var copied = await App.ui.copyText(link);
-              toast(copied ? "Booking link copied" : "Could not copy", "ok");
+            onclick: function () {
+              void A.copyToast(link, "Booking link copied");
             },
           },
           "Copy link",

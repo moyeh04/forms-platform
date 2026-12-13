@@ -43,6 +43,7 @@
 
   var api = {};
   parts.forEach(function (part) {
+    if (!part) return;
     Object.keys(part).forEach(function (name) {
       api[name] = part[name];
     });

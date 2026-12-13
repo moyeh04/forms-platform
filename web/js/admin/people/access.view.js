@@ -21,9 +21,8 @@
       {
         type: "button",
         class: "btn btn-quiet sm",
-        onclick: async function () {
-          var copied = await ui.copyText(value);
-          ui.toast(copied ? "Copied" : "Could not copy", "ok");
+        onclick: function () {
+          void A.copyToast(value);
         },
       },
       ui.icon("copy", A.ICON_SIZE.MENU),
@@ -68,7 +67,7 @@
       link
         ? block(
             "Link",
-            h("div", { class: "link-box" }, h("code", null, link)),
+            A.revealBox(link, false),
             link,
             "Shown only this once. If it is lost, make a new link.",
           )
@@ -76,7 +75,7 @@
       key
         ? block(
             "Access key",
-            h("div", { class: "key-reveal", name: "access-key" }, key),
+            A.revealBox(key, true, "access-key"),
             key,
             "Send the key apart from the link, for example the link by" +
               " email and the key by WhatsApp. The link alone opens nothing." +
@@ -84,6 +83,6 @@
           )
         : null,
     );
-    return A.modal(title, body, [{ text: "Done", kind: "primary" }]);
+    return A.modal(title, body, [{ text: "Done", kind: "primary" }], { size: "sm" });
   };
 })(window.App);

@@ -177,3 +177,127 @@ test(
     assert.equal(p.$(".print-sheet").textContent.includes("Project 1"), false);
   },
 );
+
+test(
+  "Print: marks table keeps tr.first dividers, BiDi star outside bdi, clickable links, " +
+    "and respects hidden columns",
+  async () => {
+    const w = boot();
+    const f = w.make("reservation", "Seminar", {
+      slots,
+      marks: { team: 10, individual: 10 },
+    });
+    const projUrl = `https://drive.google.com/file/d/${ID("p")}/view`;
+    w.api({
+      action: "submit",
+      slug: f.slug,
+      data: person({
+        leader_code: "4230001",
+        title: "Smart Grid",
+        link: projUrl,
+        slot: { day: "week-11-sunday", time: "12:30 - 12:50" },
+        members: [member("سارة خالد حسن علي", "4230002")],
+      }),
+    });
+    const fullSheet = await printed(w, link(w), f.slug, async (p) => {
+      p.click('[data-mode="all"]');
+      await settle(8);
+    });
+    const marksTbl = fullSheet.querySelector(".marks-print");
+    assert.ok(marksTbl, "marks table printed when Show marks is on");
+    assert.ok(marksTbl.querySelector("tbody.keep > tr.first"), "first member row carries tr.first");
+    const bdi = marksTbl.querySelector("td.nm bdi");
+    assert.ok(bdi, "member name isolated in bdi");
+    assert.equal(bdi.textContent.includes("★"), false, "leader star sits outside bdi");
+    assert.ok(marksTbl.querySelector("td.nm .lead").textContent.includes("★"));
+
+    // Hiding code and title hides those columns in the marks table too; hiding mark omits it.
+    const privSheet = await printed(
+      w,
+      link(w, { hiddenColumns: ["code", "title"] }),
+      f.slug,
+      async (p) => {
+        p.click('[data-mode="all"]');
+        await settle(8);
+      },
+    );
+    const privHeads = new Set(
+      [...privSheet.querySelectorAll(".marks-print thead th")].map((th) => th.textContent),
+    );
+    assert.equal(privHeads.has("Code"), false, "hidden Code omitted from marks print");
+    assert.equal(privHeads.has("Project"), false, "hidden Project omitted from marks print");
+
+    const noMarksSheet = await printed(
+      w,
+      link(w, { hiddenColumns: ["mark"] }),
+      f.slug,
+      async (p) => {
+        p.click('[data-mode="all"]');
+        await settle(8);
+      },
+    );
+    assert.equal(noMarksSheet.querySelector(".marks-print"), null, "hidden mark omits marks table");
+  },
+);
+
+test(
+  "Print: auto-switches to landscape (.is-landscape) for wide tables " + "or 4+ criteria",
+  async (t) => {
+    const w = boot();
+    const f = w.make("reservation", "Seminar", { slots });
+    const dom = await openPage("viewer.html", w, { query: `?t=${link(w)}&f=${f.slug}` });
+    t.after(() => dom.window.close());
+    const win = dom.window;
+    win.App.printSheet.register(() => ({
+      form: { title: "Wide Rubric", type: "reservation", term: "Fall 2027" },
+      kind: "reservation",
+      columns: [
+        { id: "time", label: "Time" },
+        { id: "name", label: "Leader" },
+        { id: "title", label: "Project" },
+        { id: "mark", label: "Mark" },
+      ],
+      items: [
+        {
+          dayId: "d1",
+          dayLabel: "Sunday",
+          date: "2027-11-14",
+          time: "12:30 - 12:50",
+          name: "أحمد محمد محمود أحمد",
+          title: "Solar Tracker",
+          titleLink: "https://drive.google.com/file/d/abc/view",
+          mark: {
+            criteria: [
+              { id: "c1", name: "Demo", scope: "team", max: 5 },
+              { id: "c2", name: "Design", scope: "team", max: 5 },
+              { id: "c3", name: "Code", scope: "individual", max: 5 },
+              { id: "c4", name: "Q&A", scope: "individual", max: 5 },
+            ],
+            totalMax: 20,
+            teamValues: { c1: 4, c2: 5 },
+            members: [
+              {
+                name: "أحمد محمد محمود أحمد",
+                code: "4230001",
+                leader: true,
+                values: { c3: 5, c4: 4 },
+                total: 18,
+              },
+            ],
+          },
+        },
+      ],
+      viewText: "All days",
+      query: "",
+      showMarks: true,
+    }));
+    win.App.printSheet.prepare();
+    const sheet = win.document.querySelector(".print-sheet");
+    assert.ok(sheet.classList.contains("is-landscape"), "4+ criteria switches to landscape");
+    const projLink = sheet.querySelector(
+      ".marks-print a[href='https://drive.google.com/file/d/abc/view']",
+    );
+    assert.ok(projLink, "marks table keeps clickable project link");
+    assert.equal(projLink.textContent, "Solar Tracker");
+  },
+);

@@ -153,13 +153,13 @@ test(
       .join("");
 
     const a = await openWithKey(w, w.teamA.key);
-    const dialog = a.$(".overlay .dialog");
+    const dialog = a.$("dialog[open].dialog");
     assert.ok(dialog.textContent.includes("A team asks for one of your members"));
     assert.ok(dialog.textContent.includes("asks for سارة خالد حسن علي (4230002) to move to it."));
     assert.ok(dialog.textContent.includes("If you approve, you will be a team of 2."));
     a.click('[name="transfer-later"]');
     await settle(4);
-    assert.equal(a.$(".overlay"), null);
+    assert.equal(a.$("dialog[open]"), null);
     assert.ok(
       a.$('[data-transfer="incoming"]'),
       "a request left for later stays above the registration",
@@ -236,7 +236,7 @@ test(
     const refB = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions[1].ref;
 
     const a = await openWithKey(w, w.teamA.key);
-    const dialog = a.$(".overlay .dialog");
+    const dialog = a.$("dialog[open].dialog");
     assert.ok(dialog.textContent.includes("A team asks for you"));
     assert.ok(
       dialog.textContent.includes(
@@ -256,7 +256,7 @@ test(
 
     a.click('[name="transfer-approve"]');
     await settle(4);
-    assert.ok(a.$(".overlay"), "nothing is sent until the question is answered");
+    assert.ok(a.$("dialog[open]"), "nothing is sent until the question is answered");
     assert.deepEqual(
       a.$$(".handover .error").map((e) => e.textContent),
       ["Choose the new leader.", "This field is required."],
@@ -281,7 +281,7 @@ test(
     a.type('[name="handover-email"]', "mona@example.com");
     a.click('[name="transfer-approve"]');
     await settle(12);
-    assert.equal(a.$(".overlay"), null);
+    assert.equal(a.$("dialog[open]"), null);
     assert.ok(a.text().includes(`You moved to team ${refB}`));
     assert.ok(
       a
@@ -353,7 +353,7 @@ test(
     setRules({ transferWhatsapp: true });
     const refB = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions[1].ref;
     const a = await openWithKey(w, w.teamA.key);
-    const inDialog = a.$(".overlay .dialog .leader-contact");
+    const inDialog = a.$("dialog[open].dialog .leader-contact");
     assert.ok(inDialog.textContent.includes(`Leader of team ${refB}:`));
     assert.equal(inDialog.querySelector("a").getAttribute("href"), "https://wa.me/201012345678");
     assert.ok(inDialog.querySelector('[name="copy-phone"]'), "Copy stays next to the link");

@@ -195,6 +195,42 @@
     return { ok: true, value: v };
   }
 
+  /**
+   * Normalizes text for case-insensitive, Arabic-tolerant search: converts
+   * Arabic-Indic digits to Latin, removes diacritics and tatweel, folds
+   * hamza/alef variants, alef maksura, and taa marbuta, and lowercases.
+   *
+   * @param {*} text Any text or value.
+   * @return {string} Normalized lower-case string.
+   */
+  function normalizeSearch(text) {
+    return latinDigits(text)
+      .replace(DIACRITICS, "")
+      .replace(/[إأآٱ]/g, "ا")
+      .replace(/ى/g, "ي")
+      .replace(/ة/g, "ه")
+      .toLowerCase();
+  }
+
+  /**
+   * Returns a copy of registration rows ordered by group, then by numeric
+   * section. Accepts both admin submissions (`r.data.group`/`r.data.section`)
+   * and flat viewer rows (`r.group`/`r.section`).
+   *
+   * @param {!Array<!Object>} rows The registrations.
+   * @return {!Array<!Object>} A sorted copy.
+   */
+  function byGroup(rows) {
+    return rows.slice().sort(function (a, b) {
+      var ga = String(a.data ? a.data.group : a.group);
+      var gb = String(b.data ? b.data.group : b.group);
+      if (ga !== gb) return ga < gb ? -1 : 1;
+      var sa = parseInt(a.data ? a.data.section : a.section, 10) || 0;
+      var sb = parseInt(b.data ? b.data.section : b.section, 10) || 0;
+      return sa - sb;
+    });
+  }
+
   var api = {
     latinDigits: latinDigits,
     isEmpty: isEmpty,
@@ -204,6 +240,8 @@
     validateArabicName: validateArabicName,
     validateEnglishText: validateEnglishText,
     validateEmail: validateEmail,
+    normalizeSearch: normalizeSearch,
+    byGroup: byGroup,
   };
   if (node) module.exports = api;
   root.RulesText = api;

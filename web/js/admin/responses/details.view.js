@@ -31,7 +31,7 @@
           return h(
             "div",
             null,
-            R.bdi(m.name),
+            ui.bdi(m.name),
             " ",
             h("span", { class: "mono" }, m.code),
             " ",
@@ -44,7 +44,7 @@
     if (f.type === "drive_link") {
       return h("a", { href: v, target: "_blank", rel: "noopener" }, "Open link");
     }
-    if (f.type === "arabic_name") return R.bdi(v);
+    if (f.type === "arabic_name") return ui.bdi(v);
     return String(v);
   }
 
@@ -200,18 +200,25 @@
       return h("div", { class: "row" }, A.field(st.label.en, R.reviewSelect(form, s, st, cb)));
     });
     var body = h("div", { class: "detail" }, h("dl", null, rows), steps);
-    A.modal("Registration " + s.ref, body, [
-      {
-        text: "Reset key",
-        kind: "quiet",
-        onclick: resetKey.bind(null, form, s, key),
-      },
-      {
-        text: "Delete",
-        kind: "danger",
-        onclick: remove.bind(null, form, s, page),
-      },
-      { text: "Close", kind: "quiet" },
-    ]);
+    A.modal(
+      "Registration " + s.ref,
+      body,
+      [
+        {
+          text: "Reset key",
+          kind: "quiet",
+          lead: true,
+          onclick: resetKey.bind(null, form, s, key),
+        },
+        {
+          text: "Delete",
+          kind: "danger",
+          lead: true,
+          onclick: remove.bind(null, form, s, page),
+        },
+        { text: "Close", kind: "quiet" },
+      ],
+      { size: "md" },
+    );
   };
 })(window.App);

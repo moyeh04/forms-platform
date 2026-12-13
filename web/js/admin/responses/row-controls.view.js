@@ -13,16 +13,6 @@
   var toast = ui.toast;
 
   /**
-   * Draws a name that may be Arabic, isolated from the text around it.
-   *
-   * @param {string} text The name.
-   * @return {!Element} The name.
-   */
-  R.bdi = function (text) {
-    return h("bdi", { lang: "ar" }, text || "");
-  };
-
-  /**
    * Gives a cell the label the narrow layout shows beside it.
    *
    * @param {string} label The label.
@@ -49,6 +39,7 @@
         return [x, A.SUB_LABEL[x]];
       }),
       function (v) {
+        var prev = s.status;
         A.call("admin.submission.update", {
           slug: form.slug,
           submissionId: s.id,
@@ -59,7 +50,10 @@
             if (onChange) onChange();
             toast("Status updated", "ok");
           })
-          .catch(A.fail);
+          .catch(function (e) {
+            sel.value = prev;
+            A.fail(e);
+          });
       },
     );
     sel.setAttribute("aria-label", "Status of " + s.ref);
@@ -82,6 +76,7 @@
         return [x, A.SUB_LABEL[x]];
       }),
       function (v) {
+        var prev = s.review?.[step.id] || "pending";
         var patch = { review: {} };
         patch.review[step.id] = v;
         A.call("admin.submission.update", {
@@ -94,7 +89,10 @@
             if (onChange) onChange(s, step.id, v);
             toast(step.label.en + ": " + v, "ok");
           })
-          .catch(A.fail);
+          .catch(function (e) {
+            sel.value = prev;
+            A.fail(e);
+          });
       },
     );
     sel.setAttribute("aria-label", step.label.en + " for " + s.ref);

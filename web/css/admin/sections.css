@@ -8,7 +8,7 @@
 .sec-group {
   padding: 12px 14px;
   border: 1.5px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--sheet-2);
 }
 .sec-group-head {
@@ -148,7 +148,7 @@
   padding: 12px 14px;
   text-align: start;
   border: 1.5px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--sheet);
   color: var(--ink);
   cursor: pointer;

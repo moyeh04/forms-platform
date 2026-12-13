@@ -181,19 +181,15 @@
           function (v) {
             st.name = v;
           },
-          { name: "clientName", placeholder: "Dr. Ahmed - Database seminar" },
+          { name: "clientName", placeholder: "Course instructor - Section 1" },
         ),
         "Only you see this.",
       ),
       formsField(st, forms),
       columnsField(st),
-      A.check(
-        "Allow them to mark review steps as approved or rejected",
-        st.canReview,
-        function (v) {
-          st.canReview = v;
-        },
-      ),
+      A.check("Can review registrations and enter booking marks", st.canReview, function (v) {
+        st.canReview = v;
+      }),
       A.check(
         "Show them the warnings about small teams",
         st.showSizeAlerts,
@@ -233,12 +229,13 @@
    *
    * @param {!Object} st The state.
    * @param {?Object} client The link, or null for a new one.
+   * @param {{dlg: ?Object}} ref Holder for the open dialog handle.
    * @return {!Promise<boolean|undefined>} False to keep the dialog open.
    */
-  async function save(st, client) {
+  async function save(st, client, ref) {
     var problem = problemOf(st, client);
     if (problem) {
-      toast(problem, "err");
+      if (ref.dlg) ref.dlg.setError(problem);
       return false;
     }
     var settings = {
@@ -261,7 +258,10 @@
           expires: A.linkEnd(st.end),
         }),
       );
+      A.applyClient(r.client);
+      if (ref.dlg) ref.dlg.close();
       A.revealAccess("Link for " + r.client.name, r.token, r.accessKey);
+      return false;
     }
     A.applyClient(r.client);
   }
@@ -274,13 +274,27 @@
    */
   A.clientDialog = function (client, forms) {
     var st = stateOf(client);
-    A.modal(client ? "Edit " + client.name : "New private link", dialogBody(st, client, forms), [
-      { text: "Cancel", kind: "quiet" },
-      {
-        text: client ? "Save" : "Create link",
-        kind: "primary",
-        onclick: save.bind(null, st, client),
-      },
-    ]);
+    var body = dialogBody(st, client, forms);
+    var ref = { dlg: null };
+    ref.dlg = A.modal(
+      client ? "Edit " + client.name : "New private link",
+      body,
+      [
+        { text: "Cancel", kind: "quiet" },
+        {
+          text: client ? "Save" : "Create link",
+          kind: "primary",
+          onclick: save.bind(null, st, client, ref),
+        },
+      ],
+      { size: "md" },
+    );
+    /** Clears any inline validation error as the admin edits fields. */
+    function clearError() {
+      ref.dlg.setError("");
+    }
+    body.addEventListener("input", clearError);
+    body.addEventListener("change", clearError);
+    body.addEventListener("click", clearError);
   };
 })(window.App);
