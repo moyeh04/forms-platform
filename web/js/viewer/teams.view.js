@@ -46,11 +46,11 @@
     return h(
       "tr",
       null,
-      h("th", null, "#"),
-      show.name ? h("th", null, "Team member") : null,
-      show.section ? h("th", null, "Section") : null,
-      show.code ? h("th", null, "Code") : null,
-      show.phone ? h("th", null, "Phone") : null,
+      h("th", { scope: "col" }, "#"),
+      show.name ? h("th", { scope: "col" }, "Team member") : null,
+      show.section ? h("th", { scope: "col" }, "Section") : null,
+      show.code ? h("th", { scope: "col" }, "Code") : null,
+      show.phone ? h("th", { scope: "col" }, "Phone") : null,
     );
   }
 
@@ -64,7 +64,7 @@
     return h(
       "td",
       { class: "nm" },
-      V.bdi(m.name),
+      ui.bdi(m.name),
       m.leader ? h("span", { class: "lead-tag" }, icon("star", LEADER_ICON), "Leader") : null,
     );
   }

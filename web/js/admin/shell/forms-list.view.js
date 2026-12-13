@@ -217,7 +217,7 @@
     var res = await A.call("admin.forms.list", undefined, {
       onFresh: function (fresh) {
         if (!mount.isConnected || !current || current.mount !== mount) return;
-        if (document.querySelector(".overlay, dialog[open]")) return;
+        if (document.querySelector("dialog[open]")) return;
         var nextSnap = JSON.stringify(fresh.forms);
         if (nextSnap === snap || mount.querySelector("details.more[open]")) return;
         snap = nextSnap;

@@ -36,29 +36,11 @@
   /** The access key is kept for this tab only, under the link it opens. */
   var KEY_STORE = "fp_viewer_key_";
 
-  /** Arabic diacritics and tatweel removed when indexing and querying. */
-  var AR_MARKS = /[ً-ٰٟـ]/g;
-
   /** The errors that mean the link needs its key, or a right one. */
   V.KEY_ERRORS = ["key_needed", "bad_access_key", "key_locked"];
 
   /** Pre-indexed normalized search text per row/group object. */
   var searchIndex = new WeakMap();
-
-  /**
-   * Normalizes text for case-insensitive, Arabic-tolerant search.
-   *
-   * @param {*} text Any string or value.
-   * @return {string} Normalized lower-case string.
-   */
-  function normalizeSearch(text) {
-    return Rules.latinDigits(text)
-      .replace(AR_MARKS, "")
-      .replace(/[إأآٱ]/g, "ا")
-      .replace(/ى/g, "ي")
-      .replace(/ة/g, "ه")
-      .toLowerCase();
-  }
 
   /**
    * Collects leaf text values from a row or team group object.
@@ -90,7 +72,7 @@
     var parts = [];
     collectText(obj, parts);
     if (obj?.time) parts.push(Rules.formatSlotLabel(obj, obj.time));
-    var indexed = normalizeSearch(parts.join(" "));
+    var indexed = Rules.normalizeSearch(parts.join(" "));
     searchIndex.set(obj, indexed);
     return indexed;
   };
@@ -113,11 +95,7 @@
    * @return {string} The key, or '' when none is kept or storage is off.
    */
   V.storedKey = function () {
-    try {
-      return window.sessionStorage.getItem(KEY_STORE + S.token) || "";
-    } catch {
-      return "";
-    }
+    return App.storage.sessionGet(KEY_STORE + S.token) || "";
   };
 
   /** Clears cached viewer datasets, profile, read cache, and boot entries. */
@@ -136,12 +114,8 @@
    * @param {string} k The key, or '' to forget it.
    */
   V.storeKey = function (k) {
-    try {
-      if (k) window.sessionStorage.setItem(KEY_STORE + S.token, k);
-      else window.sessionStorage.removeItem(KEY_STORE + S.token);
-    } catch {
-      /* storage off */
-    }
+    if (k) App.storage.sessionSet(KEY_STORE + S.token, k);
+    else App.storage.sessionRemove(KEY_STORE + S.token);
     if (!k) V.clearSession();
   };
 
@@ -173,23 +147,6 @@
   };
 
   /**
-   * Whether a booking form has a day dated today.
-   *
-   * @param {!Object} d The data of the form.
-   * @return {boolean} True when today is one of its days.
-   */
-  function hasToday(d) {
-    if (d.kind !== "reservation") return false;
-    var dayHit = (d.days || []).some(function (x) {
-      return x.date && x.date === d.today;
-    });
-    if (dayHit) return true;
-    return (d.rows || []).some(function (r) {
-      return r.effectiveDate && r.effectiveDate === d.today;
-    });
-  }
-
-  /**
    * Computes `S.data` from the cached full dataset for the active form and
    * reservation mode (`today`, `day`, or `all`) with zero network calls.
    */
@@ -203,7 +160,7 @@
       S.data = raw;
       return;
     }
-    if (S.mode === "auto") S.mode = hasToday(raw) ? "today" : "all";
+    if (S.mode === "auto") S.mode = Rules.hasToday(raw) ? "today" : "all";
     var rows = raw.rows || [];
     if (S.mode === "today") {
       rows = rows.filter(function (r) {
@@ -275,7 +232,7 @@
    * @return {boolean} True when it matches, or nothing is searched.
    */
   V.matches = function (obj) {
-    var q = normalizeSearch(S.q.trim());
+    var q = Rules.normalizeSearch(S.q.trim());
     if (!q) return true;
     var hay = searchIndex.has(obj) ? searchIndex.get(obj) : V.reindex(obj);
     return hay.indexOf(q) !== -1;

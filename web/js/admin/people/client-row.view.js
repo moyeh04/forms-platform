@@ -219,6 +219,8 @@
    */
   function actions(c, forms) {
     var quiet = "btn btn-quiet sm";
+    var del = actButton("delete", quiet, ui.icon("trash", A.ICON_SIZE.LINE), remove.bind(null, c));
+    del.setAttribute("aria-label", "Delete " + c.name);
     return h(
       "div",
       { class: "actions" },
@@ -236,7 +238,7 @@
       ),
       actButton("regenerate", quiet, "New link", newLink.bind(null, c)),
       actButton("toggle", quiet, c.active ? "Turn off" : "Turn on", toggle.bind(null, c)),
-      actButton("delete", quiet, ui.icon("trash", A.ICON_SIZE.LINE), remove.bind(null, c)),
+      del,
     );
   }
 

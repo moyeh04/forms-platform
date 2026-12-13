@@ -105,7 +105,7 @@
       return;
     }
     ui.clear(p.tabsBox);
-    var bar = h("div", { class: "actions", style: { marginBottom: "14px" }, role: "tablist" });
+    var bar = h("div", { class: "actions responses-tabs", role: "tablist" });
     bar.append(tabButton(p, "matching", "Match WhatsApp requests"));
     bar.append(tabButton(p, "list", "All registrations"));
     p.tabsBox.appendChild(bar);
@@ -221,7 +221,7 @@
    */
   function onFreshResponse(p, fresh) {
     if (!p?.content.isConnected) return;
-    if (document.querySelector(".overlay, dialog[open], details.more[open]")) return;
+    if (document.querySelector("dialog[open], details.more[open]")) return;
     if (p.matchState?.note || p.matchState?.sel) return;
     if (p.matchBox.querySelector('[name="paste"]')?.value.trim()) return;
     if (JSON.stringify(fresh) !== p.snap) applyResponse(p, fresh);

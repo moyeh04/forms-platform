@@ -9,29 +9,6 @@
   var KEY = "fp_theme";
 
   /**
-   * Finds the browser storage, which a locked-down browser may refuse.
-   *
-   * @return {?Storage} The storage, or null.
-   */
-  function store() {
-    try {
-      return window.localStorage;
-    } catch {
-      return null;
-    }
-  }
-
-  /**
-   * Reads the theme kept on this device.
-   *
-   * @return {?string} 'light', 'dark', or null to follow the device.
-   */
-  function stored() {
-    var s = store();
-    return s ? s.getItem(KEY) : null;
-  }
-
-  /**
    * Says which theme the page shows now.
    *
    * @return {string} 'dark' or 'light'.
@@ -56,7 +33,7 @@
 
   /** Shows the theme kept on this device. */
   function init() {
-    apply(stored());
+    apply(App.storage.get(KEY));
   }
 
   /**
@@ -67,8 +44,7 @@
   function toggle() {
     var next = effective() === "dark" ? "light" : "dark";
     apply(next);
-    var s = store();
-    if (s) s.setItem(KEY, next);
+    App.storage.set(KEY, next);
     return next;
   }
 

@@ -11,7 +11,7 @@
   gap: 4px 8px;
   padding: 6px 8px;
   margin: 0 -8px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font-weight: 700;
   font-size: var(--fs-label);
   cursor: pointer;
@@ -54,7 +54,7 @@
 }
 .series-count {
   padding: 0 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--sheet-2);
   color: var(--mute);
   font-size: var(--fs-help);
@@ -107,58 +107,11 @@
 .term-picker .select:disabled {
   opacity: 0.45;
 }
-@media (max-width: 760px) {
+@media (max-width: 900px) {
   .term-picker {
     grid-template-columns: 1fr 1fr;
   }
   .term-season {
     grid-column: 1 / -1;
   }
-}
-.tag-sm.tag-subject {
-  font-family: var(--font-code);
-  font-style: normal;
-  letter-spacing: 0.04em;
-  padding: 0 8px;
-  border: 1.5px solid var(--line);
-  border-radius: 3px;
-  margin-inline-end: 6px;
-}
-.tag-sm {
-  font-family: var(--font-title);
-  font-style: italic;
-  color: var(--mute);
-}
-/*
- * Layout pieces. Each one changes shape from the width it is given, so a page
- * built from them works on a phone with no media query of its own.
- *   .l-split  a main part (.l-main) and a narrower side (.l-side); the side
- *             goes under the main part when both do not fit
- *   .l-grid   equal columns, as many as fit; --l-min is the narrowest a
- *             column may be
- *   .l-stack  children under each other with one gap (--l-gap)
- */
-.l-split {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 20px;
-}
-.l-split > .l-main {
-  flex: 999 1 520px;
-  min-width: 0;
-}
-.l-split > .l-side {
-  flex: 1 1 320px;
-  min-width: 0;
-}
-.l-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--l-min, 260px)), 1fr));
-  gap: 12px;
-}
-.l-stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--l-gap, 10px);
 }

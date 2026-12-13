@@ -49,7 +49,7 @@
       "dl",
       null,
       h("dt", null, "Name"),
-      h("dd", null, R.bdi(s.name)),
+      h("dd", null, ui.bdi(s.name)),
       h("dt", null, "Code"),
       h("dd", { class: "mono" }, s.code),
       h("dt", null, "Level"),
@@ -80,7 +80,7 @@
     return [
       h(
         "div",
-        { class: "actions", style: { marginBottom: "8px" } },
+        { class: "actions match-timetable-bar" },
         h(
           "a",
           {
@@ -222,10 +222,10 @@
       { name: "note", placeholder: "Note (optional)" },
     );
     var parts = [
-      h("h2", null, q.label ? R.bdi(q.label) : q.phone),
+      h("h2", null, q.label ? ui.bdi(q.label) : q.phone),
       h(
         "div",
-        { class: "actions", style: { marginBottom: "12px" } },
+        { class: "actions match-head-meta" },
         h("span", { class: "mono" }, q.phone),
         R.matchBadges(q),
       ),
@@ -235,7 +235,7 @@
       parts = parts.concat(registrationDetails(m, s), timetable(s));
     });
     return parts.concat(
-      h("div", { style: { marginTop: "14px" } }, A.field("Note", note)),
+      h("div", { class: "match-note-field" }, A.field("Note", note)),
       decisionRow(m, q),
       q.note ? h("p", { class: "muted-note" }, "Saved note: " + q.note) : null,
     );

@@ -11,9 +11,6 @@
   var R = {};
   A.responses = R;
 
-  /** Arabic diacritics and tatweel removed when indexing and querying. */
-  var AR_MARKS = /[ً-ٰٟـ]/g;
-
   /** Pre-indexed normalized search text per submission object. */
   var searchIndex = new WeakMap();
 
@@ -49,21 +46,6 @@
   };
 
   /**
-   * Normalizes text for case-insensitive, Arabic-tolerant search.
-   *
-   * @param {*} text Any text value.
-   * @return {string} Normalized lower-case string.
-   */
-  function normalizeSearch(text) {
-    return Rules.latinDigits(text)
-      .replace(AR_MARKS, "")
-      .replace(/[إأآٱ]/g, "ا")
-      .replace(/ى/g, "ي")
-      .replace(/ة/g, "ه")
-      .toLowerCase();
-  }
-
-  /**
    * Gives the normalized text a search looks through: reference, contact
    * details, title and every member.
    *
@@ -78,7 +60,7 @@
         return m.name + " " + m.code + " " + m.phone;
       })
       .join(" ");
-    return normalizeSearch(
+    return Rules.normalizeSearch(
       [s.ref, s.parentRef, s.email, s.name, s.code, s.phone, s.title, members].join(" "),
     );
   }
@@ -105,7 +87,7 @@
    * @return {!Array<!Object>} The submissions shown.
    */
   R.filtered = function (form, all, state) {
-    var q = normalizeSearch(state.q.trim());
+    var q = Rules.normalizeSearch(state.q.trim());
     return all.filter(function (s) {
       if (state.status !== "all" && s.status !== state.status) return false;
       if (!q) return true;
@@ -194,12 +176,7 @@
    * @return {!Array<!Object>} A sorted copy.
    */
   R.byGroup = function (rows) {
-    return rows.slice().sort(function (a, b) {
-      var ga = String(a.data.group);
-      var gb = String(b.data.group);
-      if (ga !== gb) return ga < gb ? -1 : 1;
-      return (parseInt(a.data.section, 10) || 0) - (parseInt(b.data.section, 10) || 0);
-    });
+    return Rules.byGroup(rows);
   };
 
   /**

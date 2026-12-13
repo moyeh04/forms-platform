@@ -23,7 +23,7 @@ ul.plain li {
   margin-bottom: 0;
 }
 
-@media (max-width: 560px) {
+@media (max-width: 600px) {
   .form-title {
     font-size: 1.7rem;
   }
@@ -49,7 +49,7 @@ ul.plain li {
   padding: 10px 14px;
   border: 1.5px solid var(--sea);
   border-inline-start-width: 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--tint-a);
   color: var(--ink);
   font-size: var(--fs-label);
@@ -75,7 +75,7 @@ ul.plain li {
   gap: 8px;
   margin: 0;
   padding: 4px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--tint-a);
   color: var(--ink);
   font-size: var(--fs-label);
@@ -140,7 +140,7 @@ ul.plain li {
 .handover .field:last-child {
   margin-bottom: 0;
 }
-@media (max-width: 480px) {
+@media (max-width: 600px) {
   .transfer-actions .btn {
     flex: 1 1 auto;
   }

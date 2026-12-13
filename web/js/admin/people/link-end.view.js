@@ -85,6 +85,7 @@
    */
   A.linkEndDialog = function (c) {
     var choice = startOf(c);
+    var dlg = null;
 
     /**
      * Saves the new end, or refuses while none is picked.
@@ -93,7 +94,7 @@
      */
     async function save() {
       if (!choice) {
-        toast("Pick the date the link ends.", "err");
+        if (dlg) dlg.setError("Pick the date the link ends.");
         return false;
       }
       var r = await A.call("admin.clients.update", {
@@ -104,7 +105,7 @@
       A.applyClient(r.client);
     }
 
-    A.modal(
+    dlg = A.modal(
       "When the link of " + c.name + " ends",
       h(
         "div",
@@ -114,12 +115,14 @@
           : null,
         A.linkEndPicker(choice, function (v) {
           choice = v;
+          if (dlg) dlg.setError("");
         }),
       ),
       [
         { text: "Cancel", kind: "quiet" },
         { text: "Save", kind: "primary", onclick: save },
       ],
+      { size: "sm" },
     );
   };
 })(window.App);

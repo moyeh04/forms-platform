@@ -3,7 +3,7 @@
   margin-bottom: 18px;
   padding: 14px 16px;
   border: 1.5px solid var(--sea);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--sheet);
 }
 .requests h3 {
@@ -60,7 +60,7 @@
   padding: 8px 12px;
   border: 1.5px solid var(--alert);
   border-inline-start-width: 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--sheet);
 }
 .size-alert .icon {
@@ -86,7 +86,7 @@
   margin-inline-start: 8px;
   padding: 0 8px;
   border: 1.5px solid var(--alert);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--sheet);
   color: var(--alert);
   font-weight: 700;

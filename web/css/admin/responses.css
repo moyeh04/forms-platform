@@ -16,6 +16,9 @@
   min-height: 42px;
   font-size: 1rem;
 }
+.responses-tabs {
+  margin-bottom: 14px;
+}
 .tool-group {
   display: flex;
   flex-wrap: wrap;
@@ -23,7 +26,7 @@
   align-items: center;
   padding: 6px 10px;
   border: 1.5px dashed var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .tool-label {
   color: var(--mute);
@@ -41,7 +44,7 @@
 .stat {
   padding: 6px 14px;
   border: 1.5px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--sheet);
   font-weight: 700;
   font-size: var(--fs-label);
@@ -66,7 +69,7 @@
   background: var(--sheet);
   border: 1.5px solid var(--line);
   border-inline-start: 5px solid var(--band);
-  border-radius: 6px;
+  border-radius: var(--radius-md);
   box-shadow: 0 1px 2px var(--shadow);
   overflow: hidden;
   margin-bottom: 14px;
@@ -99,7 +102,7 @@
 .team-no {
   flex: none;
   padding: 2px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--band);
   color: var(--sheet);
   font-size: var(--fs-help);
@@ -151,7 +154,8 @@
   min-height: 34px;
   font-size: 0.95rem;
   width: auto;
-  padding: 0 26px 0 6px;
+  padding-block: 0;
+  padding-inline: 6px 26px;
 }
 .mini {
   width: 100%;
@@ -201,7 +205,7 @@
   gap: 3px;
   margin-inline-start: 10px;
   padding: 0 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--band);
   color: var(--band);
   font-size: 0.72rem;
@@ -245,5 +249,5 @@
   text-align: center;
   color: var(--mute);
   border: 1.5px dashed var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }

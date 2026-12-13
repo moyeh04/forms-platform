@@ -42,7 +42,6 @@
   --stain-red: rgb(154 51 40 / 5%);
   --stain-sea: rgb(63 107 102 / 6%);
   --backdrop: rgb(20 14 8 / 55%);
-  --backdrop-dashboard: rgb(20 16 11 / 55%);
   --horizon-foam: rgb(255 255 255 / 70%);
   --course-line: rgb(255 255 255 / 85%);
   /* The booking scene keeps its own ink in both themes, as the saved image does. */
@@ -84,6 +83,10 @@
   --fs-error: 0.8125rem;
   --fs-btn: 1.0625rem;
   --lh-body: 1.6;
+  /* Radii: three steps across every control, surface and pill. */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-pill: 999px;
   /* Motion: the transitions.dev token scale, only the steps in use. */
   --duration-stagger: 40ms;
   --duration-quick: 150ms;
@@ -225,7 +228,7 @@ textarea {
 :focus-visible {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
-  border-radius: 3px;
+  border-radius: var(--radius-sm);
 }
 @media (prefers-reduced-motion: reduce) {
   *,

@@ -45,6 +45,15 @@
   }
 
   /**
+   * Pads a non-negative integer below 100 to two digits.
+   * @param {number} n Non-negative integer.
+   * @return {string} Two-digit string.
+   */
+  function pad2(n) {
+    return n < 10 ? "0" + n : String(n);
+  }
+
+  /**
    * Formats minutes after midnight as canonical 24h (`HH:MM`) or 12h AM/PM.
    * @param {number} mins Minutes (may exceed 1440 for overnight slots).
    * @param {string=} style `'24h'` for HH:MM; anything else for 12h AM/PM.
@@ -53,28 +62,30 @@
   function fmtTime(mins, style) {
     var w = ((mins % MINUTES_PER_DAY) + MINUTES_PER_DAY) % MINUTES_PER_DAY;
     var h = Math.floor(w / 60);
-    var m = w % 60;
-    var mm = m < 10 ? "0" + m : String(m);
-    if (style === "24h") return (h < 10 ? "0" + h : String(h)) + ":" + mm;
+    var mm = pad2(w % 60);
+    if (style === "24h") return pad2(h) + ":" + mm;
     var label = (h % CLOCK_HOURS || CLOCK_HOURS) + ":" + mm;
     return label + (h < CLOCK_HOURS ? " AM" : " PM");
   }
 
   /**
-   * Builds an invalid range-analysis result.
+   * Builds a range-analysis result descriptor.
+   * @param {boolean} valid True when the range is usable.
    * @param {number} start Parsed start minutes.
-   * @param {boolean} overCutoff True when end exceeds cutoff but fits <= 6h.
-   * @param {number} neededCutoff Minimum cutoff hours that would allow end.
+   * @param {number} end Parsed end minutes, or NaN.
+   * @param {{overnight: (boolean|undefined), overCutoff: (boolean|undefined),
+   *     neededCutoff: (number|undefined)}=} flags Extra classification flags.
    * @return {!Object} Range analysis descriptor.
    */
-  function invalidRange(start, overCutoff, neededCutoff) {
+  function rangeResult(valid, start, end, flags) {
+    var f = flags || {};
     return {
-      valid: false,
+      valid: valid,
       start: start,
-      end: NaN,
-      overnight: false,
-      overCutoff: overCutoff,
-      neededCutoff: neededCutoff,
+      end: end,
+      overnight: !!f.overnight,
+      overCutoff: !!f.overCutoff,
+      neededCutoff: f.neededCutoff || 0,
     };
   }
 
@@ -93,41 +104,16 @@
     var e = toMinutes(end);
     var limit = normalizeCutoff(dayCutoff) * 60;
     if (Number.isNaN(s) || Number.isNaN(e) || s >= MINUTES_PER_DAY || e === s) {
-      return invalidRange(s, false, 0);
+      return rangeResult(false, s, NaN);
     }
-    if (e > s) {
-      return {
-        valid: true,
-        start: s,
-        end: e,
-        overnight: false,
-        overCutoff: false,
-        neededCutoff: 0,
-      };
-    }
-    if (e === 0) {
-      return {
-        valid: true,
-        start: s,
-        end: MINUTES_PER_DAY,
-        overnight: false,
-        overCutoff: false,
-        neededCutoff: 0,
-      };
-    }
+    if (e > s) return rangeResult(true, s, e);
+    if (e === 0) return rangeResult(true, s, MINUTES_PER_DAY);
     if (e <= limit && s > limit) {
-      return {
-        valid: true,
-        start: s,
-        end: e + MINUTES_PER_DAY,
-        overnight: true,
-        overCutoff: false,
-        neededCutoff: 0,
-      };
+      return rangeResult(true, s, e + MINUTES_PER_DAY, { overnight: true });
     }
     var needed = Math.ceil(e / 60);
     var over = e > limit && needed <= MAX_DAY_CUTOFF && s > needed * 60;
-    return invalidRange(s, over, over ? needed : 0);
+    return rangeResult(false, s, NaN, { overCutoff: over, neededCutoff: over ? needed : 0 });
   }
 
   /**
@@ -254,6 +240,33 @@
     return weeks;
   }
 
+  /**
+   * Formats a non-negative number of seconds as `HH:MM:SS`.
+   * @param {number} seconds Duration in seconds.
+   * @return {string} Formatted clock text, such as `00:29:58`.
+   */
+  function clockText(seconds) {
+    var total = Math.max(0, Math.floor(Number(seconds) || 0));
+    var mins = Math.floor(total / 60);
+    return pad2(Math.floor(mins / 60)) + ":" + pad2(mins % 60) + ":" + pad2(total % 60);
+  }
+
+  /**
+   * Says whether a reservation payload has a day or booking dated `today`.
+   * @param {?Object} d Reservation data (`{kind, today, days, rows}`).
+   * @return {boolean} True when today is among its days or effective dates.
+   */
+  function hasToday(d) {
+    if (!d || d.kind !== "reservation" || !d.today) return false;
+    var dayHit = (d.days || []).some(function (x) {
+      return x.date && x.date === d.today;
+    });
+    if (dayHit) return true;
+    return (d.rows || []).some(function (r) {
+      return r.effectiveDate && r.effectiveDate === d.today;
+    });
+  }
+
   var api = {
     DEFAULT_DAY_CUTOFF,
     MAX_DAY_CUTOFF,
@@ -266,11 +279,13 @@
     generateSlots,
     formatSlot,
     formatClock,
+    clockText,
     utcDate,
     dayLabel,
     shiftDate,
     isPastDate,
     weeksForward,
+    hasToday,
   };
   if (node) module.exports = api;
   root.RulesSlotTime = api;

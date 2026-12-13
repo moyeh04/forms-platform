@@ -289,7 +289,7 @@
     var initial = await load(slug, function (fresh) {
       var cur = ref.s;
       if (!cur || !mount.isConnected || A.unsaved) return;
-      if (document.querySelector(".overlay, dialog[open], details.more[open]")) return;
+      if (document.querySelector("dialog[open], details.more[open]")) return;
       if (JSON.stringify(A.settingsPatch(cur)) !== cur.saved) return;
       if (JSON.stringify(fresh) === cur.savedSnapshot) return;
       mountSettings(mount, A.settingsState(fresh, slug), cur.activeTab || startTab, ref);

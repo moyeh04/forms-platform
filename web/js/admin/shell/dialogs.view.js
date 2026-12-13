@@ -1,32 +1,63 @@
 /**
- * The dashboard's dialogs: one with its own buttons, and one that shows a
- * link or a key once, with a copy button.
+ * The dashboard's dialogs built on the unified native `<dialog>` shell:
+ * `A.modal` for general dialogs, `A.copyToast` for clipboard feedback, and
+ * `A.reveal` for one-time keys and links.
  */
 (function (App) {
   "use strict";
 
   var A = App.admin;
-  var h = App.ui.h;
+  var ui = App.ui;
+  var h = ui.h;
 
   /**
-   * Makes a button of a dialog. A button with no action closes it; one
-   * with an action closes it once the action is done, unless the action
-   * answers false.
+   * Copies text to the clipboard and shows a toast with the right status tone.
    *
-   * @param {!Object} b The button: `text`, `kind`, `onclick(close)`.
-   * @param {function()} close Closes the dialog.
-   * @return {!Element} The button.
+   * @param {string} value Text to copy.
+   * @param {string=} okMessage Toast text on success; `'Copied'` by default.
+   * @return {!Promise<boolean>} True when the clipboard accepted the text.
    */
-  function dialogButton(b, close) {
+  A.copyToast = async function (value, okMessage) {
+    var copied = await ui.copyText(value);
+    ui.toast(copied ? okMessage || "Copied" : "Could not copy", copied ? "ok" : "err");
+    return copied;
+  };
+
+  /**
+   * Draws a copyable one-time value box: large code display for keys, or
+   * wrapped code box for links.
+   *
+   * @param {string} value The link or key.
+   * @param {boolean=} big True for a key display.
+   * @param {string=} name Optional `name` attribute for tests.
+   * @return {!Element} The display node.
+   */
+  A.revealBox = function (value, big, name) {
+    if (big) return h("div", { class: "key-reveal", name: name || null }, value);
+    return h("div", { class: "link-box", name: name || null }, h("code", null, value));
+  };
+
+  /**
+   * Makes one footer button of `A.modal`. A button with no action closes the
+   * dialog; one with an action closes once it settles unless it returns false.
+   *
+   * @param {!Object} b Button descriptor (`text`, `kind`, `name`, `onclick`).
+   * @param {function(): !Object} getDlg Returns the mounted dialog handle.
+   * @return {!Element} The button element.
+   */
+  function modalButton(b, getDlg) {
     return h(
       "button",
       {
         type: "button",
         class: "btn btn-" + (b.kind || "quiet"),
+        name: b.name || null,
+        autofocus: !!b.autofocus,
         onclick: function (e) {
-          if (!b.onclick) return close();
+          var dlg = getDlg();
+          if (!b.onclick) return dlg.close();
           A.busy(e.currentTarget, async function () {
-            if ((await b.onclick(close)) !== false) close();
+            if ((await b.onclick(dlg.close, dlg)) !== false) dlg.close();
           });
         },
       },
@@ -35,83 +66,63 @@
   }
 
   /**
-   * Opens a dialog over the page. Escape closes the dialog on top, like
-   * Cancel, and so does a click outside it.
+   * Opens a native modal dialog over the page. Buttons with `lead: true` sit
+   * at inline-start; remaining buttons sit at inline-end in canonical order.
    *
    * @param {string} title Its title.
    * @param {*} body What it shows.
    * @param {!Array<!Object>=} buttons Its buttons; one Close when absent.
-   * @return {{close: function(), el: !Element}} The dialog.
+   * @param {!Object=} opts Optional shell overrides (`size`, `subtitle`, `className`).
+   * @return {!Object} Dialog handle (`close`, `el`, `body`, `errorEl`, `setError`, `isOpen`).
    */
-  A.modal = function (title, body, buttons) {
-    var overlay;
-
+  A.modal = function (title, body, buttons, opts) {
+    var dlg = null;
     /**
-     * Closes the dialog when Escape is pressed and it is on top.
+     * Returns the open dialog handle once mounted.
      *
-     * @param {!KeyboardEvent} e The key.
+     * @return {!Object} Dialog handle.
      */
-    function onKey(e) {
-      var all = document.querySelectorAll(".overlay");
-      if (e.key === "Escape" && all[all.length - 1] === overlay) {
-        e.stopImmediatePropagation();
-        close();
-      }
+    function getDlg() {
+      return dlg;
     }
-
-    /** Closes the dialog. */
-    function close() {
-      document.removeEventListener("keydown", onKey);
-      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
-    }
-
-    var actions = (buttons || [{ text: "Close", kind: "quiet" }]).map(function (b) {
-      return dialogButton(b, close);
-    });
-    overlay = h(
-      "div",
-      {
-        class: "overlay",
-        onclick: function (e) {
-          if (e.target === overlay) close();
-        },
-      },
-      h(
-        "div",
-        {
-          class: "dialog",
-          role: "dialog",
-          "aria-modal": "true",
-          "aria-label": title,
-        },
-        h("h2", { class: "dialog-title" }, title),
-        body,
-        h("div", { class: "dialog-actions" }, actions),
-      ),
+    var list = buttons || [{ text: "Close", kind: "quiet" }];
+    var lead = list
+      .filter(function (b) {
+        return !!b.lead;
+      })
+      .map(function (b) {
+        return modalButton(b, getDlg);
+      });
+    var trail = list
+      .filter(function (b) {
+        return !b.lead;
+      })
+      .map(function (b) {
+        return modalButton(b, getDlg);
+      });
+    dlg = ui.dialog(
+      Object.assign({ size: "md" }, opts || {}, {
+        title: title,
+        body: body,
+        leadActions: lead,
+        actions: trail,
+      }),
     );
-    document.body.appendChild(overlay);
-    document.addEventListener("keydown", onKey);
-    return { close: close, el: overlay };
+    return dlg;
   };
 
   /**
-   * Shows a link or a key that is shown only once, with a copy button.
+   * Shows a link or a key that is shown only once, with canonical button
+   * ordering (`Done` then `Copy`).
    *
    * @param {string} title The title.
    * @param {string} note What it is.
    * @param {string} value The link or the key.
    * @param {boolean=} big True to show it large, as a key.
-   * @return {{close: function(), el: !Element}} The dialog.
+   * @return {!Object} Dialog handle.
    */
   A.reveal = function (title, note, value, big) {
-    var body = h(
-      "div",
-      null,
-      h("p", null, note),
-      big
-        ? h("div", { class: "key-reveal" }, value)
-        : h("div", { class: "link-box" }, h("code", null, value)),
-    );
+    var body = h("div", null, h("p", null, note), A.revealBox(value, big));
 
     /**
      * Copies the value and keeps the dialog open.
@@ -119,14 +130,18 @@
      * @return {!Promise<boolean>} False, so the dialog stays.
      */
     async function copy() {
-      var copied = await App.ui.copyText(value);
-      App.ui.toast(copied ? "Copied" : "Could not copy", "ok");
+      await A.copyToast(value);
       return false;
     }
 
-    return A.modal(title, body, [
-      { text: "Copy", kind: "primary", onclick: copy },
-      { text: "Done", kind: "quiet" },
-    ]);
+    return A.modal(
+      title,
+      body,
+      [
+        { text: "Done", kind: "quiet" },
+        { text: "Copy", kind: "primary", onclick: copy },
+      ],
+      { size: "sm" },
+    );
   };
 })(window.App);

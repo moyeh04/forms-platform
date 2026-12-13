@@ -199,7 +199,7 @@
   color: var(--accent);
   white-space: nowrap;
 }
-@media (max-width: 560px) {
+@media (max-width: 600px) {
   .trail-label {
     display: none;
   }
@@ -250,7 +250,7 @@
   color: var(--mute);
   font-size: var(--fs-help);
 }
-@media (min-width: 561px) {
+@media (min-width: 601px) {
   .step-count {
     display: none;
   }

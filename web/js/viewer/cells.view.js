@@ -12,16 +12,6 @@
   var MONO = ["code", "phone", "time"];
 
   /**
-   * Wraps text that may be Arabic so it keeps its own direction.
-   *
-   * @param {string} text The text.
-   * @return {!Element} The text.
-   */
-  V.bdi = function (text) {
-    return h("bdi", { lang: "ar" }, text || "");
-  };
-
-  /**
    * Draws the cell of a column of a row.
    *
    * @param {string} col The column.
@@ -30,7 +20,7 @@
    */
   V.cell = function (col, row) {
     var v = row[col];
-    if (col === "name") return h("td", { class: "nm" }, V.bdi(v));
+    if (col === "name") return h("td", { class: "nm" }, App.ui.bdi(v));
     if (col === "time") {
       return h("td", { class: "mono" }, window.Rules.formatSlotLabel(row, v));
     }
@@ -63,7 +53,7 @@
         "tr",
         null,
         cols.map(function (c) {
-          return h("th", { class: c.id === "mark" ? "col-mark" : null }, c.label);
+          return h("th", { scope: "col", class: c.id === "mark" ? "col-mark" : null }, c.label);
         }),
       ),
     );

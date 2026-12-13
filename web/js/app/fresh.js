@@ -37,36 +37,6 @@
   var channel = null;
 
   /**
-   * Reads a key from Web Storage, or '' when blocked or unavailable.
-   *
-   * @param {string} name Either 'sessionStorage' or 'localStorage'.
-   * @param {string} key Storage key.
-   * @return {string} The stored value, or ''.
-   */
-  function getStored(name, key) {
-    try {
-      return window[name]?.getItem(key) || "";
-    } catch {
-      return "";
-    }
-  }
-
-  /**
-   * Writes a key to Web Storage, ignoring storage errors.
-   *
-   * @param {string} name Either 'sessionStorage' or 'localStorage'.
-   * @param {string} key Storage key.
-   * @param {string} value Value to store.
-   */
-  function setStored(name, key, value) {
-    try {
-      window[name]?.setItem(key, value);
-    } catch {
-      /* storage off */
-    }
-  }
-
-  /**
    * Reads the version that is published now at low fetch priority.
    *
    * @return {!Promise<string>} The version, or '' when it cannot be read.
@@ -105,7 +75,7 @@
    * @return {boolean} True when the page is in use.
    */
   function inUse() {
-    return touched || !!document.querySelector(".overlay, dialog[open]");
+    return touched || !!document.querySelector("dialog[open]");
   }
 
   /**
@@ -137,7 +107,7 @@
 
   /** Reloads for the published version and marks it tried in sessionStorage. */
   function go() {
-    setStored("sessionStorage", TRIED, published);
+    App.storage.sessionSet(TRIED, published);
     F.reload();
   }
 
@@ -160,7 +130,7 @@
       return;
     }
     published = version;
-    var tried = getStored("sessionStorage", TRIED) === version;
+    var tried = (App.storage.sessionGet(TRIED) || "") === version;
     if (tried || inUse()) show();
     else go();
   }
@@ -173,14 +143,14 @@
   function recentlyChecked() {
     var now = Date.now();
     if (now >= last && now - last < GAP_MS) return true;
-    var shared = Number(getStored("localStorage", CHECKED_AT) || 0);
+    var shared = Number(App.storage.get(CHECKED_AT) || 0);
     return shared > 0 && shared <= now && now - shared < GAP_MS;
   }
 
   /** Records the current check timestamp locally and across tabs. */
   function stampChecked() {
     last = Date.now();
-    setStored("localStorage", CHECKED_AT, String(last));
+    App.storage.set(CHECKED_AT, String(last));
   }
 
   /** Opens the cross-tab BroadcastChannel when available. */

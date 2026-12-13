@@ -47,16 +47,15 @@
   };
 
   /**
-   * Asks for the title and the term of a copy of a form, then makes it.
-   * The copy keeps every setting, starts as a draft, and gets its own
-   * empty Google Sheet.
+   * Builds the body of the Duplicate form dialog.
    *
-   * @param {!Object} f The form.
+   * @param {!Object} f The source form.
+   * @param {!Object} st Mutable `{title, metadata}` state.
+   * @param {function()} onEdit Clears inline dialog error.
+   * @return {!Element} Dialog body.
    */
-  A.duplicateForm = function (f) {
-    var title = f.title;
-    var metadata = FormMetadata.read(f);
-    var body = h(
+  function duplicateBody(f, st, onEdit) {
+    return h(
       "div",
       null,
       h(
@@ -67,28 +66,57 @@
       ),
       A.field(
         "Title",
-        A.text(title, function (v) {
-          title = v;
+        A.text(st.title, function (v) {
+          st.title = v;
+          onEdit();
         }),
       ),
-      A.metadataEditor(f.type, metadata, function (v) {
-        Object.assign(metadata, v);
+      A.metadataEditor(f.type, st.metadata, function (v) {
+        Object.assign(st.metadata, v);
       }),
     );
+  }
 
-    /** Makes the copy and opens its setup. */
+  /**
+   * Asks for the title and the term of a copy of a form, then makes it.
+   * The copy keeps every setting, starts as a draft, and gets its own
+   * empty Google Sheet.
+   *
+   * @param {!Object} f The form.
+   */
+  A.duplicateForm = function (f) {
+    var st = { title: f.title, metadata: FormMetadata.read(f) };
+    var dlg = null;
+
+    /**
+     * Makes the copy and opens its setup, or refuses an empty title.
+     *
+     * @return {!Promise<boolean|undefined>} False to keep the dialog open.
+     */
     async function copy() {
+      if (!st.title.trim()) {
+        if (dlg) dlg.setError("Give the form a title.");
+        return false;
+      }
       var res = await A.call(
         "admin.forms.duplicate",
-        Object.assign({ id: f.id, title: title }, metadata),
+        Object.assign({ id: f.id, title: st.title }, st.metadata),
       );
       toast("Copy created as a draft", "ok");
       window.location.hash = "#/f/" + encodeURIComponent(res.form.slug) + "/settings";
     }
 
-    A.modal('Duplicate "' + f.title + '"', body, [
-      { text: "Cancel", kind: "quiet" },
-      { text: "Make a copy", kind: "primary", onclick: copy },
-    ]);
+    var body = duplicateBody(f, st, function () {
+      if (dlg) dlg.setError("");
+    });
+    dlg = A.modal(
+      'Duplicate "' + f.title + '"',
+      body,
+      [
+        { text: "Cancel", kind: "quiet" },
+        { text: "Make a copy", kind: "primary", onclick: copy },
+      ],
+      { size: "md" },
+    );
   };
 })(window.App);

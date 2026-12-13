@@ -202,7 +202,6 @@
       var node = m.b.canMark ? noteField(m, n) : noteText(m, n);
       if (node) m.body.appendChild(node);
     });
-    m.body.appendChild(m.why);
     syncBox(m, true);
   }
 
@@ -212,35 +211,8 @@
    * @param {string} why The reason, or ''.
    */
   function said(m, why) {
-    m.why.textContent = why;
-    m.why.hidden = !why;
+    if (m.setError) m.setError(why);
     if (m.body.isConnected) syncBox(m, true);
-  }
-
-  /**
-   * Draws the box of one team on one milestone, with its Done button.
-   *
-   * @param {string} title The team and the milestone.
-   * @param {!Element} body What the box holds.
-   * @param {function()} close Closes the box.
-   * @return {!Element} The dialog.
-   */
-  function markDialog(title, body, close) {
-    return h(
-      "div",
-      { class: "dialog mark-box", role: "dialog", "aria-modal": "true", "aria-label": title },
-      h("h2", { class: "dialog-title" }, title),
-      body,
-      h(
-        "div",
-        { class: "dialog-actions" },
-        h(
-          "button",
-          { type: "button", class: "btn btn-primary", name: "mark-done", onclick: close },
-          "Done",
-        ),
-      ),
-    );
   }
 
   /**
@@ -252,46 +224,31 @@
    * @param {!Object} milestone The milestone.
    */
   P.open = function (b, team, milestone) {
-    var m = {
-      b: b,
-      team: team,
-      id: milestone.id,
-      body: h("div"),
-      why: h("p", { class: "error", role: "alert", hidden: true }),
-    };
+    var m = { b: b, team: team, id: milestone.id, body: h("div") };
     m.paint = syncBox.bind(null, m, false);
     m.said = said.bind(null, m);
-    var title = "Team " + team.number + " · " + milestone.label.en;
-    var overlay;
-    /** Closes the box. */
-    function close() {
-      document.removeEventListener("keydown", onKey);
-      overlay.remove();
-    }
-
-    /**
-     * Closes the box on Escape.
-     *
-     * @param {!KeyboardEvent} e The key pressed.
-     */
-    function onKey(e) {
-      if (e.key === "Escape") close();
-    }
-
-    overlay = h(
-      "div",
+    buildBox(m);
+    var dlg;
+    var done = h(
+      "button",
       {
-        class: "overlay",
-        onclick: function (e) {
-          if (e.target === overlay) close();
+        type: "button",
+        class: "btn btn-primary",
+        name: "mark-done",
+        onclick: function () {
+          dlg.close();
         },
       },
-      markDialog(title, m.body, close),
+      "Done",
     );
-    buildBox(m);
-    document.body.appendChild(overlay);
-    document.addEventListener("keydown", onKey);
-    var first = overlay.querySelector('[aria-checked="true"]');
-    if (first?.focus) first.focus();
+    dlg = ui.dialog({
+      title: "Team " + team.number + " · " + milestone.label.en,
+      size: "md",
+      className: "mark-box",
+      body: m.body,
+      actions: [done],
+      initialFocus: '[aria-checked="true"]',
+    });
+    m.setError = dlg.setError;
   };
 })(window.App);

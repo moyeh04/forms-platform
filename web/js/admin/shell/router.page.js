@@ -97,16 +97,9 @@
     );
   }
 
-  /** Closes any open confirmation dialogs so none linger over the login screen. */
+  /** Closes every open dialog so none linger over the login screen. */
   function closeDialogs() {
-    document.querySelectorAll("dialog.dialog[open]").forEach(function (d) {
-      if (typeof d.close === "function") {
-        d.close("no");
-      } else {
-        d.removeAttribute("open");
-        d.dispatchEvent(new window.Event("close"));
-      }
-    });
+    App.ui.closeAllDialogs();
   }
 
   /**

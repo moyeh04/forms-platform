@@ -13,9 +13,6 @@
   /** The namespace of an SVG element. */
   var NS = "http://www.w3.org/2000/svg";
 
-  /** A date as the form stores it, such as 2026-11-14. */
-  var ISO_DATE = /^(\d{4})-(\d{2})-(\d{2})$/;
-
   /** The card of parchment the picture is drawn on. */
   var CARD = {
     VIEW: "0 0 440 220",
@@ -63,12 +60,11 @@
    * @return {{head: string, big: string, sub: string}} The text.
    */
   function calendarText(day) {
-    var m = ISO_DATE.exec(String(day.date || ""));
-    if (!m) return { head: t("slotDay"), big: "", sub: day.label };
-    var d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+    var d = Rules.utcDate(day.date, 0);
+    if (!d) return { head: t("slotDay"), big: "", sub: day.label };
     return {
       head: dateText(d, { month: "long" }),
-      big: String(+m[3]),
+      big: String(d.getUTCDate()),
       sub: dateText(d, { weekday: "long" }),
     };
   }

@@ -93,7 +93,7 @@
       h(
         "span",
         { class: "key-row-name" },
-        h("bdi", null, k.name || "-"),
+        App.ui.bdi(k.name || "-"),
         k.title ? h("span", { class: "muted-note" }, " · " + k.title) : null,
       ),
       A.untilText(k.keyExpires, "No end date"),

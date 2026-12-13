@@ -209,3 +209,26 @@ test("Slots: optional empty slot validates as null while required empty fails", 
     value: { day: "sun", time: "10:00 - 10:30" },
   });
 });
+
+test("Slots: clockText formats HH:MM:SS and hasToday detects today", () => {
+  assert.equal(R.clockText(0), "00:00:00");
+  assert.equal(R.clockText(1798), "00:29:58");
+  assert.equal(R.clockText(3661), "01:01:01");
+  assert.equal(
+    R.hasToday({ kind: "reservation", today: "2026-11-08", days: [{ date: "2026-11-08" }] }),
+    true,
+  );
+  assert.equal(
+    R.hasToday({
+      kind: "reservation",
+      today: "2026-11-09",
+      days: [{ date: "2026-11-08" }],
+      rows: [{ effectiveDate: "2026-11-09" }],
+    }),
+    true,
+  );
+  assert.equal(
+    R.hasToday({ kind: "team", today: "2026-11-08", days: [{ date: "2026-11-08" }] }),
+    false,
+  );
+});

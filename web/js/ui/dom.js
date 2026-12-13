@@ -101,7 +101,18 @@
     return el;
   }
 
+  /**
+   * Wraps text that may be Arabic so it stays isolated from surrounding text.
+   *
+   * @param {*} text The text to isolate.
+   * @return {!Element} A `<bdi lang="ar">` element.
+   */
+  function bdi(text) {
+    return h("bdi", { lang: "ar" }, text == null ? "" : String(text));
+  }
+
   App.ui = App.ui || {};
   App.ui.h = h;
   App.ui.clear = clear;
+  App.ui.bdi = bdi;
 })(window.App);

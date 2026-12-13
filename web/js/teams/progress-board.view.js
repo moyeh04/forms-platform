@@ -21,7 +21,7 @@
   var VIEW_KEY = "progress-view:";
 
   /** Viewport media query matching the phone progress layout in progress.css. */
-  var PHONE_MEDIA = "(max-width: 940px)";
+  var PHONE_MEDIA = "(max-width: 900px)";
 
   var phoneMedia = null;
   var printListening = false;
@@ -125,11 +125,7 @@
    * @return {string} 'progress' or 'teams'.
    */
   P.savedView = function (slug) {
-    try {
-      return window.sessionStorage.getItem(VIEW_KEY + slug) || "teams";
-    } catch {
-      return "teams";
-    }
+    return App.storage.sessionGet(VIEW_KEY + slug) || "teams";
   };
 
   /**
@@ -156,11 +152,7 @@
             name: "view-" + x[0],
             "aria-pressed": view === x[0] ? "true" : "false",
             onclick: function () {
-              try {
-                window.sessionStorage.setItem(VIEW_KEY + slug, x[0]);
-              } catch {
-                // The choice lasts until the page is drawn again.
-              }
+              App.storage.sessionSet(VIEW_KEY + slug, x[0]);
               pick(x[0]);
             },
           },

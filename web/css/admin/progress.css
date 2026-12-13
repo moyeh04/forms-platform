@@ -7,7 +7,7 @@
 .progress-scroll {
   overflow-x: auto;
   border: 1.5px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--sheet);
 }
 .progress-table {
@@ -50,7 +50,7 @@
   min-height: 34px;
   padding: 0 8px;
   border: 1.5px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--sheet);
   color: var(--mute);
   font: inherit;
@@ -65,7 +65,7 @@ button.pcell:hover {
   width: 12px;
   height: 12px;
   border: 2px solid currentcolor;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
 }
 .pcell.is-submitted {
   color: var(--gold);
@@ -127,7 +127,7 @@ button.pcell:hover {
   align-items: center;
   padding: 10px 12px;
   border: 1.5px solid var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
   background: var(--sheet);
 }
 .progress-line-head {
@@ -139,9 +139,6 @@ button.pcell:hover {
 }
 .progress-line > .progress-note {
   grid-column: 1 / -1;
-}
-.mark-box {
-  max-width: 520px;
 }
 .mark-box .field-row {
   display: grid;
@@ -170,12 +167,12 @@ button.pcell:hover {
   margin: 0 0 12px;
   padding: 10px 12px;
   border: 1.5px dashed var(--line);
-  border-radius: 10px;
+  border-radius: var(--radius-md);
 }
 .progress-update p {
   margin: 0;
 }
-@media (max-width: 940px) {
+@media (max-width: 900px) {
   .progress-scroll {
     display: none;
   }

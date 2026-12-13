@@ -8,8 +8,11 @@
 .marks-hidden .col-mark {
   display: none;
 }
-.marks-dialog {
-  width: min(640px, 100%);
+dialog.dialog.marks-dialog {
+  --dialog-w: 680px;
+  display: block;
+  padding: 22px;
+  overflow: auto;
 }
 .marks-dialog .mark-input {
   width: 6.5rem;

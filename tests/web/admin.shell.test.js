@@ -61,7 +61,7 @@ test("Login: the PIN that locks the page opens the lock screen, never the dashbo
     await settle(8);
   }
   const box = p.$(".locked");
-  assert.equal(box.getAttribute("role"), "dialog");
+  assert.equal(box.tagName, "DIALOG");
   assert.equal(p.$(".locked h2").textContent, "Welcome, funny kid");
   assert.ok(logged.some((l) => l.includes("Line one\n\nLine two")));
   p.clickText("Continue to the dashboard");
