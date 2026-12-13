@@ -1,5 +1,4 @@
-/* The marks of a booking on the dashboard and the instructor page: column
-   visibility toggle, single-line cell trigger button, and marks dialog. */
+/* Booking marks table trigger and column visibility toggle (Admin + Viewer). */
 .marks-host.marks-hidden .booking-table th.col-mark,
 .marks-host.marks-hidden .booking-table td.col-mark {
   display: none;
@@ -47,18 +46,10 @@
   background: var(--tint-a);
   color: var(--ink);
 }
-dialog.dialog.marks-dialog[open] {
-  --dialog-w: 680px;
-  display: block;
-  padding: 22px;
-  overflow: auto;
-}
-.marks-dialog .mark-input {
-  width: 6.5rem;
-}
-.mark-table {
-  width: 100%;
-  margin-top: 12px;
+.mark-btn.is-ro {
+  border-color: var(--line);
+  background: var(--sheet-2);
+  color: var(--ink);
 }
 @media (max-width: 600px) {
   .mark-btn {

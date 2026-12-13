@@ -5,9 +5,24 @@
 var ViewerService = (function () {
   /** Where a booking on a day the form no longer lists sorts: after all. */
   var UNKNOWN_DAY_ = 999;
-
   /** The sort weight of one day, larger than the number of times a day has. */
   var DAY_WEIGHT_ = 1000;
+  var R = Rules;
+
+  /**
+   * Says whether `client` is allowed to read live data of `form`.
+   * @param {!Object} client The private link.
+   * @param {?Object} form The form.
+   * @return {boolean} True when live and allowed.
+   */
+  function clientCanSee_(client, form) {
+    return !!(
+      form &&
+      form.status !== FormStatus.DRAFT &&
+      form.status !== FormStatus.ARCHIVED &&
+      ClientsAccess.clientAllows(client, form)
+    );
+  }
 
   /**
    * Lists the forms a link may see: its own, neither draft nor archived.
@@ -15,12 +30,7 @@ var ViewerService = (function () {
    * @return {!Array<!Object>} The forms.
    */
   function viewerForms_(client) {
-    return FormsService.listForms().filter(
-      (f) =>
-        f.status !== FormStatus.DRAFT &&
-        f.status !== FormStatus.ARCHIVED &&
-        ClientsAccess.clientAllows(client, f),
-    );
+    return FormsService.listForms().filter((f) => clientCanSee_(client, f));
   }
 
   /**
@@ -32,12 +42,9 @@ var ViewerService = (function () {
    */
   function requireClientForm_(client, slug) {
     var form = FormsService.requireForm(String(slug || ""));
-    if (
-      !ClientsAccess.clientAllows(client, form) ||
-      form.status === FormStatus.DRAFT ||
-      form.status === FormStatus.ARCHIVED
-    )
+    if (!clientCanSee_(client, form)) {
       ApiError.fail("forbidden", "You do not have access to this form.");
+    }
     return form;
   }
 
@@ -48,17 +55,32 @@ var ViewerService = (function () {
    * @return {boolean} True when the field exists and is enabled.
    */
   function fieldEnabled_(form, key) {
-    var fd =
-      Rules.fieldByRole(form, key) ||
-      (form.fields || []).find(function (f) {
-        return f.id === key;
-      });
+    var fd = R.fieldByRole(form, key) || (form.fields || []).find((f) => f.id === key);
     return !!fd && fd.enabled !== false;
   }
 
   /**
+   * Computes effective hidden columns for booking marks, hiding disabled
+   * identity fields on key-booked forms when the link cannot read the parent.
+   * @param {!Object} form The reservation form.
+   * @param {!Object} client The private link.
+   * @param {boolean=} canReadParent Optional precomputed parent-access flag.
+   * @return {!Array<string>} Effective hidden columns list.
+   */
+  function effectiveMarkHidden_(form, client, canReadParent) {
+    var hidden = (client.hiddenColumns || []).slice();
+    var source = FormsBooking.keyBookingSource(form);
+    if (!source) return hidden;
+    var allow = canReadParent !== undefined ? !!canReadParent : clientCanSee_(client, source);
+    if (allow) return hidden;
+    ["name", "code", "members"].forEach((k) => {
+      if (!fieldEnabled_(form, k) && hidden.indexOf(k) === -1) hidden.push(k);
+    });
+    return hidden;
+  }
+
+  /**
    * Makes the timing and sorting shell of one booking row.
-   *
    * @param {!Object} form The form.
    * @param {!Object} r The response.
    * @param {!Array<!Object>} days The days of the form.
@@ -66,19 +88,18 @@ var ViewerService = (function () {
    */
   function reservationRow_(form, r, days) {
     var p = SlotsRules.slotParts(form, r.slot);
-    var di = days.indexOf(p.day);
-    var day = p.day || { label: p.dayId, date: "", times: [] };
+    var [di, day] = [days.indexOf(p.day), p.day || { label: p.dayId, date: "", times: [] }];
     var ti = p.day ? day.times.indexOf(p.time) : 0;
-    var overnight = !!(p.day && Rules.isOvernightSlot(p.day, p.time));
-    var effectiveDate = overnight && day.date ? Rules.shiftDate(day.date, 1) : day.date;
+    var overnight = !!(p.day && R.isOvernightSlot(p.day, p.time));
+    var effectiveDate = overnight && day.date ? R.shiftDate(day.date, 1) : day.date;
     return {
       _order: (di < 0 ? UNKNOWN_DAY_ : di) * DAY_WEIGHT_ + (ti < 0 ? UNKNOWN_DAY_ : ti),
       id: r.id,
       dayId: p.dayId,
       dayLabel: day.label,
       date: day.date,
-      effectiveDate: effectiveDate,
-      overnight: overnight,
+      effectiveDate,
+      overnight,
       time: p.time,
     };
   }
@@ -95,9 +116,8 @@ var ViewerService = (function () {
   function finalizeBookingRow_(form, client, it, opts) {
     var row = it.row;
     var behind = opts.teamOf(it.r);
-    var marks = Rules.bookingMarksView(form, behind.team, it.r.mark);
     var hidden = client.hiddenColumns;
-    ["name", "code", "phone", "email", "title", "level", "section"].forEach(function (k) {
+    ["name", "code", "phone", "email", "title", "level", "section"].forEach((k) => {
       row[k] = opts.canReadParent || fieldEnabled_(form, k) ? behind[k] : "";
     });
     row.titleLink =
@@ -110,7 +130,11 @@ var ViewerService = (function () {
         .filter(Boolean)
         .join(", ");
     }
-    row.mark = BookingMarksService.linkView(marks, hidden);
+    if (R.marksOn(form) && hidden.indexOf("mark") === -1) {
+      var view = R.bookingMarksView(form, behind.team, it.r.mark);
+      var scope = { hidden: opts.markHidden, submissionId: it.r.id, clientId: client.id };
+      row.mark = BookingMarksService.linkView(view, form, scope);
+    }
     delete row._order;
     if (hidden.indexOf("title") !== -1 || hidden.indexOf("link") !== -1) delete row.titleLink;
     return ViewerRules.stripHidden(row, hidden);
@@ -126,34 +150,23 @@ var ViewerService = (function () {
    * @return {!Array<!Object>} The rows.
    */
   function reservationRows_(form, client, mode, dayId) {
-    var days = form.slots?.days || [];
-    var today = Time.todayIso();
-    var hidden = client.hiddenColumns;
-    var membersField = Rules.fieldByRole(form, "members");
-    var hideMembers = hidden.indexOf("members") !== -1 || hidden.indexOf("name") !== -1;
-    var includeMembers = !!membersField && membersField.enabled !== false && !hideMembers;
+    var days = (form.slots && form.slots.days) || [];
+    var [today, hidden] = [Time.todayIso(), client.hiddenColumns];
+    var mf = R.fieldByRole(form, "members");
+    var hideM = hidden.indexOf("members") !== -1 || hidden.indexOf("name") !== -1;
     var items = ResponsesRepository.readResponses(form)
       .filter((r) => r.slot)
-      .map((r) => ({ r: r, row: reservationRow_(form, r, days) }));
-    if (mode === "today") {
-      items = items.filter(
-        (it) =>
-          (it.row.date && it.row.date === today) ||
-          (it.row.effectiveDate && it.row.effectiveDate === today),
-      );
-    }
+      .map((r) => ({ r, row: reservationRow_(form, r, days) }));
+    if (mode === "today")
+      items = items.filter((it) => it.row.date === today || it.row.effectiveDate === today);
     if (mode === "day") items = items.filter((it) => it.row.dayId === dayId);
     if (!items.length) return [];
-    var source = FormsBooking.keyBookingSource(form);
+    var canReadParent = clientCanSee_(client, FormsBooking.keyBookingSource(form));
     var opts = {
       teamOf: KeyBookingService.bookingTeams(form),
-      includeMembers: includeMembers,
-      canReadParent: !!(
-        source &&
-        source.status !== FormStatus.DRAFT &&
-        source.status !== FormStatus.ARCHIVED &&
-        ClientsAccess.clientAllows(client, source)
-      ),
+      includeMembers: !!mf && mf.enabled !== false && !hideM,
+      canReadParent,
+      markHidden: effectiveMarkHidden_(form, client, canReadParent),
     };
     items.sort((a, b) => a.row._order - b.row._order);
     return items.map((it) => finalizeBookingRow_(form, client, it, opts));
@@ -166,7 +179,7 @@ var ViewerService = (function () {
    * @return {!Array<!Object>} Active levels, or empty when hidden.
    */
   function viewerSizeAlerts_(form, client) {
-    return client.showSizeAlerts ? Rules.sizeAlertLevels(Rules.sizeAlerts(form)) : [];
+    return client.showSizeAlerts ? R.sizeAlertLevels(R.sizeAlerts(form)) : [];
   }
 
   /**
@@ -177,41 +190,31 @@ var ViewerService = (function () {
    * @return {!Array<!Object>} One group for each team.
    */
   function teamGroups_(form, client) {
-    var alerts = Rules.sizeAlerts(form);
+    var [alerts, hidden] = [R.sizeAlerts(form), client.hiddenColumns];
+    var hideCols = ["name", "section", "code", "phone"].filter((k) => hidden.indexOf(k) !== -1);
     return TeamNumbers.numberedResponses(form)
       .sort(TeamNumbers.byTeamNumber)
-      .map(function (r) {
+      .map((r) => {
         var g = {
           id: r.id,
           ref: r.ref,
           number: r.number,
           status: r.status,
           title: r.title,
-          link: Rules.safeHttpUrl(r.link),
-          members: Rules.membersOf(form, r.data),
+          link: R.safeHttpUrl(r.link),
+          members: R.membersOf(form, r.data),
         };
-        var alert = client.showSizeAlerts ? Rules.sizeAlertOf(alerts, g.members.length) : "";
+        var alert = client.showSizeAlerts ? R.sizeAlertOf(alerts, g.members.length) : "";
         if (alert) g.alert = alert;
-        if (seesProgress_(form, client)) {
-          g.progress = Rules.linkProgress(form, r.progress);
-        }
-        var hidden = client.hiddenColumns;
+        if (seesProgress_(form, client)) g.progress = R.linkProgress(form, r.progress);
         if (hidden.indexOf("title") !== -1) delete g.title;
         if (hidden.indexOf("link") !== -1) delete g.link;
-        g.members = g.members.map(function (m) {
-          return ViewerRules.stripHidden(
-            {
-              name: m.name,
-              section: m.section,
-              code: m.code,
-              phone: m.phone,
-              leader: m.leader,
-            },
-            ["name", "section", "code", "phone"].filter(function (k) {
-              return hidden.indexOf(k) !== -1;
-            }),
-          );
-        });
+        g.members = g.members.map((m) =>
+          ViewerRules.stripHidden(
+            { name: m.name, section: m.section, code: m.code, phone: m.phone, leader: m.leader },
+            hideCols,
+          ),
+        );
         return g;
       });
   }
@@ -223,7 +226,7 @@ var ViewerService = (function () {
    * @return {boolean} True when milestones exist and are visible.
    */
   function seesProgress_(form, client) {
-    return Rules.progressOn(form) && client.progress !== ProgressAccess.HIDDEN;
+    return R.progressOn(form) && client.progress !== ProgressAccess.HIDDEN;
   }
 
   /**
@@ -234,10 +237,7 @@ var ViewerService = (function () {
    */
   function progressOf_(form, client) {
     if (!seesProgress_(form, client)) return {};
-    return {
-      milestones: Rules.milestonesOf(form),
-      progressAccess: client.progress,
-    };
+    return { milestones: R.milestonesOf(form), progressAccess: client.progress };
   }
 
   /**
@@ -259,7 +259,7 @@ var ViewerService = (function () {
             level: r.data.level || "",
             group: r.data.group || "",
             section: r.data.section || "",
-            link: Rules.safeHttpUrl(r.link),
+            link: R.safeHttpUrl(r.link),
             review: r.review,
             status: r.status,
           },
@@ -277,7 +277,7 @@ var ViewerService = (function () {
    * @throws {ApiError} `submission_not_found`.
    */
   function reviewSubmission_(form, submissionId, stepId, status) {
-    Lock.withLock(function () {
+    Lock.withLock(() => {
       var r = ResponsesRepository.readResponses(form).find((x) => x.id === submissionId);
       if (!r) ApiError.fail("submission_not_found", "That submission does not exist.");
       ResponsesReview.setReviewStep(form, r, stepId, status);
@@ -289,6 +289,7 @@ var ViewerService = (function () {
   return {
     viewerForms: viewerForms_,
     requireClientForm: requireClientForm_,
+    effectiveMarkHidden: effectiveMarkHidden_,
     reviewSubmission: reviewSubmission_,
     reservationRows: reservationRows_,
     teamGroups: teamGroups_,

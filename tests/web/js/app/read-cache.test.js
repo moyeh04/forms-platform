@@ -794,3 +794,80 @@ test(
     }
   },
 );
+
+test("Read cache: admin and viewer mark/review/progress writes scope to edited form", async (t) => {
+  const { w, form: formA } = bootReservation();
+  const formB = w.admin({
+    action: "admin.forms.create",
+    type: "reservation",
+    title: "Booking Form 2",
+    term: "Fall 2027",
+  }).form;
+  w.admin({ action: "admin.forms.update", id: formB.id, patch: { status: "open" } });
+
+  // Admin: admin.marks.save invalidates only formA submissions & form metadata.
+  const admDom = await openPage("admin.html", w);
+  t.after(() => admDom.window.close());
+  const { api: admApi, readCache: admRc } = admDom.window.App;
+  admApi.setPin("4321");
+  const adm = { pin: "4321", device: "" };
+  await admApi.admin("admin.forms.list");
+  await admApi.admin("admin.submissions", { slug: formA.slug });
+  await admApi.admin("admin.submissions", { slug: formB.slug });
+  admRc.invalidateForWrite({ action: "admin.marks.save", slug: formA.slug });
+  assert.equal(admRc.isFresh({ action: "admin.submissions", slug: formA.slug, admin: adm }), false);
+  assert.equal(admRc.isFresh({ action: "admin.submissions", slug: formB.slug, admin: adm }), true);
+  assert.equal(admRc.isFresh({ action: "admin.forms.list", admin: adm }), true);
+
+  // Viewer: viewer.marks.save, viewer.review, and viewer.progress.mark scope to edited form.
+  const client = w.admin({
+    action: "admin.clients.create",
+    name: "Instructor 1",
+    forms: ["*"],
+    withKey: false,
+    canReview: true,
+  });
+  const vDom = await openPage("viewer.html", w, { query: `?t=${client.token}&f=${formA.slug}` });
+  t.after(() => vDom.window.close());
+  const rc = vDom.window.App.readCache;
+  const base = { token: client.token };
+  for (const writeAct of ["viewer.marks.save", "viewer.review", "viewer.progress.mark"]) {
+    rc.seed({ action: "viewer.me", ...base }, { ok: true, forms: [] });
+    rc.seed({ action: "viewer.data", slug: formA.slug, mode: "all", ...base }, { ok: true });
+    rc.seed({ action: "viewer.data", slug: formB.slug, mode: "all", ...base }, { ok: true });
+    rc.seed(
+      { action: "viewer.open", slug: formA.slug, mode: "all", ...base },
+      { ok: true, slug: formA.slug },
+    );
+    rc.seed(
+      { action: "viewer.open", slug: formB.slug, mode: "all", ...base },
+      { ok: true, slug: formB.slug },
+    );
+    rc.invalidateForWrite({ action: writeAct, slug: formA.slug });
+    assert.equal(
+      rc.isFresh({ action: "viewer.data", slug: formA.slug, mode: "all", ...base }),
+      false,
+      `${writeAct} invalidates edited form viewer.data`,
+    );
+    assert.equal(
+      rc.isFresh({ action: "viewer.open", slug: formA.slug, mode: "all", ...base }),
+      false,
+      `${writeAct} invalidates matching viewer.open`,
+    );
+    assert.equal(
+      rc.isFresh({ action: "viewer.data", slug: formB.slug, mode: "all", ...base }),
+      true,
+      `${writeAct} preserves other form viewer.data`,
+    );
+    assert.equal(
+      rc.isFresh({ action: "viewer.open", slug: formB.slug, mode: "all", ...base }),
+      true,
+      `${writeAct} preserves other form viewer.open`,
+    );
+    assert.equal(
+      rc.isFresh({ action: "viewer.me", ...base }),
+      true,
+      `${writeAct} preserves viewer.me`,
+    );
+  }
+});

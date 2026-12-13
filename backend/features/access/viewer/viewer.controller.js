@@ -30,7 +30,7 @@ var ViewerController = (function () {
   function data(req, client) {
     var form = ViewerService.requireClientForm(client, req.slug);
     var kind = ViewerRules.viewKind(form);
-    var days = form.slots?.days || [];
+    var days = (form.slots && form.slots.days) || [];
     var today = kind === "reservation" ? Time.todayIso() : "";
     var mode = ViewerRules.resolveMode(req, kind, form, today);
     var out = {
@@ -38,14 +38,17 @@ var ViewerController = (function () {
       kind: kind,
       columns: ViewerRules.visibleColumns(client, form),
       canReview: client.canReview,
-      steps: form.review?.steps || [],
+      steps: (form.review && form.review.steps) || [],
       generatedAt: Time.nowIso(),
     };
     if (req.mode === "auto" || kind === "reservation") out.resolvedMode = mode;
     if (kind === "reservation") {
       out.today = today;
       out.slotFormat = "24h";
-      out.markScale = Rules.marksScale(form);
+      if (client.hiddenColumns.indexOf("mark") === -1) {
+        out.markScale = Rules.marksScale(form);
+        out.marks = Rules.marksConfig(form);
+      }
       out.days = days.map((d) => ({ id: d.id, label: d.label, date: d.date }));
       out.rows = ViewerService.reservationRows(form, client, mode, String(req.dayId || ""));
     } else if (kind === "team") {
@@ -130,8 +133,14 @@ var ViewerController = (function () {
     if (!client.canReview || client.hiddenColumns.indexOf("mark") !== -1) {
       ApiError.fail("forbidden", "This link cannot change marks.");
     }
-    var view = BookingMarksService.save(form, req);
-    return { marks: BookingMarksService.linkView(view, client.hiddenColumns) };
+    var hidden = ViewerService.effectiveMarkHidden(form, client);
+    return {
+      marks: BookingMarksService.save(form, req, {
+        hidden: hidden,
+        submissionId: String(req.submissionId || ""),
+        clientId: client.id,
+      }),
+    };
   }
 
   return { me, open, data, review, markProgress, saveMarks };

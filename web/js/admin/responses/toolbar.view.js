@@ -123,7 +123,7 @@
       items.push(
         menuAction("export-marks-sheet", "Marks sheet" + suffix, () => {
           details.open = false;
-          R.printOut(busyBtn, "admin.print.teamList", form);
+          R.printOut(busyBtn, "admin.print.marks", form);
         }),
       );
     }

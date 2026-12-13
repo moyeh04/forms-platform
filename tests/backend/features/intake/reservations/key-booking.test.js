@@ -452,8 +452,8 @@ test("Key booking: marks list the team of the registration behind the booking", 
     action: "admin.marks.save",
     slug: w.form.slug,
     submissionId: row.id,
-    team: 8,
-    members: [1, 2],
+    team: { team: 8 },
+    members: { 4230001: { individual: 1 }, 4230501: { individual: 2 } },
   }).marks;
   assert.deepEqual(
     saved.members.map((m) => m.total),
@@ -553,26 +553,26 @@ test(
     assert.equal(dayVals[2], "سارة خالد حسن علي");
     assert.ok(String(dayVals[4]).includes(driveUrl));
 
-    const printedMarks = w.admin({ action: "admin.print.teamList", slug: w.form.slug });
+    const printedMarks = w.admin({ action: "admin.print.marks", slug: w.form.slug });
     assert.equal(printedMarks.ok, true);
     const marksSh = ss.getSheetByName(printedMarks.sheetName);
     const marksRow = marksSh.getRange(4, 1, 1, 7).getValues()[0];
     assert.ok(String(marksRow[6]).includes("Updated Library System"));
     assert.ok(String(marksRow[6]).includes(driveUrl));
 
-    // SheetViewsBookings rebuilds with live parent fields & frames column 7 cleanly
+    // SheetViewsBookings rebuilds with live parent fields & frames all 8 columns (incl. Marks)
     w.ctx.SheetViewsScheduler.rebuildViews(
       w.admin({ action: "admin.forms.get", id: w.form.id }).form,
     );
     const bookingsSh = ss.getSheetByName("Bookings");
-    const bVals = bookingsSh.getRange(2, 1, 1, 7).getValues()[0];
+    const bVals = bookingsSh.getRange(2, 1, 1, 8).getValues()[0];
     assert.equal(bVals[2], "سارة خالد حسن علي");
     assert.equal(bVals[6], "أحمد محمد محمود علي");
     assert.ok(String(bVals[5]).includes(driveUrl));
     const bBorders = w.sheet(w.form.sheetId, "Bookings").borders;
     assert.ok(
-      bBorders.some((b) => b.r === 2 && b.c === 1 && b.nc === 7),
-      "Bookings sheet borders cover all 7 columns including Teammates",
+      bBorders.some((b) => b.r === 2 && b.c === 1 && b.nc === 8),
+      "Bookings sheet borders cover all 8 columns including Teammates and Marks",
     );
   },
 );

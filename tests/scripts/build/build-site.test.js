@@ -264,6 +264,8 @@ test(
     const bundlesDir = path.join(output, "assets/bundles");
     const files = fs.readdirSync(bundlesDir).toSorted();
     assert.deepEqual(files, [
+      "admin-marks.css",
+      "admin-marks.js",
       "admin-print.css",
       "admin-timetable.css",
       "admin-timetable.js",
@@ -272,6 +274,8 @@ test(
       "index-print.css",
       "index.css",
       "index.js",
+      "viewer-marks.css",
+      "viewer-marks.js",
       "viewer-print.css",
       "viewer.css",
       "viewer.js",
@@ -600,6 +604,8 @@ test(
     window.eval(adminJs);
 
     const ttChunk = window.__FP_CHUNKS__?.timetable;
+    assert.equal(Object.isFrozen(window.__FP_CHUNKS__), true, "__FP_CHUNKS__ manifest is frozen");
+    assert.equal(Object.isFrozen(ttChunk), true, "each chunk manifest entry is frozen");
     assert.deepEqual(
       { ...ttChunk },
       {
@@ -607,6 +613,7 @@ test(
         js: `assets/bundles/admin-timetable.js?v=${sha12(ttJs)}`,
       },
     );
+    await window.App.loadChunk("toString");
     assert.equal(
       window.App.admin.timetable,
       undefined,
@@ -651,5 +658,7 @@ test(
       "function",
       "chunk defines App.admin.timetable",
     );
+    window.__FP_CHUNKS__ = { bad: { js: "https://evil.example/chunk.js" } };
+    await assert.rejects(() => window.App.loadChunk("bad"), /Invalid chunk URL/);
   },
 );

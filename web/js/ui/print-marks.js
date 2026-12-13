@@ -1,7 +1,7 @@
 /**
- * Printed marks table for booking forms. Supports both the legacy Team +
- * Individual rubric and dynamic custom criteria, keeps crisp `tr.first`
- * dividers, places leader stars outside `<bdi>`, and omits hidden columns.
+ * Printed marks table for booking forms. Renders dynamic custom criteria,
+ * keeps crisp `tr.first` dividers, places leader stars outside `<bdi>`, and
+ * omits hidden columns.
  */
 (function (App) {
   "use strict";
@@ -9,7 +9,6 @@
   var h = App.ui.h;
   var PS = App.printSheet;
   var WIDE_CRITERIA = 4;
-  var LEGACY_CRITERIA = 2;
 
   /**
    * Draws one right-aligned numeric score cell.
@@ -35,22 +34,13 @@
     var cols = [["time", "Time"]];
     if (show.name) cols.push(["name", "Member"]);
     if (show.code) cols.push(["code", "Code"]);
-    var list = Array.isArray(scale.criteria) && scale.criteria.length ? scale.criteria : null;
-    var teamC = list ? list.filter((c) => c.scope === "team") : [];
-    var indC = list ? list.filter((c) => c.scope !== "team") : [];
-    if (list) {
-      teamC.concat(indC).forEach((c) => cols.push(["c-" + c.id, c.name + " / " + c.max]));
-      var sum = list.reduce((a, c) => a + (Number(c.max) || 0), 0);
-      cols.push(["total", "Total / " + (scale.totalMax ?? sum)]);
-    } else {
-      cols.push(
-        ["team", "Team / " + scale.teamMax],
-        ["own", "Individual / " + scale.individualMax],
-        ["total", "Total / " + (scale.teamMax + scale.individualMax)],
-      );
-    }
+    var list = scale.criteria;
+    var teamC = list.filter((c) => c.scope === MarkScope.TEAM);
+    var indC = list.filter((c) => c.scope !== MarkScope.TEAM);
+    teamC.concat(indC).forEach((c) => cols.push(["c-" + c.id, c.name + " / " + c.max]));
+    cols.push(["total", "Total / " + scale.grandMax]);
     if (show.title) cols.push(["title", "Project"]);
-    return { cols, show, teamC, indC, legacy: !list, count: list ? list.length : LEGACY_CRITERIA };
+    return { cols, show, teamC, indC, count: list.length };
   }
 
   /**
@@ -66,14 +56,16 @@
     var tds = [i ? h("td") : PS.cell("time", r.time, r)];
     if (sp.show.name) tds.push(PS.nameCell(m, " ★"));
     if (sp.show.code) tds.push(PS.cell("code", m.code));
-    if (sp.legacy) {
-      tds.push(numCell(i ? "" : word(r.mark.team)), numCell(word(m.mark)));
-    } else {
-      var tMap = r.mark.teamValues || r.mark.values || r.mark.scores || {};
-      var mMap = m.values || m.marks || m.scores || {};
-      sp.teamC.forEach((c) => tds.push(numCell(i ? "" : word(tMap[c.id]))));
-      sp.indC.forEach((c) => tds.push(numCell(word(mMap[c.id]))));
-    }
+    var tMap = r.mark.team || {};
+    var mMap = m.values || {};
+    sp.teamC.forEach((c) => {
+      var val = Object.prototype.hasOwnProperty.call(tMap, c.id) ? tMap[c.id] : null;
+      tds.push(numCell(i ? "" : word(val)));
+    });
+    sp.indC.forEach((c) => {
+      var val = Object.prototype.hasOwnProperty.call(mMap, c.id) ? mMap[c.id] : null;
+      tds.push(numCell(word(val)));
+    });
     tds.push(numCell(word(m.total)));
     if (sp.show.title) tds.push(i ? h("td") : PS.cell("title", r.title, r));
     return h("tr", { class: i ? null : "first" }, tds);
@@ -86,7 +78,9 @@
    * @return {{node: ?Element, wide: boolean}} Table and orientation hint.
    */
   PS.marksTable = function (rows, ids) {
-    var graded = rows.filter((r) => r.mark?.members);
+    var graded = rows.filter(
+      (r) => r.mark?.members && r.mark.enabled !== false && r.mark.criteria?.length,
+    );
     if (!graded.length) return { node: null, wide: false };
     var sp = markSpec(graded[0].mark, ids);
     var bodies = graded.map((r) =>

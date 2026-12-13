@@ -55,7 +55,7 @@ var PrintDialog = (function () {
   /**
    * Lists the forms, and their days, a print dialog can offer.
    *
-   * @param {string} kind `reservations` or `teams`.
+   * @param {string} kind `reservations`, `teams`, or `marks`.
    * @return {!Array<{slug: string, label: string, days: !Array<!Object>}>}
    *     The forms of that kind.
    */
@@ -66,7 +66,7 @@ var PrintDialog = (function () {
         : [FormType.TEAM_REGISTRATION, FormType.TASK_SUBMISSION];
     return FormsService.listForms()
       .filter(function (f) {
-        return types.indexOf(f.type) !== -1;
+        return kind === "marks" ? Rules.marksOn(f) : types.indexOf(f.type) !== -1;
       })
       .map(function (f) {
         var caption = FormMetadata.caption(f);
@@ -83,7 +83,7 @@ var PrintDialog = (function () {
   /**
    * Makes the page of a print dialog.
    *
-   * @param {string} kind `reservations` or `teams`.
+   * @param {string} kind `reservations`, `teams`, or `marks`.
    * @return {string} The HTML of the dialog.
    */
   function printDialogHtml_(kind) {
@@ -115,7 +115,7 @@ var PrintDialog = (function () {
   /**
    * Opens a print dialog over the sheet.
    *
-   * @param {string} kind `reservations` or `teams`.
+   * @param {string} kind `reservations`, `teams`, or `marks`.
    * @param {string} title The title of the dialog.
    */
   function showPrintDialog_(kind, title) {

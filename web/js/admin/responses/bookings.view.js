@@ -56,26 +56,43 @@
   }
 
   /**
+   * Builds the marks dialog subtitle (`Day · Time · N members` or `Solo`).
+   *
+   * @param {?Object} day Slot day descriptor.
+   * @param {string} timeLabel Formatted time label.
+   * @param {?Object} view Booking marks view.
+   * @return {string} Subtitle text.
+   */
+  function markSubtitle(day, timeLabel, view) {
+    var count = (view?.members || []).length;
+    var teamText = count === 1 ? "Solo" : count > 1 ? count + " members" : "";
+    return [day?.label || "", timeLabel || "", teamText].filter(Boolean).join(" · ");
+  }
+
+  /**
    * Draws the Mark cell of a booking, which opens its marks.
    *
    * @param {!Object} form The form.
    * @param {!Object} s The submission, with `marks` as the server gives them.
+   * @param {?Object} day Slot day descriptor.
+   * @param {string} timeLabel Formatted slot time label.
    * @return {!Element} The cell.
    */
-  function markCell(form, s) {
+  function markCell(form, s, day, timeLabel) {
     var td = App.marks.cell({
-      title: "Marks · " + (s.title || s.ref),
+      title: "Marks · " + (s.title || s.name || s.ref),
+      subtitle: markSubtitle(day, timeLabel, s.marks),
       view: s.marks,
       canEdit: true,
+      onSync: function (view) {
+        s.marks = view;
+        if (App.printSheet) App.printSheet.reset();
+      },
       save: function (change) {
         return A.call(
           "admin.marks.save",
           Object.assign({ slug: form.slug, submissionId: s.id }, change),
-        ).then(function (out) {
-          s.marks = out.marks;
-          if (App.printSheet) App.printSheet.reset();
-          return out.marks;
-        });
+        ).then((out) => out.marks);
       },
     });
     td.classList.add("col-mark");
@@ -115,7 +132,7 @@
       ),
       L("Project", projectCell(s)),
       cols.teammates ? L("Teammates", teammatesCell(mateList)) : null,
-      cols.marks ? L("Mark", markCell(form, s)) : null,
+      cols.marks ? L("Mark", markCell(form, s, day || null, timeLabel)) : null,
       L("Status", h("td", { class: "col-status" }, R.statusSelect(form, s, page?.onStatusChange))),
       h("td", { class: "col-actions" }, R.detailsButton(form, s, page)),
     );

@@ -86,6 +86,16 @@ test("Menu: menuPrint creates the tab from the dialog call", () => {
   });
   const r = w.call("menuPrint", "reservations", w.form.slug, "week-11-sunday", false);
   assert.equal(r.count, 1);
+
+  const markOpts = w.call("menuPrintOptions", "marks");
+  assert.equal(markOpts.length, 1);
+  assert.equal(markOpts[0].slug, w.form.slug);
+  const mr = w.call("menuPrint", "marks", w.form.slug, "", false);
+  assert.equal(mr.sheetName, "Print - Marks");
+  assert.equal(mr.count, 1);
+
+  w.admin({ action: "admin.forms.update", id: w.form.id, patch: { marks: { enabled: false } } });
+  assert.equal(w.call("menuPrintOptions", "marks").length, 0, "disabled marks form omitted");
 });
 
 test("Menu: menuRebuildViews marks all forms dirty and books continuation on budget expiry", () => {

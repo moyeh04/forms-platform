@@ -211,25 +211,60 @@
   }
 
   /**
-   * Gives the rows of the CSV file. Questions the admin added come after
-   * the fixed columns, one column each.
+   * Formats per-criterion and total mark CSV cells for one booking row.
+   *
+   * @param {?Object} view Booking marks view on the submission.
+   * @param {!Array<!Object>} criteria Active mark criteria.
+   * @return {!Array<string>} Criterion values followed by total summary.
+   */
+  function markCsvValues(view, criteria) {
+    var members = view?.members || [];
+    var cols = criteria.map(function (c) {
+      if (c.scope === MarkScope.TEAM) {
+        var tv = view?.team?.[c.id];
+        return tv === null || tv === undefined ? "" : String(tv);
+      }
+      return members
+        .filter((m) => m.values?.[c.id] != null)
+        .map((m) => (m.name || m.code || "Member") + ": " + m.values[c.id])
+        .join("; ");
+    });
+    var graded = members.filter((m) => m.total !== null && m.total !== undefined);
+    var uniform =
+      members.length > 0 &&
+      graded.length === members.length &&
+      members.every((m) => m.total === members[0].total);
+    var total = uniform
+      ? String(members[0].total)
+      : graded.map((m) => (m.name || m.code || "Member") + ": " + m.total).join("; ");
+    cols.push(total);
+    return cols;
+  }
+
+  /**
+   * Gives the rows of the CSV file. Custom questions and active booking mark
+   * criteria come after the fixed columns, one column each.
    *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} rows The submissions.
    * @return {!Array<!Array<*>>} The head, then a line for each submission.
    */
   R.csvLines = function (form, rows) {
-    var added = (form.fields || []).filter(function (fd) {
-      return fd.custom;
-    });
+    var added = (form.fields || []).filter((fd) => fd.custom);
+    var criteria = Rules.marksOn(form) ? Rules.marksConfig(form).criteria : [];
+    var grandMax = criteria.length
+      ? Rules.roundMark(criteria.reduce((sum, c) => sum + c.max, 0))
+      : 0;
+    var markHead = criteria.length
+      ? criteria.map((c) => "Mark: " + c.name + " / " + c.max).concat(["Mark total / " + grandMax])
+      : [];
     var head = CSV_HEAD.concat(
-      added.map(function (fd) {
-        return fd.label.en;
-      }),
+      added.map((fd) => fd.label.en),
+      markHead,
     );
     return [head].concat(
       rows.map(function (s) {
-        return [
+        var base = [
           s.ref,
           s.created,
           s.status,
@@ -241,11 +276,8 @@
           s.link,
           R.slotText(form, s.data.slot),
           membersCell(form, s),
-        ].concat(
-          added.map(function (fd) {
-            return s.data[fd.id] == null ? "" : String(s.data[fd.id]);
-          }),
-        );
+        ].concat(added.map((fd) => (s.data[fd.id] == null ? "" : String(s.data[fd.id]))));
+        return criteria.length ? base.concat(markCsvValues(s.marks, criteria)) : base;
       }),
     );
   };

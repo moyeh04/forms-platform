@@ -137,6 +137,9 @@ test(
     assert.equal(R.csvCell("=SUM(A1:A5)"), '"\'=SUM(A1:A5)"');
     assert.equal(R.csvCell("+cmd"), '"\'+cmd"');
     assert.equal(R.csvCell("  -1+1"), '"\'  -1+1"');
+    assert.equal(R.csvCell("\n=1+1"), '"\'\n=1+1"');
+    assert.equal(R.csvCell("\tcmd"), '"\'\tcmd"');
+    assert.equal(R.csvCell("\rcmd"), '"\'\rcmd"');
     assert.equal(R.csvCell("@SUM(A1)"), '"\'@SUM(A1)"');
     assert.equal(R.csvCell("Normal Title"), '"Normal Title"');
 

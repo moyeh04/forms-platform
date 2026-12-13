@@ -18,19 +18,29 @@ var PrintController = (function () {
   }
 
   /**
-   * Answers the `admin.print.teamList` action: a booking form prints its
-   * teams with their marks.
+   * Answers the `admin.print.teamList` action for team and task forms.
    *
    * @param {!Object} req The request body.
    * @return {*} The answer, sent back as JSON.
    */
   function teamList(req) {
     var form = FormsService.requireForm(req.slug || req.id);
-    if (Rules.marksOn(form)) return PrintService.printResult(form, PrintService.printMarks(form));
     if (!Rules.isTeamForm(form))
       ApiError.fail("wrong_type", "Only team and task forms have a team list.");
     return PrintService.printResult(form, PrintService.printTeamList(form));
   }
 
-  return { reservations, teamList };
+  /**
+   * Answers the `admin.print.marks` action for reservation forms with marks on.
+   *
+   * @param {!Object} req The request body.
+   * @return {*} The answer, sent back as JSON.
+   */
+  function marks(req) {
+    var form = FormsService.requireForm(req.slug || req.id);
+    if (!Rules.marksOn(form)) ApiError.fail("wrong_type", "Marks are not enabled on this form.");
+    return PrintService.printResult(form, PrintService.printMarks(form));
+  }
+
+  return { reservations, teamList, marks };
 })();

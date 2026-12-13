@@ -1,8 +1,7 @@
 /**
- * The marks of a booking, drawn the same way on the dashboard and on the
- * instructor page: the Mark cell of a booking row, the dialog with the team
- * mark and one individual mark per member, and the switch that shows or
- * hides the Mark column. Each page passes its own `save`.
+ * Eager booking marks shell shared by Admin and Viewer: `word` formatter,
+ * single-line Mark cell trigger button, Show marks preference, and lazy
+ * loader for the `marks` dialog chunk (`App.marksDialog`).
  */
 (function (App) {
   "use strict";
@@ -11,265 +10,215 @@
   var h = ui.h;
   App.marks = App.marks || {};
   var M = App.marks;
-
-  /** Where the page keeps whether the Mark column is shown. */
   var SHOW_KEY = "forms.marks.show";
-
-  /** The class of a list whose Mark column is hidden. */
-  var HIDDEN_CLASS = "marks-hidden";
-
-  /** In-memory fallback for Mark column visibility when storage is blocked. */
   var shownCache = null;
+  var opening = false;
+
+  /**
+   * Reads an own property value from a plain score map, or null.
+   * @param {?Object} obj Score map.
+   * @param {string} key Criterion id.
+   * @return {*} Value, or null when missing.
+   */
+  function ownVal(obj, key) {
+    return obj && Object.prototype.hasOwnProperty.call(obj, key) ? obj[key] : null;
+  }
 
   /**
    * Writes a mark for reading.
-   *
    * @param {?number} v The mark.
    * @param {number=} max Its maximum.
    * @return {string} The mark, `—` when there is none.
    */
   M.word = function (v, max) {
-    if (v === null || v === undefined) return "—";
-    return max ? v + " / " + max : String(v);
+    return v === null || v === undefined ? "—" : max ? v + " / " + max : String(v);
   };
 
   /**
-   * Gives the short line of a booking's marks for its cell.
-   *
-   * @param {!Object} view The marks, as `Rules.bookingMarksView` gives them.
-   * @return {string} The team mark, or `Add mark` when there is none.
+   * Builds editable multi-member / partial text and accessible description.
+   * @param {!Object} view Marks view.
+   * @param {!Object} c Counts (`teamLen`, `indLen`, `teamFilled`, `graded`, `membersLen`).
+   * @return {{text: string, detail: string}} Visible text and spoken summary.
    */
-  function cellText(view) {
-    var any = view.team !== null || view.members.some((m) => m.mark !== null);
-    if (!any) return "Add mark";
-    return "Team " + M.word(view.team, view.teamMax);
+  function progressSummary(view, c) {
+    if (c.teamLen && c.indLen) {
+      var hasSub = view.teamSubtotal !== null;
+      var head = hasSub
+        ? "Team " + view.teamSubtotal + "/" + view.teamMax
+        : "Team " + (c.teamFilled ? c.teamFilled + "/" + c.teamLen + " crit" : "—/" + view.teamMax);
+      var spokenHead = hasSub
+        ? `Team ${view.teamSubtotal} out of ${view.teamMax}`
+        : c.teamFilled
+          ? `${c.teamFilled} of ${c.teamLen} team criteria entered`
+          : `No team marks yet out of ${view.teamMax}`;
+      return {
+        text: head + " · " + c.graded + "/" + c.membersLen,
+        detail: `${spokenHead}, ${c.graded} of ${c.membersLen} members graded`,
+      };
+    }
+    var text = c.indLen
+      ? c.graded + "/" + c.membersLen + " graded"
+      : c.teamFilled + "/" + c.teamLen + " criteria";
+    return { text, detail: text };
   }
 
   /**
-   * Draws a number box for one mark.
-   *
-   * @param {{name: string, value: ?number, max: number, label: string}} b
-   *     Its name, mark, maximum, and what it is for, read by screen readers.
-   * @param {boolean} canEdit False to draw it read-only.
-   * @return {!HTMLInputElement} The box.
+   * Computes uniform total score when all required marks are complete and equal.
+   * @param {!Object} view Marks view.
+   * @param {!Array<!Object>} members Team member mark entries.
+   * @param {boolean} hasInd True when individual criteria exist.
+   * @return {?number} Uniform score, or null when scores vary or are missing.
    */
-  function markBox(b, canEdit) {
-    return h("input", {
-      class: "input mark-input",
-      type: "number",
-      inputmode: "decimal",
-      min: "0",
-      max: String(b.max),
-      step: "any",
-      name: b.name,
-      value: b.value === null ? "" : String(b.value),
-      "aria-label": b.label,
-      readonly: !canEdit,
+  function uniformTotal(view, members, hasInd) {
+    if (!members.length) return !hasInd && view.teamSubtotal !== null ? view.teamSubtotal : null;
+    var same = !hasInd || members.every((m) => m.total === members[0].total);
+    return same && members[0].total !== null ? members[0].total : null;
+  }
+
+  /**
+   * Computes single-line button text, modifier class, and screen-reader label
+   * for a booking's Mark table cell.
+   * @param {!Object} view Marks view from the server.
+   * @param {boolean} canEdit Whether this user can edit marks.
+   * @param {string} subject Short label for `aria-label` (project or leader).
+   * @return {{emptyRo: boolean, text: string, mod: string, label: string}} Cell model.
+   */
+  function cellModel(view, canEdit, subject) {
+    var criteria = view?.criteria || [];
+    var teamC = criteria.filter((c) => c.scope === MarkScope.TEAM);
+    var indC = criteria.filter((c) => c.scope === MarkScope.INDIVIDUAL);
+    var members = view?.members || [];
+    var teamFilled = teamC.filter((c) => ownVal(view.team, c.id) != null).length;
+    var graded = members.filter((m) => indC.every((c) => ownVal(m.values, c.id) != null)).length;
+    var any =
+      teamFilled > 0 || members.some((m) => indC.some((c) => ownVal(m.values, c.id) != null));
+    if (!any) {
+      return {
+        emptyRo: !canEdit,
+        text: "Add mark",
+        mod: "is-empty",
+        label: "Add marks for " + subject,
+      };
+    }
+    var done =
+      teamFilled === teamC.length &&
+      (!indC.length || (members.length > 0 && graded === members.length));
+    var total = done ? uniformTotal(view, members, indC.length > 0) : null;
+    if (total !== null) {
+      return {
+        emptyRo: false,
+        text: total + "/" + view.grandMax,
+        mod: "is-done",
+        label: "Marks for " + subject + ": " + total + " out of " + view.grandMax,
+      };
+    }
+    if (!canEdit) {
+      return { emptyRo: false, text: "View", mod: "is-ro", label: "View marks for " + subject };
+    }
+    var p = progressSummary(view, {
+      teamLen: teamC.length,
+      indLen: indC.length,
+      teamFilled,
+      graded,
+      membersLen: members.length,
     });
+    return {
+      emptyRo: false,
+      text: p.text,
+      mod: done ? "is-done" : "is-partial",
+      label: "Marks for " + subject + ": " + p.detail,
+    };
   }
 
   /**
-   * Draws the table of the members with their individual marks and totals.
-   *
-   * @param {!Object} view The marks.
-   * @param {boolean} canEdit Whether the marks can be changed.
-   * @return {{node: !Element, boxes: !Array<!HTMLInputElement>}} The table
-   *     and its boxes, in member order.
-   */
-  function memberTable(view, canEdit) {
-    var boxes = [];
-    var total = view.teamMax + view.individualMax;
-    var rows = view.members.map(function (m, i) {
-      var box = markBox(
-        {
-          name: "member-" + i,
-          value: m.mark,
-          max: view.individualMax,
-          label: "Individual mark of " + (m.name || "member " + (i + 1)),
-        },
-        canEdit,
-      );
-      boxes.push(box);
-      return h(
-        "tr",
-        null,
-        h("td", { class: "nm" }, h("bdi", { lang: "ar" }, m.name || "—"), m.leader ? " ★" : ""),
-        h("td", { class: "mono" }, m.code),
-        h("td", null, box),
-        h("td", { class: "mono" }, M.word(m.total, total)),
-      );
-    });
-    var node = h(
-      "table",
-      { class: "mini mark-table" },
-      h(
-        "thead",
-        null,
-        h(
-          "tr",
-          null,
-          h("th", { scope: "col" }, "Member"),
-          h("th", { scope: "col" }, "Code"),
-          h("th", { scope: "col" }, "Individual / " + view.individualMax),
-          h("th", { scope: "col" }, "Total"),
-        ),
-      ),
-      h("tbody", null, rows),
-    );
-    return { node: node, boxes: boxes };
-  }
-
-  /**
-   * Opens the marks of a booking. Save sends the team mark and every
-   * individual mark, then draws the saved marks again.
-   *
-   * @param {!Object} o `title`, `view`, `canEdit`, `save(change)` giving
-   *     a promise of the saved marks, and `saved(view)`.
+   * Opens the adaptive Mark Entry dialog, lazily loading the `marks` chunk on
+   * published pages when not yet loaded.
+   * @param {!Object} o Dialog options (`title`, `subtitle`, `view`, `canEdit`, `save`, `saved`).
+   * @return {!Promise|undefined} Chunk load promise when lazy-loading.
    */
   M.open = function (o) {
-    var team = markBox(
-      { name: "team", value: o.view.team, max: o.view.teamMax, label: "Team mark" },
-      o.canEdit,
-    );
-    var d = {
-      why: h("p", { class: "error", role: "alert", hidden: true }),
-      team: team,
-      members: memberTable(o.view, o.canEdit),
-      save: o.canEdit
-        ? h(
-            "button",
-            { type: "button", class: "btn btn-primary", name: "marks-save" },
-            "Save marks",
-          )
-        : null,
-      close: h(
-        "button",
-        { type: "button", class: "btn btn-quiet", name: "marks-close" },
-        o.canEdit ? "Cancel" : "Close",
-      ),
-    };
-    var dialog = h(
-      "dialog",
-      { class: "dialog marks-dialog", closedby: "any", "aria-label": o.title },
-      h("h2", { class: "dialog-title" }, o.title),
-      h(
-        "label",
-        { class: "field-row" },
-        h("span", { class: "label" }, "Team mark, out of " + o.view.teamMax),
-        team,
-      ),
-      h("div", { class: "scroll-x" }, d.members.node),
-      d.why,
-      h("div", { class: "dialog-actions" }, d.close, d.save),
-    );
-    d.close.addEventListener("click", () => dialog.close());
-    dialog.addEventListener("close", () => dialog.remove());
-    if (d.save) d.save.addEventListener("click", sendMarks.bind(null, o, d, dialog));
-    document.body.appendChild(dialog);
-    dialog.showModal();
+    if (App.marksDialog) {
+      App.marksDialog.open(o);
+      return undefined;
+    }
+    if (opening) return undefined;
+    opening = true;
+    return App.loadChunk("marks")
+      .then(() => {
+        if (App.marksDialog) App.marksDialog.open(o);
+      })
+      .catch(() => ui.toast("Could not open marks. Try again.", "err"))
+      .finally(() => {
+        opening = false;
+      });
   };
 
   /**
-   * Saves the marks in the dialog, then closes it, or shows why not.
-   *
-   * @param {!Object} o As `M.open` takes it.
-   * @param {!Object} d The parts of the dialog: `why`, `team`, `members`
-   *     and `save`.
-   * @param {!HTMLDialogElement} dialog The dialog.
-   */
-  function sendMarks(o, d, dialog) {
-    d.save.disabled = true;
-    d.why.hidden = true;
-    o.save({ team: d.team.value, members: d.members.boxes.map((b) => b.value) })
-      .then(function (view) {
-        o.saved(view);
-        dialog.close();
-      })
-      .catch(function (e) {
-        d.why.textContent = e?.message || "Not saved.";
-        d.why.hidden = false;
-        d.save.disabled = false;
-      });
-  }
-
-  /**
-   * Draws the Mark cell of a booking: a button that opens its marks.
-   *
-   * @param {!Object} o As `M.open` takes it, without `saved`.
-   * @return {!Element} The cell.
+   * Draws the Mark cell of a booking: single-line `.mark-btn`, or plain `—`
+   * when read-only with no marks entered.
+   * @param {!Object} o As `M.open` takes it, with optional `onSync(view)`.
+   * @return {!Element} The table cell.
    */
   M.cell = function (o) {
-    var btn = h("button", { type: "button", class: "btn btn-quiet sm", name: "marks-open" });
+    var td = h("td", { class: "col-mark" });
+    var subject = String(o.title || "").replace(/^Marks\s*·\s*/, "") || "booking";
     /**
-     * Shows the marks on the button.
-     *
-     * @param {!Object} view The marks.
+     * Paints the cell trigger from the latest marks view and syncs backing state.
+     * @param {!Object} view The marks view.
+     * @param {boolean=} skipSync True on initial mount before user edits.
      */
-    function show(view) {
+    function show(view, skipSync) {
       o.view = view;
-      btn.textContent = cellText(view);
+      if (!skipSync && o.onSync) o.onSync(view);
+      var m = cellModel(view, !!o.canEdit, subject);
+      if (m.emptyRo) {
+        ui.clear(td);
+        td.appendChild(h("span", { class: "muted-note" }, "—"));
+        return;
+      }
+      var cur = td.firstElementChild;
+      if (cur && cur.tagName === "BUTTON") {
+        cur.className = "mark-btn " + m.mod;
+        cur.textContent = m.text;
+        cur.setAttribute("aria-label", m.label);
+        return;
+      }
+      ui.clear(td);
+      var btn = h(
+        "button",
+        { type: "button", class: "mark-btn " + m.mod, name: "marks-open", "aria-label": m.label },
+        m.text,
+      );
+      btn.addEventListener("pointerenter", () => App.loadChunk("marks").catch(() => {}), {
+        once: true,
+      });
+      btn.addEventListener("click", () => M.open(Object.assign({}, o, { saved: show })));
+      td.appendChild(btn);
     }
-    show(o.view);
-    btn.addEventListener("click", function () {
-      M.open(Object.assign({}, o, { saved: show }));
-    });
-    return h("td", { class: "col-mark" }, btn);
+    show(o.view, true);
+    return td;
   };
 
   /**
    * Whether this browser shows the Mark column.
-   *
    * @return {boolean} True unless the viewer hid it.
    */
   M.shown = function () {
     try {
       var saved = localStorage.getItem(SHOW_KEY);
-      if (saved === "hide") return false;
-      if (saved === "show") return true;
-    } catch {
-      // Fall through to in-memory preference.
-    }
+      if (saved === "hide" || saved === "show") return saved === "show";
+    } catch {}
     return shownCache === null ? true : shownCache;
   };
 
   /**
    * Remembers whether the Mark column is shown in storage and in memory.
-   *
    * @param {boolean} on True to show it.
    */
   M.setShown = function (on) {
     shownCache = !!on;
     try {
       localStorage.setItem(SHOW_KEY, shownCache ? "show" : "hide");
-    } catch {
-      // Keep in-memory preference when storage is blocked.
-    }
-  };
-
-  /**
-   * Shows or hides the Mark column of a list.
-   *
-   * @param {!Element} list The list.
-   * @param {boolean} on True to show it.
-   */
-  function apply(list, on) {
-    list.classList.toggle(HIDDEN_CLASS, !on);
-  }
-
-  /**
-   * Draws the switch that shows or hides the Mark column of a list; this
-   * browser remembers the choice.
-   *
-   * @param {!Element} list The list whose column it switches.
-   * @return {!Element} The switch.
-   */
-  M.toggle = function (list) {
-    var box = h("input", { type: "checkbox", name: "show-marks", checked: M.shown() });
-    box.addEventListener("change", function () {
-      M.setShown(box.checked);
-      apply(list, box.checked);
-    });
-    apply(list, box.checked);
-    return h("label", { class: "check marks-toggle" }, box, "Show marks");
+    } catch {}
   };
 })(window.App);

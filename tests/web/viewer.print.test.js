@@ -273,8 +273,8 @@ test(
               { id: "c3", name: "Code", scope: "individual", max: 5 },
               { id: "c4", name: "Q&A", scope: "individual", max: 5 },
             ],
-            totalMax: 20,
-            teamValues: { c1: 4, c2: 5 },
+            grandMax: 20,
+            team: { c1: 4, c2: 5 },
             members: [
               {
                 name: "أحمد محمد محمود أحمد",
@@ -301,3 +301,66 @@ test(
     assert.equal(projLink.textContent, "Solar Tracker");
   },
 );
+
+test("Print: custom criteria print dynamically, follow Show marks, and hide off", async () => {
+  const w = boot();
+  const f = w.make("reservation", "Booking Form 1", {
+    slots,
+    marks: {
+      enabled: true,
+      criteria: [
+        { id: "c1", name: "Demo", scope: "team", max: 5 },
+        { id: "c2", name: "Design", scope: "team", max: 5 },
+        { id: "c3", name: "Code", scope: "individual", max: 5 },
+        { id: "c4", name: "Q&A", scope: "individual", max: 5 },
+      ],
+    },
+  });
+  const sub = w.api({
+    action: "submit",
+    slug: f.slug,
+    data: person({
+      leader_code: "4230001",
+      title: "Project 1",
+      slot: { day: "week-11-sunday", time: "12:30 - 12:50" },
+      members: [member("سارة خالد حسن علي", "4230002")],
+    }),
+  });
+  w.admin({
+    action: "admin.marks.save",
+    slug: f.slug,
+    submissionId: sub.id,
+    team: { c1: 4, c2: 5 },
+    members: { 4230001: { c3: 5, c4: 4 }, 4230002: { c3: 4, c4: 5 } },
+  });
+
+  const tok = link(w);
+  const sheetOn = await printed(w, tok, f.slug, async (p) => {
+    p.click('[data-mode="all"]');
+    await settle(6);
+  });
+  assert.ok(sheetOn.classList.contains("is-landscape"), "4+ criteria prints landscape on viewer");
+  const heads = new Set(
+    [...sheetOn.querySelectorAll(".marks-print thead th")].map((th) => th.textContent),
+  );
+  assert.ok(heads.has("Demo / 5"));
+  assert.ok(heads.has("Q&A / 5"));
+  assert.ok(heads.has("Total / 20"));
+
+  // Toggling Show marks off omits the printed marks table.
+  const sheetHid = await printed(w, tok, f.slug, async (p) => {
+    p.click('[data-mode="all"]');
+    await settle(6);
+    p.click('[name="show-marks"]');
+  });
+  assert.equal(sheetHid.querySelector(".marks-print"), null, "Show marks off hides marks print");
+
+  // Disabling marks on the form omits the printed marks table even when preference is on.
+  w.admin({ action: "admin.forms.update", id: f.id, patch: { marks: { enabled: false } } });
+  const sheetOff = await printed(w, tok, f.slug, async (p) => {
+    p.win.App.marks.setShown(true);
+    p.click('[data-mode="all"]');
+    await settle(6);
+  });
+  assert.equal(sheetOff.querySelector(".marks-print"), null, "disabled marks omits marks print");
+});
