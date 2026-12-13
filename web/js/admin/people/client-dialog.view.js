@@ -12,22 +12,6 @@
   var h = ui.h;
   var toast = ui.toast;
 
-  var COLUMNS = [
-    ["time", "Time"],
-    ["name", "Name"],
-    ["code", "Code"],
-    ["phone", "Phone"],
-    ["email", "Email"],
-    ["title", "Project or task"],
-    ["level", "Level"],
-    ["section", "Section"],
-    ["group", "Group"],
-    ["members", "Teammates"],
-    ["link", "Link"],
-    ["review", "Review"],
-    ["mark", "Mark"],
-  ];
-
   /**
    * Reads the settings of a link into the state of the dialog.
    *
@@ -42,6 +26,8 @@
         forms: [],
         hidden: [],
         canReview: false,
+        canConfigureMarks: false,
+        canAcceptSmallTeams: false,
         showSizeAlerts: true,
         progress: ProgressAccess.SEE,
         withKey: true,
@@ -55,7 +41,9 @@
         return s !== "*";
       }),
       hidden: client.hiddenColumns.slice(),
-      canReview: client.canReview,
+      canReview: !!client.canReview,
+      canConfigureMarks: !!client.canConfigureMarks,
+      canAcceptSmallTeams: !!client.canAcceptSmallTeams,
       showSizeAlerts: client.showSizeAlerts,
       progress: client.progress || ProgressAccess.SEE,
       withKey: true,
@@ -112,29 +100,6 @@
   }
 
   /**
-   * Draws the columns a link hides.
-   *
-   * @param {!Object} st The state.
-   * @return {!Element} The field.
-   */
-  function columnsField(st) {
-    return h(
-      "div",
-      { class: "field-row" },
-      h("span", { class: "label" }, "Hide these columns"),
-      h(
-        "div",
-        { class: "row" },
-        COLUMNS.map(function (c) {
-          return A.check(c[1], st.hidden.indexOf(c[0]) !== -1, function (v) {
-            st.hidden = toggled(st.hidden, c[0], v);
-          });
-        }),
-      ),
-    );
-  }
-
-  /**
    * Draws what only a new link chooses: whether it asks for a key, and its
    * end. Later the key is added, changed or removed from the list, and the
    * end is moved there, where it is shown.
@@ -144,7 +109,7 @@
    */
   function newLinkFields(st) {
     return [
-      A.check(
+      A.toggle(
         "Also ask for a six-digit access key (recommended)",
         st.withKey,
         function (v) {
@@ -187,25 +152,9 @@
         "Only you see this.",
       ),
       formsField(st, forms),
-      columnsField(st),
-      A.check("Can review registrations and enter booking marks", st.canReview, function (v) {
-        st.canReview = v;
-      }),
-      A.check(
-        "Show them the warnings about small teams",
-        st.showSizeAlerts,
-        function (v) {
-          st.showSizeAlerts = v;
-        },
-        { name: "showSizeAlerts" },
-      ),
-      h(
-        "p",
-        { class: "help" },
-        "Only on forms where you switched the warnings on, in the Small teams" +
-          " section of the form settings.",
-      ),
+      A.clientSwitchboard(st),
       A.progressField(st),
+      A.clientColumnsField(st),
       client ? null : newLinkFields(st),
     );
   }
@@ -244,6 +193,8 @@
       forms: st.all ? ["*"] : st.forms,
       hiddenColumns: st.hidden,
       canReview: st.canReview,
+      canConfigureMarks: st.canConfigureMarks,
+      canAcceptSmallTeams: st.canAcceptSmallTeams,
       showSizeAlerts: st.showSizeAlerts,
       progress: st.progress,
     };

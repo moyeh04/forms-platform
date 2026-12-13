@@ -89,7 +89,7 @@
       role: "alert",
     });
     var sub = h("div", { class: "sub-setting" }, A.field(l.field, input), error);
-    var check = A.check(
+    var check = A.toggle(
       l.check,
       alerts[l.id].on,
       function (v) {

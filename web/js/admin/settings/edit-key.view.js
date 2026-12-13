@@ -23,7 +23,7 @@
     return h(
       "div",
       { class: "field-row" },
-      A.check(label, key[name], function (v) {
+      A.toggle(label, key[name], function (v) {
         key[name] = v;
       }),
     );
@@ -109,11 +109,16 @@
       h(
         "div",
         { class: "field-row" },
-        A.check("Give students an edit key", f.editKey.enabled, function (v) {
-          f.editKey.enabled = v;
-          more.hidden = !v;
-          if (v && summaryBox && panel.isOpen()) summaryBox.ensureLoaded();
-        }),
+        A.toggle(
+          "Give students an edit key",
+          f.editKey.enabled,
+          function (v) {
+            f.editKey.enabled = v;
+            more.hidden = !v;
+            if (v && summaryBox && panel.isOpen()) summaryBox.ensureLoaded();
+          },
+          { name: "editKeyEnabled" },
+        ),
       ),
       more,
     );
