@@ -102,4 +102,12 @@ test("Rows: appendManyPlain writes a batch as plain text in one setValues call",
     ["01112345678", "0002"],
     ["01212345678", "0003"],
   ]);
+  for (const dangerous of ["=SUM(A1)", "\n=1+1", "\tcmd", "\rcmd", "  +2+2", "\u00a0@SUM(A1)"]) {
+    assert.equal(
+      w.call("Table.safeCell", dangerous),
+      "'" + dangerous,
+      `safeCell neutralizes ${JSON.stringify(dangerous)}`,
+    );
+  }
+  assert.equal(w.call("Table.safeCell", "Normal text"), "Normal text");
 });

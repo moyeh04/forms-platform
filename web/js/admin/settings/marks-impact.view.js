@@ -91,8 +91,10 @@
       if (c.id) byId[c.id] = c;
     });
     var out = [];
+    var byCrit = usage.byCriterion;
     g.saved.criteria.forEach((old) => {
-      var u = usage.byCriterion?.[old.id];
+      var u =
+        byCrit && Object.prototype.hasOwnProperty.call(byCrit, old.id) ? byCrit[old.id] : null;
       if (!u || !u.bookings) return;
       var msg = criterionWarning(old, byId[old.id] || null, u);
       if (msg) out.push(msg);

@@ -291,3 +291,303 @@ test(
     assert.equal(subAfter.marks.members[0].total, 20);
   },
 );
+
+test(
+  "Booking marks security: restricted viewer code oracle closed, tokens scoped " +
+    "per booking/link, hidden mark omits config, and bad ids/types rejected",
+  () => {
+    const w = boot();
+    w.admin({
+      action: "admin.forms.update",
+      id: w.form.id,
+      patch: { rules: { uniqueBy: "" } },
+    });
+    // Add a second booking containing the same student code (4230001) to test per-booking scoping.
+    const sub2 = w.api({
+      action: "submit",
+      slug: w.form.slug,
+      data: {
+        email: "b@b.com",
+        leader_name: "أحمد محمد محمود أحمد",
+        leader_code: "4230001",
+        phone: "01012345679",
+        major: "حاسبات",
+        level: "صفر / الأولى",
+        section: "4C-TH1",
+        curriculum: "2020",
+        title: "Project 2",
+        slot: { day: w.day, time: "12:30 - 12:50" },
+      },
+    });
+    assert.equal(sub2.ok, true, JSON.stringify(sub2));
+    const subs = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions;
+    assert.equal(subs.length, 2);
+
+    // M3: hiddenColumns: ["mark"] omits marks, markScale, and row.mark on viewer.data and open.
+    const noMark = w.client({ canReview: true, hiddenColumns: ["mark"] });
+    const nmData = w.api({
+      action: "viewer.data",
+      token: noMark.token,
+      slug: w.form.slug,
+      mode: "all",
+    });
+    assert.equal("marks" in nmData, false, "viewer.data omits marks when mark hidden");
+    assert.equal("markScale" in nmData, false, "viewer.data omits markScale when mark hidden");
+    assert.equal("mark" in nmData.rows[0], false, "viewer.data omits row.mark when mark hidden");
+    const nmOpen = w.api({ action: "viewer.open", token: noMark.token, slug: w.form.slug });
+    assert.equal("marks" in nmOpen.data, false, "viewer.open omits marks when mark hidden");
+    assert.equal("markScale" in nmOpen.data, false, "viewer.open omits markScale when mark hidden");
+
+    // H1 & M2: hiddenColumns: ["code"] scopes opaque keys per booking AND per viewer link.
+    const c1 = w.client({ name: "Reviewer 1", canReview: true, hiddenColumns: ["code"] });
+    const c2 = w.client({ name: "Reviewer 2", canReview: true, hiddenColumns: ["code"] });
+    const d1 = w.api({ action: "viewer.data", token: c1.token, slug: w.form.slug, mode: "all" });
+    const d2 = w.api({ action: "viewer.data", token: c2.token, slug: w.form.slug, mode: "all" });
+    const r1KeyA = d1.rows.find((r) => r.id === subs[0].id).mark.members[0].key;
+    const r1KeyB = d1.rows.find((r) => r.id === subs[1].id).mark.members[0].key;
+    const r2KeyA = d2.rows.find((r) => r.id === subs[0].id).mark.members[0].key;
+    assert.match(r1KeyA, /^m_[0-9a-f]{12}$/);
+    assert.notEqual(r1KeyA, r1KeyB, "same student gets distinct tokens across 2 bookings");
+    assert.notEqual(r1KeyA, r2KeyA, "same student gets distinct tokens across 2 viewer links");
+
+    // H1 oracle check: raw real student code with -1 behaves identically to nonexistent code.
+    const probeReal = w.api({
+      action: "viewer.marks.save",
+      token: c1.token,
+      slug: w.form.slug,
+      submissionId: subs[0].id,
+      members: { 4230001: { individual: -1 } },
+    });
+    const probeFake = w.api({
+      action: "viewer.marks.save",
+      token: c1.token,
+      slug: w.form.slug,
+      submissionId: subs[0].id,
+      members: { 9999999: { individual: -1 } },
+    });
+    assert.equal(probeReal.ok, true, "raw redacted code with -1 yields zero oracle error");
+    assert.equal(probeFake.ok, true, "nonexistent code with -1 matches real code response");
+    assert.equal(probeReal.marks.members[0].values.individual, null);
+
+    // Cross-link and cross-booking tokens are ignored; own opaque token saves and round-trips.
+    const crossLink = w.api({
+      action: "viewer.marks.save",
+      token: c1.token,
+      slug: w.form.slug,
+      submissionId: subs[0].id,
+      members: { [r2KeyA]: { individual: 4 }, [r1KeyB]: { individual: 4 } },
+    });
+    assert.equal(crossLink.ok, true);
+    assert.equal(crossLink.marks.members[0].values.individual, null, "foreign tokens ignored");
+
+    const okSave = w.api({
+      action: "viewer.marks.save",
+      token: c1.token,
+      slug: w.form.slug,
+      submissionId: subs[0].id,
+      baseAt: crossLink.marks.updatedAt,
+      team: { team: 15 },
+      members: { [r1KeyA]: { individual: 4 } },
+    });
+    assert.equal(okSave.ok, true);
+    assert.equal(okSave.marks.members[0].values.individual, 4);
+    assert.equal(okSave.marks.members[0].key, r1KeyA, "saved view preserves scoped key");
+    assert.equal(okSave.marks.members[0].code, "", "saved view keeps code redacted");
+
+    w.advanceDays(0.001);
+    const conflict = w.api({
+      action: "viewer.marks.save",
+      token: c1.token,
+      slug: w.form.slug,
+      submissionId: subs[0].id,
+      baseAt: "",
+      team: { team: 12 },
+    });
+    assert.equal(conflict.error.code, "marks_changed");
+    assert.equal(conflict.error.details.marks.members[0].key, r1KeyA);
+    assert.equal(conflict.error.details.marks.members[0].code, "");
+
+    // M1 & L1: prototype/oversize ids and boolean/array marks rejected by backend API.
+    const badProto = w.admin({
+      action: "admin.forms.update",
+      id: w.form.id,
+      patch: {
+        marks: {
+          enabled: true,
+          criteria: [{ id: "toString", name: "Proto", scope: "team", max: 10 }],
+        },
+      },
+    });
+    assert.equal(badProto.error.code, "bad_scale", "toString criterion id rejected");
+    const badLong = w.admin({
+      action: "admin.forms.update",
+      id: w.form.id,
+      patch: {
+        marks: {
+          enabled: true,
+          criteria: [{ id: "a".repeat(50), name: "Long", scope: "team", max: 10 }],
+        },
+      },
+    });
+    assert.equal(badLong.error.code, "bad_scale", "50-char criterion id rejected");
+    const slugGuard = w.admin({
+      action: "admin.forms.update",
+      id: w.form.id,
+      patch: {
+        marks: {
+          enabled: true,
+          criteria: [{ name: "constructor", scope: "team", max: 10 }],
+        },
+      },
+    });
+    assert.equal(slugGuard.ok, true);
+    assert.equal(slugGuard.form.marks.criteria[0].id, "crit", "constructor name mints safe id");
+    const badBool = w.admin({
+      action: "admin.marks.save",
+      slug: w.form.slug,
+      submissionId: subs[0].id,
+      team: { crit: true },
+    });
+    assert.equal(badBool.error.code, "bad_mark", "boolean mark rejected");
+    const badArr = w.admin({
+      action: "admin.marks.save",
+      slug: w.form.slug,
+      submissionId: subs[0].id,
+      team: { crit: [5] },
+    });
+    assert.equal(badArr.error.code, "bad_mark", "array mark rejected");
+  },
+);
+
+test(
+  "Booking marks security: key-booked reservation hides disabled parent member " +
+    "PII in viewer.data, viewer.marks.save, and marks_changed when !canReadParent",
+  () => {
+    const w = boot();
+    const teams = w.admin({
+      action: "admin.forms.create",
+      type: "team_registration",
+      title: "Parent Teams",
+      term: "Fall 2027",
+    }).form;
+    w.admin({ action: "admin.forms.update", id: teams.id, patch: { status: "open" } });
+    const reg = w.api({
+      action: "submit",
+      slug: teams.slug,
+      data: {
+        email: "lead@example.com",
+        leader_name: "أحمد محمد محمود أحمد",
+        leader_code: "4230501",
+        phone: "01012345678",
+        major: "حاسبات",
+        level: "صفر / الأولى",
+        section: "4C-TH1",
+        curriculum: "2020",
+        team_size: "2",
+        title: "Team Alpha",
+        members: [
+          {
+            name: "سارة خالد حسن علي",
+            phone: "01112345678",
+            code: "4230502",
+            level: "صفر / الأولى",
+            curriculum: "2020",
+            section: "4C-TH1",
+          },
+        ],
+      },
+    });
+    const book = w.admin({
+      action: "admin.forms.create",
+      type: "reservation",
+      title: "Defense Slots",
+      term: "Fall 2027",
+    }).form;
+    const bFull = w.admin({ action: "admin.forms.get", id: book.id }).form;
+    const bFields = bFull.fields.map((fd) =>
+      fd.role === "members" ? { ...fd, enabled: false, required: false } : fd,
+    );
+    w.admin({
+      action: "admin.forms.update",
+      id: book.id,
+      patch: {
+        status: "open",
+        fields: bFields,
+        slots: {
+          days: [{ label: "Sunday", date: "2027-11-14", times: ["12:30 - 12:50"] }],
+          capacity: 1,
+        },
+        keyBooking: { enabled: true, source: teams.id },
+      },
+    });
+    const booked = w.api({
+      action: "submit",
+      slug: book.slug,
+      sourceKey: reg.key,
+      data: { slot: { day: "sunday", time: "12:30 - 12:50" } },
+    });
+    assert.equal(booked.ok, true);
+
+    // Link with access ONLY to book (not parent teams): non-leader PII must stay redacted.
+    const restricted = w.client({ forms: [book.slug], canReview: true });
+    const vData = w.api({
+      action: "viewer.data",
+      token: restricted.token,
+      slug: book.slug,
+      mode: "all",
+    });
+    const mate = vData.rows[0].mark.members[1];
+    assert.deepEqual([mate.name, mate.code], ["", ""], "viewer.data redacts parent teammate PII");
+    assert.match(mate.key, /^m_[0-9a-f]{12}$/, "opaque key issued for redacted parent teammate");
+    assert.equal(JSON.stringify(vData).includes("سارة خالد حسن علي"), false);
+    assert.equal(JSON.stringify(vData).includes("4230502"), false);
+
+    // Raw parent teammate code is dropped; opaque key saves cleanly and keeps response redacted.
+    const probeMate = w.api({
+      action: "viewer.marks.save",
+      token: restricted.token,
+      slug: book.slug,
+      submissionId: booked.id,
+      members: { 4230502: { individual: -1 } },
+    });
+    assert.equal(probeMate.ok, true, "raw parent teammate code cannot oracle-probe");
+    const saved = w.api({
+      action: "viewer.marks.save",
+      token: restricted.token,
+      slug: book.slug,
+      submissionId: booked.id,
+      team: { team: 8 },
+      members: { 4230501: { individual: 9 }, [mate.key]: { individual: 7 } },
+    });
+    assert.equal(saved.ok, true);
+    assert.deepEqual([saved.marks.members[1].name, saved.marks.members[1].code], ["", ""]);
+    assert.equal(saved.marks.members[1].values.individual, 7);
+    assert.equal(JSON.stringify(saved).includes("سارة خالد حسن علي"), false);
+    assert.equal(JSON.stringify(saved).includes("4230502"), false);
+
+    // Conflict payload also keeps parent teammate redacted.
+    w.advanceDays(0.001);
+    const conflict = w.api({
+      action: "viewer.marks.save",
+      token: restricted.token,
+      slug: book.slug,
+      submissionId: booked.id,
+      baseAt: "",
+      team: { team: 9 },
+    });
+    assert.equal(conflict.error.code, "marks_changed");
+    assert.equal(JSON.stringify(conflict).includes("سارة خالد حسن علي"), false);
+    assert.equal(JSON.stringify(conflict).includes("4230502"), false);
+
+    // Link WITH access to parent teams still sees parent teammate names/codes.
+    const fullLink = w.client({ forms: [book.slug, teams.slug], canReview: true });
+    const fullData = w.api({
+      action: "viewer.data",
+      token: fullLink.token,
+      slug: book.slug,
+      mode: "all",
+    });
+    assert.equal(fullData.rows[0].mark.members[1].name, "سارة خالد حسن علي");
+    assert.equal(fullData.rows[0].mark.members[1].code, "4230502");
+  },
+);

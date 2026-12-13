@@ -104,11 +104,47 @@ test("Rules booking marks: marksConfigProblem enforces bounds, uniqueness, scope
     }),
     "bad_id",
   );
+  for (const badId of ["toString", "valueOf", "hasOwnProperty", "a".repeat(50), "BadCase"]) {
+    assert.equal(
+      Rules.marksConfigProblem({
+        enabled: true,
+        criteria: [{ id: badId, name: "Demo", scope: MarkScope.TEAM, max: 5 }],
+      }),
+      "bad_id",
+      `id ${badId} must be rejected`,
+    );
+  }
+  assert.equal(
+    Rules.marksConfigProblem(
+      { enabled: true, criteria: [{ id: "", name: "New Crit", scope: MarkScope.TEAM, max: 5 }] },
+      { allowBlankId: true },
+    ),
+    "",
+    "allowBlankId permits unsaved draft criterion without id",
+  );
+  assert.equal(
+    Rules.marksConfigProblem(
+      { enabled: true, criteria: [{ id: "toString", name: "Bad", scope: MarkScope.TEAM, max: 5 }] },
+      { allowBlankId: true },
+    ),
+    "bad_id",
+    "allowBlankId still rejects non-empty invalid ids",
+  );
+  for (const badVal of [true, false, [5], [], {}]) {
+    assert.ok(
+      Number.isNaN(Rules.markNumber(badVal)),
+      `markNumber rejects ${JSON.stringify(badVal)}`,
+    );
+    assert.equal(Rules.markValueProblem(badVal, 10), "bad_mark");
+  }
 });
 
 test("Rules booking marks: readBookingMarks upgrades V1 and preserves hidden criteria", () => {
   const v1 = Rules.readBookingMarks(JSON.stringify({ team: 8, members: { 4230001: 9.5 } }));
-  assert.deepEqual(v1, {
+  assert.equal(Object.getPrototypeOf(v1.team), null, "team score map has null prototype");
+  assert.equal(Object.getPrototypeOf(v1.members), null, "members map has null prototype");
+  assert.equal(Object.getPrototypeOf(v1.members["4230001"]), null, "member scores null prototype");
+  assert.deepEqual(JSON.parse(JSON.stringify(v1)), {
     v: 2,
     updatedAt: "",
     team: { team: 8 },
@@ -190,13 +226,34 @@ test("Rules booking marks: marksUsage and bookingMarksSummary cover all scope co
   const row2 = Rules.applyBookingMarks(indOnly, team, "", {
     members: { 4230001: { code: 5 } },
   }).marks;
-  assert.deepEqual(Rules.marksUsage(indOnly, [{ mark: row1 }, { mark: row2 }, { mark: "" }]), {
+  const usage = Rules.marksUsage(indOnly, [{ mark: row1 }, { mark: row2 }, { mark: "" }]);
+  assert.equal(Object.getPrototypeOf(usage.byCriterion), null, "byCriterion has null prototype");
+  assert.deepEqual(JSON.parse(JSON.stringify(usage)), {
     gradedBookings: 2,
     byCriterion: {
       code: { bookings: 2, maxRecorded: 5 },
       qa: { bookings: 1, maxRecorded: 5 },
     },
   });
+  const protoDesc = Object.getOwnPropertyDescriptor(Object.prototype, "toString");
+  const badForm = reservationForm({
+    enabled: true,
+    criteria: [{ id: "toString", name: "Proto", scope: MarkScope.TEAM, max: 10 }],
+  });
+  assert.deepEqual(Rules.marksConfig(badForm).criteria, [], "normalizeCriterion drops toString id");
+  assert.equal(
+    Object.getOwnPropertyDescriptor(Object.prototype, "toString").value,
+    protoDesc.value,
+    "Object.prototype.toString untouched",
+  );
+  assert.equal(
+    Rules.applyBookingMarks(indOnly, team, "", { members: { 4230001: { code: [5] } } }).problem,
+    "bad_mark",
+  );
+  assert.equal(
+    Rules.applyBookingMarks(indOnly, team, "", { members: { 4230001: { code: true } } }).problem,
+    "bad_mark",
+  );
   assert.equal(
     Rules.bookingMarksSummary(Rules.bookingMarksView(indOnly, team, row1)),
     "2/2 graded",

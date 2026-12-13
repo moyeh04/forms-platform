@@ -15,6 +15,7 @@
   var PROTOCOL_REL = /^[/\\]{2}/;
   var HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
   var WHITESPACE = /\s/;
+  var CHUNK_URL = /^assets\/bundles\/[a-z0-9-]+\.(?:css|js)(?:\?v=[a-z0-9]+)?$/i;
 
   /**
    * Says whether an `href` attribute value uses an allowed scheme (`https:`,
@@ -171,6 +172,9 @@
    * @return {!Promise} Settles when the asset loads.
    */
   function loadChunkAsset(tag, url) {
+    if (typeof url !== "string" || !CHUNK_URL.test(url)) {
+      return Promise.reject(new Error("Invalid chunk URL: " + url));
+    }
     var key = tag + ":" + url;
     if (assetPromises[key]) return assetPromises[key];
     var el = document.createElement(tag);
@@ -208,7 +212,9 @@
    * @return {!Promise} Settles once the chunk is ready.
    */
   App.loadChunk = function (name) {
-    var entry = window.__FP_CHUNKS__?.[name];
+    var manifest = window.__FP_CHUNKS__;
+    var entry =
+      manifest && Object.prototype.hasOwnProperty.call(manifest, name) ? manifest[name] : null;
     if (!entry) return Promise.resolve();
     if (!chunkPromises[name]) {
       var jobs = [];

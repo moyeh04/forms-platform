@@ -27,7 +27,7 @@
    * @return {!Object<string, number>} Cleaned score map.
    */
   function readScoreMap(src) {
-    var out = {};
+    var out = Object.create(null);
     if (!isObj(src)) return out;
     Object.keys(src).forEach((k) => {
       if (!hasKey(src, k)) return;
@@ -44,8 +44,9 @@
    */
   function readMemberEntry(entry) {
     if (isObj(entry)) return readScoreMap(entry);
-    var n = num(entry);
-    return n !== null && Number.isFinite(n) ? { individual: n } : {};
+    var [n, out] = [num(entry), Object.create(null)];
+    if (n !== null && Number.isFinite(n)) out.individual = n;
+    return out;
   }
 
   /**
@@ -63,7 +64,8 @@
       }
     }
     if (!isObj(v)) v = {};
-    var out = { v: MARKS_VERSION, updatedAt: "", team: {}, members: {} };
+    var [team, members] = [Object.create(null), Object.create(null)];
+    var out = { v: MARKS_VERSION, updatedAt: "", team, members };
     if (v.v === MARKS_VERSION || isObj(v.team) || v.updatedAt !== undefined) {
       out.updatedAt = typeof v.updatedAt === "string" ? v.updatedAt : "";
       out.team = readScoreMap(v.team);
@@ -108,13 +110,10 @@
    * @return {!Object} Marks view.
    */
   function bookingMarksView(form, team, marks) {
-    var cfg = MC.marksConfig(form);
-    var m = readBookingMarks(marks);
+    var [cfg, m, scale] = [MC.marksConfig(form), readBookingMarks(marks), MC.marksScale(form)];
     var teamC = cfg.criteria.filter((c) => c.scope === MarkScope.TEAM);
     var indC = cfg.criteria.filter((c) => c.scope === MarkScope.INDIVIDUAL);
-    var scale = MC.marksScale(form);
-    var teamTally = tallyCriteria(teamC, m.team);
-    var expected = cfg.criteria.length;
+    var [teamTally, expected] = [tallyCriteria(teamC, m.team), cfg.criteria.length];
     var members = membersOf(team.form, team.data).map((p) => {
       var rec = hasKey(m.members, p.code) ? m.members[p.code] : {};
       var indTally = tallyCriteria(indC, rec);
@@ -186,7 +185,8 @@
     for (var i = 0; i < codes.length; i++) {
       var code = codes[i];
       if (!hasKey(memberPatch, code) || !validCodes[code]) continue;
-      var cur = hasKey(out.members, code) ? Object.assign({}, out.members[code]) : {};
+      var cur = Object.create(null);
+      if (hasKey(out.members, code)) Object.assign(cur, out.members[code]);
       if (!applyScorePatch(cur, memberPatch[code], indById)) return false;
       if (Object.keys(cur).length) out.members[code] = cur;
       else delete out.members[code];
@@ -210,8 +210,7 @@
     if (change.baseAt !== undefined && String(change.baseAt) !== String(out.updatedAt || "")) {
       return { marks: null, problem: "marks_changed" };
     }
-    var teamById = Object.create(null);
-    var indById = Object.create(null);
+    var [teamById, indById] = [Object.create(null), Object.create(null)];
     cfg.criteria.forEach((c) => ((c.scope === MarkScope.TEAM ? teamById : indById)[c.id] = c));
     var people = membersOf(team.form, team.data);
     var badTeam = change.team !== undefined && !applyScorePatch(out.team, change.team, teamById);
@@ -245,8 +244,7 @@
    */
   function marksUsage(form, rows) {
     var cfg = MC.marksConfig(form);
-    var byCriterion = {};
-    var gradedBookings = 0;
+    var [byCriterion, gradedBookings] = [Object.create(null), 0];
     (rows || []).forEach((row) => {
       var m = readBookingMarks(typeof row === "string" ? row : row?.mark);
       var any = false;

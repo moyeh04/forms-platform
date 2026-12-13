@@ -7,8 +7,8 @@ var Table = (function () {
   /** How many rows a full tab grows by, so a row added later is in range. */
   var GROW_ROWS_ = 50;
 
-  /** Leading spreadsheet formula triggers, allowing preceding ASCII whitespace. */
-  var FORMULA_PREFIX_ = /^[\t\r ]*[=+\-@]/;
+  /** Leading spreadsheet formula triggers (including leading whitespace or tab/CR). */
+  var FORMULA_PREFIX_ = /^\s*[=+\-@]|^[\t\r]/;
 
   /**
    * Neutralizes a spreadsheet cell value so untrusted strings starting with a

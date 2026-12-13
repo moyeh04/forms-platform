@@ -13,8 +13,8 @@
 
   /** How long the saved CSV blob URL is kept before revocation. */
   var REVOKE_AFTER_MS = 2000;
-  /** Leading spreadsheet formula triggers neutralized in CSV cells. */
-  var CSV_FORMULA = /^[\t\r ]*[=+\-@]/;
+  /** Leading spreadsheet formula triggers (including leading whitespace or tab/CR). */
+  var CSV_FORMULA = /^\s*[=+\-@]|^[\t\r]/;
   /** Shared base person columns for admin print sheets. */
   var PERSON_COLS = [
     ["name", "Name"],

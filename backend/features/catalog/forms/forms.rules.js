@@ -146,7 +146,9 @@ var FormsRules = (function () {
       .replace(/[^a-z0-9]+/g, "_")
       .replace(/^_+|_+$/g, "")
       .slice(0, CRIT_ID_MAX_);
-    if (!base || base === "constructor" || base === "prototype") base = "crit";
+    if (!base || base === "constructor" || base === "prototype" || base in Object.prototype) {
+      base = "crit";
+    }
     var id = base;
     var n = FIRST_SUFFIX_;
     while (used[id]) id = base + "_" + n++;

@@ -6,9 +6,7 @@
   "use strict";
 
   var node = typeof module === "object" && module.exports;
-  var enums = node ? require("../enums.js") : root;
-  var FormType = enums.FormType;
-  var MarkScope = enums.MarkScope;
+  var { FormType, MarkScope } = node ? require("../enums.js") : root;
 
   /** Default maximum for a criterion when none is configured. */
   var MARK_MAX_DEFAULT = 10;
@@ -20,14 +18,16 @@
   var MARK_NAME_MAX = 40;
   /** Precision multiplier for clean 2-decimal mark rounding. */
   var MARK_PRECISION = 100;
+  /** Allowed criterion id format: lowercase slug up to 32 characters. */
+  var CRIT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 
   /**
-   * Checks whether `k` is a forbidden prototype property name.
+   * Checks whether `k` is a forbidden or inherited prototype property name.
    * @param {string} k Key name.
    * @return {boolean} True when forbidden.
    */
   function isBadKey(k) {
-    return k === "__proto__" || k === "constructor" || k === "prototype";
+    return !k || k === "__proto__" || k === "prototype" || k in Object.prototype;
   }
 
   /**
@@ -56,14 +56,10 @@
    * @return {!Array<!Object>} Default criteria.
    */
   function defaultCriteria(tMax, iMax) {
+    var [tm, im] = [tMax || MARK_MAX_DEFAULT, iMax || MARK_MAX_DEFAULT];
     return [
-      { id: "team", name: "Team", scope: MarkScope.TEAM, max: tMax || MARK_MAX_DEFAULT },
-      {
-        id: "individual",
-        name: "Individual",
-        scope: MarkScope.INDIVIDUAL,
-        max: iMax || MARK_MAX_DEFAULT,
-      },
+      { id: "team", name: "Team", scope: MarkScope.TEAM, max: tm },
+      { id: "individual", name: "Individual", scope: MarkScope.INDIVIDUAL, max: im },
     ];
   }
 
@@ -73,7 +69,9 @@
    * @return {?number} The mark, or null for none.
    */
   function markNumber(v) {
-    if (v === null || v === undefined || String(v).trim() === "") return null;
+    if (v === null || v === undefined) return null;
+    if (typeof v !== "number" && typeof v !== "string") return NaN;
+    if (typeof v === "string" && v.trim() === "") return null;
     return Number(v);
   }
 
@@ -94,9 +92,8 @@
    */
   function normalizeCriterion(c) {
     if (!c || typeof c !== "object") return null;
-    var id = String(c.id || "").trim();
-    var name = String(c.name || "").trim();
-    if (!id || !name || isBadKey(id)) return null;
+    var [id, name] = [String(c.id || "").trim(), String(c.name || "").trim()];
+    if (!id || !name || isBadKey(id) || !CRIT_ID_RE.test(id)) return null;
     var scope = c.scope === MarkScope.TEAM ? MarkScope.TEAM : MarkScope.INDIVIDUAL;
     var max = validMax(c.max) ? roundMark(Number(c.max)) : MARK_MAX_DEFAULT;
     return { id, name: name.slice(0, MARK_NAME_MAX), scope, max };
@@ -132,7 +129,6 @@
    * @return {boolean} True when booking marks are active.
    */
   function marksOn(form) {
-    if (!form || form.type !== FormType.RESERVATION) return false;
     var cfg = marksConfig(form);
     return cfg.enabled && cfg.criteria.length > 0;
   }
@@ -142,14 +138,17 @@
    * @param {*} c Raw criterion entry.
    * @param {!Object<string, boolean>} seenIds Tracks seen criterion ids.
    * @param {!Object<string, boolean>} seenNames Tracks seen lowercased names.
+   * @param {boolean} allowBlankId True to permit blank ids for unsaved drafts.
    * @return {string} Reason code, or '' when valid.
    */
-  function criterionProblem(c, seenIds, seenNames) {
+  function criterionProblem(c, seenIds, seenNames, allowBlankId) {
     if (!c || typeof c !== "object") return "bad_scale";
     var id = String(c.id || "").trim();
-    if (!id || isBadKey(id)) return "bad_id";
-    if (seenIds[id]) return "duplicate_id";
-    seenIds[id] = true;
+    if (!allowBlankId || id !== "") {
+      if (!id || isBadKey(id) || !CRIT_ID_RE.test(id)) return "bad_id";
+      if (seenIds[id]) return "duplicate_id";
+      seenIds[id] = true;
+    }
     var name = String(c.name || "").trim();
     if (!name || name.length > MARK_NAME_MAX) return "bad_name";
     var lower = name.toLowerCase();
@@ -162,9 +161,10 @@
   /**
    * Validates a marks configuration (`{enabled, criteria}` or legacy `{team, individual}`).
    * @param {*} next Proposed marks configuration.
+   * @param {{allowBlankId: (boolean|undefined)}=} opts Optional validation flags.
    * @return {string} Problem code, or '' when valid.
    */
-  function marksConfigProblem(next) {
+  function marksConfigProblem(next, opts) {
     if (!next || typeof next !== "object") return "bad_scale";
     var legacy =
       next.enabled === undefined &&
@@ -176,10 +176,10 @@
     }
     if (!Array.isArray(next.criteria) || !next.criteria.length) return "empty_criteria";
     if (next.criteria.length > MARKS_MAX_CRITERIA) return "too_many_criteria";
-    var seenIds = Object.create(null);
-    var seenNames = Object.create(null);
+    var allowBlankId = !!opts?.allowBlankId;
+    var [seenIds, seenNames] = [Object.create(null), Object.create(null)];
     for (var i = 0; i < next.criteria.length; i++) {
-      var err = criterionProblem(next.criteria[i], seenIds, seenNames);
+      var err = criterionProblem(next.criteria[i], seenIds, seenNames, allowBlankId);
       if (err) return err;
     }
     return "";
@@ -191,10 +191,8 @@
    * @return {{team: number, individual: number}} Team and individual maximum sums.
    */
   function marksScale(form) {
-    var cfg = marksConfig(form);
-    var team = 0;
-    var individual = 0;
-    cfg.criteria.forEach((c) => {
+    var [team, individual] = [0, 0];
+    marksConfig(form).criteria.forEach((c) => {
       if (c.scope === MarkScope.TEAM) team = roundMark(team + c.max);
       else individual = roundMark(individual + c.max);
     });
@@ -248,9 +246,16 @@
     var teamC = view.criteria.filter((c) => c.scope === MarkScope.TEAM);
     var indC = view.criteria.filter((c) => c.scope === MarkScope.INDIVIDUAL);
     var members = view.members || [];
-    var teamFilled = teamC.filter((c) => view.team?.[c.id] != null).length;
-    var graded = members.filter((m) => indC.every((c) => m.values?.[c.id] != null)).length;
-    if (!teamFilled && !members.some((m) => indC.some((c) => m.values?.[c.id] != null))) return "";
+    var [teamFilled, graded, anyInd] = [0, 0, false];
+    teamC.forEach((c) => {
+      if (hasSafeMarkKey(view.team, c.id) && view.team[c.id] != null) teamFilled += 1;
+    });
+    members.forEach((m) => {
+      var n = indC.filter((c) => hasSafeMarkKey(m.values, c.id) && m.values[c.id] != null).length;
+      if (n > 0) anyInd = true;
+      if (n === indC.length) graded += 1;
+    });
+    if (!teamFilled && !anyInd) return "";
     var done =
       teamFilled === teamC.length &&
       (!indC.length || (members.length > 0 && graded === members.length));

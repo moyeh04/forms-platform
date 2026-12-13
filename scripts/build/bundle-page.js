@@ -205,6 +205,18 @@ function buildChunks(pageName, chunks, opts) {
 }
 
 /**
+ * Serializes the page's lazy chunk manifest as a deeply frozen global banner.
+ * @param {!Object<string, {css: (string|undefined), js: (string|undefined)}>} chunks Chunk map.
+ * @return {string} Frozen `window.__FP_CHUNKS__` banner, or ''.
+ */
+function chunksBanner(chunks) {
+  const entries = Object.entries(chunks);
+  if (!entries.length) return "";
+  const pairs = entries.map(([k, v]) => `${JSON.stringify(k)}:Object.freeze(${JSON.stringify(v)})`);
+  return `window.__FP_CHUNKS__=Object.freeze({${pairs.join(",")}});`;
+}
+
+/**
  * Builds and writes the CSS, JS, and lazy chunk bundles for one page.
  * @param {string} page Page file name such as `index.html`.
  * @param {{output: string, hash: !Function}} opts Build options.
@@ -216,9 +228,7 @@ function bundlePageAssets(page, opts) {
   const assets = collectAssets(html);
   fs.mkdirSync(path.join(opts.output, BUNDLES_DIR), { recursive: true });
   const chunks = buildChunks(name, assets.chunks, opts);
-  const banner = Object.keys(chunks).length
-    ? `window.__FP_CHUNKS__=${JSON.stringify(chunks)};`
-    : "";
+  const banner = chunksBanner(chunks);
   return {
     page,
     html,
