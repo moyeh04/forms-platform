@@ -49,6 +49,7 @@
           Object.assign({ slug: S.slug, submissionId: r.id }, change),
         ).then(function (out) {
           r.mark = out.marks;
+          V.resetPrint?.();
           return out.marks;
         });
       },

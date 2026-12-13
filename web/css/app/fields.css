@@ -25,10 +25,6 @@
   font-size: var(--fs-label);
   font-weight: 700;
 }
-.label .opt {
-  font-weight: 400;
-  color: var(--mute);
-}
 .input,
 .select,
 .textarea {
@@ -60,11 +56,6 @@
   border-color: var(--focus);
   box-shadow: 0 2px 0 0 var(--focus);
 }
-.input[lang="ar"] {
-  text-align: start;
-  direction: rtl;
-}
-.input.is-latin,
 .input[dir="ltr"] {
   direction: ltr;
 }
@@ -74,10 +65,6 @@
   background-image: url("../../img/select-arrow.svg");
   background-repeat: no-repeat;
   background-position: right 4px center;
-}
-:lang(ar) .select,
-[dir="rtl"] .select {
-  background-position: left 4px center;
 }
 .select option {
   background: var(--sheet);
@@ -95,22 +82,11 @@
   color: var(--mute);
   line-height: 1.45;
 }
-:lang(ar) .help,
-:lang(ar) em {
-  font-style: normal;
-}
 .error {
   margin: 5px 0 0;
   font-size: var(--fs-error);
   font-weight: 700;
   color: var(--err);
-}
-.hint {
-  margin: 4px 0 0;
-  font-size: var(--fs-help);
-  font-weight: 700;
-  color: var(--accent);
-  animation: hint-in 0.2s ease-out;
 }
 @keyframes hint-in {
   from {
@@ -164,12 +140,4 @@
 .chip input:focus-visible + span {
   outline: 3px solid var(--focus);
   outline-offset: 2px;
-}
-.chip input:disabled + span {
-  opacity: 0.45;
-  text-decoration: line-through;
-  cursor: not-allowed;
-}
-.field.has-error .chip span {
-  border-color: var(--err);
 }

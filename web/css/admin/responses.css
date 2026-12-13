@@ -40,18 +40,65 @@
 .responses-tabs {
   margin-bottom: 14px;
 }
-.tool-group {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  align-items: center;
-}
 .tool-label {
   color: var(--mute);
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
+}
+.split-action {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1.5px solid var(--field-line);
+  border-radius: var(--radius-sm);
+  background: var(--sheet);
+}
+.split-action .split-main,
+.split-action .split-toggle {
+  border: 0;
+  border-radius: 0;
+  min-height: 36px;
+}
+.split-action .split-main {
+  border-inline-end: 1px solid var(--line);
+  padding-inline: 12px;
+}
+.split-action .split-toggle {
+  padding-inline: 10px;
+}
+.split-action .more-menu {
+  inset-inline: auto 0;
+  min-width: 256px;
+}
+.split-caret {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-inline-end: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.split-more[open] .split-caret {
+  transform: translateY(2px) rotate(-135deg);
+}
+.menu-group-label {
+  padding: 6px 12px 3px;
+  color: var(--mute);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.menu-group-label + button,
+.menu-group-label + a {
+  margin-top: 0;
+}
+.more-menu button + .menu-group-label,
+.more-menu a + .menu-group-label {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
 }
 .stats {
   display: flex;
@@ -518,8 +565,7 @@
     margin-inline-start: 0;
   }
   .toolbar-search,
-  .toolbar-filters .seg-control,
-  .toolbar .tool-group {
+  .toolbar-filters .seg-control {
     grid-column: 1 / -1;
     max-width: none;
     width: 100%;
@@ -538,5 +584,20 @@
     min-width: 0;
     min-height: 44px;
     justify-content: center;
+  }
+  .split-action {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .split-action .split-main {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+  .split-action .split-toggle {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .split-action .split-more[open] {
+    flex-basis: 100%;
   }
 }

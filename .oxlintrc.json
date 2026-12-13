@@ -49,8 +49,7 @@
       "files": [
         "backend/features/catalog/templates/templates.service.js",
         "scripts/deploy/setup-deployment.js",
-        "scripts/dev/sample-world.js",
-        "web/js/viewer/print.view.js"
+        "scripts/dev/sample-world.js"
       ],
       "rules": { "max-lines": "off" }
     },

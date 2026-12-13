@@ -1,7 +1,7 @@
 /**
- * The toolbar of the Responses page: the search, the status filter,
- * Refresh, Download CSV, and the print and download buttons each form
- * type has.
+ * The toolbar of the Responses page: view switch, search, status filter,
+ * Show marks pill, Refresh, and one unified `.split-action` Print / Export
+ * control separating instant files from Google Sheet & Drive PDF exports.
  */
 (function (App) {
   "use strict";
@@ -12,35 +12,28 @@
   var h = ui.h;
   var icon = ui.icon;
 
+  /** Storage key matching `App.marks.shown()` in `booking-marks.view.js`. */
+  var SHOW_MARKS_KEY = "forms.marks.show";
+
   /**
    * Draws a small quiet button with an icon.
-   *
-   * @param {string} iconName The icon.
-   * @param {string} text The text.
-   * @param {function(!Event)} onclick What it does.
-   * @param {string=} name The name the tests find it by.
-   * @return {!Element} The button.
+   * @param {string} iconName Icon name.
+   * @param {string} text Label text.
+   * @param {function(!Event)} onclick Click handler.
+   * @param {string=} name Optional button name.
+   * @return {!Element} Button element.
    */
   function toolButton(iconName, text, onclick, name) {
     return h(
       "button",
-      {
-        type: "button",
-        class: "btn btn-quiet sm",
-        name: name,
-        onclick: onclick,
-      },
+      { type: "button", class: "btn btn-quiet sm", name: name, onclick: onclick },
       icon(iconName, A.ICON_SIZE.LINE),
       text,
     );
   }
 
-  /** Storage key matching `App.marks.shown()` in `booking-marks.view.js`. */
-  var SHOW_MARKS_KEY = "forms.marks.show";
-
   /**
-   * Draws the Show marks pill toggle and keeps `.marks-host` synced.
-   *
+   * Draws the Show marks pill toggle and keeps `.marks-host` and print synced.
    * @return {!Element} Chip toggle button.
    */
   function showMarksChip() {
@@ -59,6 +52,7 @@
           document.querySelectorAll(".marks-host").forEach((el) => {
             el.classList.toggle("marks-hidden", !shown);
           });
+          if (App.printSheet) App.printSheet.reset();
         },
       },
       icon("eye", A.ICON_SIZE.LINE),
@@ -68,10 +62,9 @@
   }
 
   /**
-   * Draws the search box and the status filter.
-   *
-   * @param {!Object} p The page.
-   * @return {!Array<!Element>} The two controls.
+   * Draws the search input and status filter select.
+   * @param {!Object} p Responses page state.
+   * @return {!Array<!Element>} Filter controls.
    */
   function filters(p) {
     var search = h("input", {
@@ -88,11 +81,7 @@
     });
     var statusSel = A.select(
       p.state.status,
-      [["all", "All statuses"]].concat(
-        A.SUB_STATUSES.map(function (s) {
-          return [s, A.SUB_LABEL[s]];
-        }),
-      ),
+      [["all", "All statuses"]].concat(A.SUB_STATUSES.map((s) => [s, A.SUB_LABEL[s]])),
       function (v) {
         p.state.status = v;
         p.paint();
@@ -104,92 +93,130 @@
   }
 
   /**
-   * Draws the buttons of teams and tasks: the team list to print, and
-   * Download all once there is something to download.
-   *
-   * @param {!Object} p The page.
-   * @return {!Array<!Element>} The buttons.
+   * Draws a menuitem button inside the split Print / Export dropdown.
+   * @param {string} name Button `name` attribute.
+   * @param {string} label Visible menu label.
+   * @param {function(!Event)} onclick Click handler.
+   * @return {!Element} Menu item button.
    */
-  function teamTools(p) {
-    var form = p.form;
-    var tools = [
-      toolButton(
-        "printer",
-        "Print team list",
-        function (e) {
-          R.printOut(e.currentTarget, "admin.print.teamList", form);
-        },
-        "printTeams",
-      ),
-    ];
-    if (p.all.length) {
-      tools.push(
-        toolButton(
-          "download",
-          form.type === FormType.TASK_SUBMISSION ? "Download all tasks" : "Download all projects",
-          function () {
-            A.downloadAll(form);
-          },
-          "download-all",
-        ),
+  function menuAction(name, label, onclick) {
+    return h("button", { type: "button", role: "menuitem", name: name, onclick: onclick }, label);
+  }
+
+  /**
+   * Builds Google Sheet & Drive PDF export menu items available for the form.
+   * @param {!Object} form Active form.
+   * @param {!Element} details Parent `<details>` closed on pick.
+   * @return {!Array<!Element>} Export menu items.
+   */
+  function sheetExportItems(form, details) {
+    var days = form.slots?.days || [];
+    var suffix = " (Google Sheet & PDF)";
+    var items = [];
+    if (form.type === FormType.RESERVATION && days.length) {
+      items.push(
+        menuAction("export-day-sheet", "Day sheet" + suffix, () => {
+          details.open = false;
+          R.daySheetDialog(form, days);
+        }),
       );
     }
-    return tools;
+    if (Rules.marksOn(form)) {
+      items.push(
+        menuAction("export-marks-sheet", "Marks sheet" + suffix, (e) => {
+          details.open = false;
+          R.printOut(e.currentTarget, "admin.print.teamList", form);
+        }),
+      );
+    }
+    if (form.type === FormType.TEAM_REGISTRATION || form.type === FormType.TASK_SUBMISSION) {
+      items.push(
+        menuAction("export-team-sheet", "Team list" + suffix, (e) => {
+          details.open = false;
+          R.printOut(e.currentTarget, "admin.print.teamList", form);
+        }),
+      );
+    }
+    return items;
   }
 
   /**
-   * Draws the day sheet of a reservation: the day, whether empty slots
-   * are printed, and the button. One labelled group, so the day and the
-   * option stay next to the button they belong to.
-   *
-   * @param {!Object} form The form.
-   * @param {!Array<!Object>} days The days of the timetable.
-   * @return {!Element} The group.
+   * Builds instant-file export items (browser print, CSV, and Download all).
+   * @param {!Object} p Responses page state.
+   * @param {!Element} details Parent `<details>` closed on pick.
+   * @return {!Array<!Element>} Menu nodes.
    */
-  function daySheet(form, days) {
-    var choice = { dayId: days[0].id, includeEmpty: false };
-    var daySel = A.select(
-      choice.dayId,
-      days.map(function (d) {
-        return [d.id, d.label];
+  function instantExportItems(p, details) {
+    var form = p.form;
+    var items = [
+      h("span", { class: "menu-group-label" }, "Instant files"),
+      menuAction("print-menu-browser", "Print or save PDF (Ctrl+P)", function () {
+        details.open = false;
+        if (App.printSheet) App.printSheet.print();
       }),
-      function (v) {
-        choice.dayId = v;
-      },
-    );
-    daySel.setAttribute("aria-label", "Day to print");
-    return h(
-      "div",
-      { class: "tool-group", role: "group", "aria-label": "Print a day sheet" },
-      h("span", { class: "tool-label" }, "Day sheet"),
-      daySel,
-      A.check("Include empty slots", false, function (v) {
-        choice.includeEmpty = v;
+      menuAction("download-csv", "Download CSV", function () {
+        details.open = false;
+        R.downloadCsv(form, p.filtered());
       }),
-      toolButton(
-        "printer",
-        "Print this day",
-        function (e) {
-          R.printOut(e.currentTarget, "admin.print.reservations", form, {
-            dayId: choice.dayId,
-            includeEmpty: choice.includeEmpty,
-          });
-        },
-        "printDay",
-      ),
-    );
+    ];
+    var isTeamOrTask =
+      form.type === FormType.TEAM_REGISTRATION || form.type === FormType.TASK_SUBMISSION;
+    if (isTeamOrTask && p.all.length) {
+      var dlText =
+        form.type === FormType.TASK_SUBMISSION ? "Download all tasks" : "Download all projects";
+      items.push(
+        menuAction("download-all", dlText, function () {
+          details.open = false;
+          A.downloadAll(form);
+        }),
+      );
+    }
+    return items;
   }
 
   /**
-   * Draws the toolbar of the page.
-   *
-   * @param {!Object} p The page: form, all, state, paint, reload and
-   *     filtered.
+   * Draws the unified `.split-action` Print / PDF control and export menu.
+   * @param {!Object} p Responses page state.
+   * @return {!Element} Split action container.
+   */
+  function splitPrintAction(p) {
+    var menu = h("div", { class: "more-menu", role: "menu" });
+    var details = h(
+      "details",
+      { class: "more split-more" },
+      h(
+        "summary",
+        { class: "btn btn-quiet sm split-toggle", "aria-label": "More print and export options" },
+        h("span", { class: "split-caret", "aria-hidden": "true" }),
+      ),
+      menu,
+    );
+    menu.append(...instantExportItems(p, details));
+    var sheets = sheetExportItems(p.form, details);
+    if (sheets.length) {
+      menu.append(h("span", { class: "menu-group-label" }, "Google Sheet & Drive PDF"), ...sheets);
+    }
+    var mainBtn = h(
+      "button",
+      {
+        type: "button",
+        class: "btn btn-quiet sm split-main",
+        name: "print-page",
+        onclick: () => App.printSheet?.print(),
+      },
+      icon("printer", A.ICON_SIZE.LINE),
+      "Print / PDF",
+    );
+    return h("div", { class: "split-action" }, mainBtn, details);
+  }
+
+  /**
+   * Draws the toolbar of the Responses page.
+   * @param {!Object} p The page: form, all, state, paint, reload and filtered.
    * @return {!Element} The toolbar.
    */
   R.toolbar = function (p) {
     var form = p.form;
-    var days = form.slots?.days || [];
     var filterItems = [];
     if (Rules.progressOn(form)) {
       filterItems.push(
@@ -207,29 +234,8 @@
       toolButton("refresh", "Refresh", function (e) {
         A.busy(e.currentTarget, p.reload);
       }),
-      toolButton("download", "Download CSV", function () {
-        R.downloadCsv(form, p.filtered());
-      }),
+      splitPrintAction(p),
     ];
-    if (form.type === FormType.TEAM_REGISTRATION || form.type === FormType.TASK_SUBMISSION) {
-      actionItems = actionItems.concat(teamTools(p));
-    }
-    // A day sheet needs a day: a reservation with no days has nothing to print.
-    if (form.type === FormType.RESERVATION && days.length) {
-      actionItems.push(daySheet(form, days));
-    }
-    if (Rules.marksOn(form)) {
-      actionItems.push(
-        toolButton(
-          "printer",
-          "Print marks",
-          function (e) {
-            R.printOut(e.currentTarget, "admin.print.teamList", form);
-          },
-          "printMarks",
-        ),
-      );
-    }
     p.toolbar = h(
       "div",
       { class: "toolbar" },

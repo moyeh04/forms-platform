@@ -1,9 +1,5 @@
 /* Team progress: the board of teams and milestones, its phone view, the
    mark box, and the Progress panel of the settings. */
-.seg {
-  display: inline-flex;
-  gap: 4px;
-}
 .progress-scroll {
   overflow-x: auto;
   border: 1.5px solid var(--line);
@@ -177,12 +173,6 @@ button.pcell:hover {
     display: none;
   }
   .progress-phone {
-    display: block;
-  }
-}
-@media print {
-  .progress-phone,
-  .progress-scroll {
     display: block;
   }
 }

@@ -1,4 +1,112 @@
-/* Lists inside summaries and review groups. */
+/* Student form header, tags, summary list, and lists inside review groups (index.html only). */
+.topbar {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-bottom: 14px;
+}
+.input[lang="ar"] {
+  text-align: start;
+  direction: rtl;
+}
+.input.is-latin {
+  direction: ltr;
+}
+:lang(ar) .select,
+[dir="rtl"] .select {
+  background-position: left 4px center;
+}
+:lang(ar) .help,
+:lang(ar) em {
+  font-style: normal;
+}
+.hint {
+  margin: 4px 0 0;
+  font-size: var(--fs-help);
+  font-weight: 700;
+  color: var(--accent);
+  animation: hint-in 0.2s ease-out;
+}
+.label .opt {
+  font-weight: 400;
+  color: var(--mute);
+}
+.chip input:disabled + span {
+  opacity: 0.45;
+  text-decoration: line-through;
+  cursor: not-allowed;
+}
+.field.has-error .chip span {
+  border-color: var(--err);
+}
+.state-title {
+  font-size: var(--fs-step);
+  margin-bottom: 8px;
+}
+.form-head {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  margin-bottom: 22px;
+}
+.form-title {
+  font-size: var(--fs-title);
+  letter-spacing: 0.005em;
+}
+.tag {
+  align-self: flex-start;
+  display: inline-block;
+  padding: 1px 12px 2px;
+  border: 1.5px solid var(--accent);
+  border-radius: var(--radius-sm);
+  color: var(--accent);
+  font-family: var(--font-title);
+  font-style: italic;
+  font-size: var(--fs-tag);
+}
+:lang(ar) .tag {
+  font-style: normal;
+}
+.tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tag.tag-subject {
+  font-family: var(--font-code);
+  font-style: normal;
+  letter-spacing: 0.05em;
+  border-color: var(--ink);
+  color: var(--ink);
+}
+.foot {
+  margin-top: 26px;
+  text-align: center;
+}
+.summary {
+  display: grid;
+  grid-template-columns: minmax(110px, 36%) 1fr;
+  gap: 0;
+  margin: 0;
+}
+.summary dt,
+.summary dd {
+  margin: 0;
+  padding: 9px 0;
+  border-bottom: 1px dashed var(--line);
+}
+.summary dt {
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--mute);
+  padding-inline-end: 12px;
+}
+.summary dd {
+  overflow-wrap: anywhere;
+}
+.summary .row-edit {
+  grid-column: 1 / -1;
+}
 ul.plain {
   list-style: none;
   margin: 0;

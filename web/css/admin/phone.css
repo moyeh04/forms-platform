@@ -107,13 +107,6 @@
   .stats {
     gap: 6px;
   }
-}
-
-/*
- * Phones: one header row with the actions, the section links underneath; menus
- * and the save bar stay on screen.
- */
-@media (max-width: 600px) {
   .admin-bar {
     gap: 10px;
   }

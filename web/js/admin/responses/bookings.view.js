@@ -72,6 +72,7 @@
           Object.assign({ slug: form.slug, submissionId: s.id }, change),
         ).then(function (out) {
           s.marks = out.marks;
+          if (App.printSheet) App.printSheet.reset();
           return out.marks;
         });
       },

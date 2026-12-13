@@ -368,9 +368,9 @@ test(
       term: "Fall 2027",
     }).form;
     assert.equal(
-      (await openAdmin(w, `#/f/${seminar.slug}`)).$(".tool-group"),
+      (await openAdmin(w, `#/f/${seminar.slug}`)).$('[name="export-day-sheet"]'),
       null,
-      "no day sheet to print while the form has no days",
+      "no day sheet export while the form has no days",
     );
     w.admin({
       action: "admin.forms.update",
@@ -383,12 +383,15 @@ test(
       },
     });
     const res = await openAdmin(w, `#/f/${seminar.slug}`);
-    const group = res.$(".tool-group");
-    assert.equal(group.getAttribute("aria-label"), "Print a day sheet");
+    assert.ok(res.$('.split-action [name="export-day-sheet"]'), "day sheet option in split menu");
+    res.click('[name="export-day-sheet"]');
+    await settle(4);
+    const dlg = res.$("dialog[open]");
+    assert.ok(dlg.textContent.includes("Create day sheet"));
     assert.ok(
-      group.querySelector("select") &&
-        group.querySelector('[name="printDay"]') &&
-        group.querySelector('input[type="checkbox"]'),
+      dlg.querySelector("select") &&
+        dlg.querySelector('[name="printDay"]') &&
+        dlg.querySelector('input[type="checkbox"]'),
     );
   },
 );
