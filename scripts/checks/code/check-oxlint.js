@@ -102,7 +102,9 @@ async function checkAsync(root, files, config) {
   const covered = select(files, config.oxlint);
   const typeAware = !config.run?.staged;
   const runs = await Promise.all(
-    chunksOf(covered).map((part) => runAsync(process.execPath, buildArgs(part, typeAware), root)),
+    chunksOf(covered).map((part) =>
+      runAsync(process.execPath, buildArgs(part, typeAware), root, OUTPUT_LIMIT_BYTES),
+    ),
   );
   return runs.flatMap(parseRun);
 }

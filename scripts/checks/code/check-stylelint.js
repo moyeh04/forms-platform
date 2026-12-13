@@ -26,7 +26,13 @@ const OUTPUT_LIMIT_BYTES = 67_108_864;
  */
 function buildArgs(root, covered) {
   const cache = fs.existsSync(path.join(root, "node_modules"))
-    ? ["--cache", "--cache-location", path.join("node_modules", ".cache", "stylelint")]
+    ? [
+        "--cache",
+        "--cache-strategy",
+        "content",
+        "--cache-location",
+        path.join("node_modules", ".cache", "stylelint.json"),
+      ]
     : [];
   return [STYLELINT, "--formatter=json", ...cache, ...covered];
 }
@@ -94,8 +100,8 @@ function check(root, files, config) {
 async function checkAsync(root, files, config) {
   const covered = select(files, config.stylelint);
   if (!covered.length) return [];
-  const run = await runAsync(process.execPath, buildArgs(root, covered), root);
+  const run = await runAsync(process.execPath, buildArgs(root, covered), root, OUTPUT_LIMIT_BYTES);
   return parseRun(root, run);
 }
 
-module.exports = { check, checkAsync };
+module.exports = { buildArgs, check, checkAsync };

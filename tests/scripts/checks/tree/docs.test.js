@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
 const docs = require("../../../../scripts/checks/tree/check-docs.js");
+const { parse } = require("../../../../scripts/checks/lib/parse.js");
 
 const CONFIG = {
   docs: {
@@ -71,4 +72,55 @@ test("Docs check: a missing action, wrong count and dead link fail", () => {
     "docs/TESTING.md: no row for sub/more.test.js (2 tests)",
     "docs/API.md: links to OLD.md, which does not exist",
   ]);
+});
+
+test("Docs check: countAstTests resolves const arrays, forEach loops, and test variants", () => {
+  const source = [
+    "const test = require('node:test');",
+    "const CASES = ['a', 'b', 'c'];",
+    "for (const c of CASES) { test(c, () => {}); }",
+    "CASES.forEach((c) => { test(c + '2', () => {}); });",
+    "['x', 'y'].forEach((x) => { test.skip(x, () => {}); });",
+    "test.only('single', () => {});",
+  ].join("\n");
+  assert.equal(docs.countAstTests(parse(source).ast), 9);
+});
+
+test(
+  "Docs check: countAstTests returns null for SpreadElement and helper-wrapped tests, " +
+    "falling back cleanly",
+  () => {
+    const spreadSource = [
+      "const test = require('node:test');",
+      "const BASE = [1, 2];",
+      "const ALL = [...BASE, 3];",
+      "for (const n of ALL) { test('n' + n, () => {}); }",
+    ].join("\n");
+    const helperSource = [
+      "const test = require('node:test');",
+      "function addCase(name) { test(name, () => {}); }",
+      "addCase('one');",
+      "addCase('two');",
+    ].join("\n");
+    assert.equal(docs.countAstTests(parse(spreadSource).ast), null);
+    assert.equal(docs.countAstTests(parse(helperSource).ast), null);
+    const { root } = repo({
+      "tests/spread.test.js": spreadSource,
+      "tests/helper.test.js": helperSource,
+    });
+    assert.deepEqual(docs.testCounts(path.join(root, "tests")), {
+      "helper.test.js": 2,
+      "spread.test.js": 3,
+    });
+  },
+);
+
+test("Docs check: countAstTests ignores plain helper functions without triggering fallback", () => {
+  const source = [
+    "const test = require('node:test');",
+    "function makeFixture() { return { ok: true }; }",
+    "const helper = () => [1, 2, 3];",
+    "test('uses helpers', () => { makeFixture(); helper(); });",
+  ].join("\n");
+  assert.equal(docs.countAstTests(parse(source).ast), 1);
 });

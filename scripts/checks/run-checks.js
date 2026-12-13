@@ -53,12 +53,18 @@ async function runAll(files, tracked, run) {
   const config = { ...CONFIG, run };
   const tasks = CHECKS.map((check) => {
     const scope = check.wholeTree ? tracked : files;
-    return check.checkAsync
-      ? check.checkAsync(ROOT, scope, config, tracked)
-      : Promise.resolve(check.check(ROOT, scope, config, tracked));
+    return new Promise((resolve) => {
+      resolve(
+        check.checkAsync
+          ? check.checkAsync(ROOT, scope, config, tracked)
+          : check.check(ROOT, scope, config, tracked),
+      );
+    });
   });
-  const results = await Promise.all(tasks);
-  return results.flat();
+  const settled = await Promise.allSettled(tasks);
+  const failed = settled.find((item) => item.status === "rejected");
+  if (failed) throw failed.reason;
+  return settled.flatMap((item) => item.value);
 }
 
 /**

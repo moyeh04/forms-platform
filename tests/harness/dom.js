@@ -20,17 +20,18 @@ function loadPageAssets(file) {
   let cached = pageCache.get(file);
   if (!cached) {
     const html = fs.readFileSync(path.join(root, sourceOf(file)), "utf8");
-    const joined = scriptsOf(html)
-      .map((src) => fs.readFileSync(path.join(root, sourceOf(src)), "utf8"))
-      .join(";\n");
-    cached = { html, script: new vm.Script(joined, { filename: file }) };
+    const scripts = scriptsOf(html).map((src) => {
+      const source = fs.readFileSync(path.join(root, sourceOf(src)), "utf8");
+      return new vm.Script(source, { filename: src });
+    });
+    cached = { html, scripts };
     pageCache.set(file, cached);
   }
   return cached;
 }
 
 async function openPage(file, world, { query = "", hash = "", lang } = {}) {
-  const { html, script } = loadPageAssets(file);
+  const { html, scripts } = loadPageAssets(file);
   const dom = new JSDOM(html, {
     url: `http://localhost/${file}${query}${hash}`,
     runScripts: "outside-only",
@@ -69,7 +70,8 @@ async function openPage(file, world, { query = "", hash = "", lang } = {}) {
   };
   if (lang) window.localStorage.setItem("fp_lang", lang);
 
-  script.runInContext(dom.getInternalVMContext());
+  const vmCtx = dom.getInternalVMContext();
+  for (const script of scripts) script.runInContext(vmCtx);
   window.APP_CONFIG.API_URL = "http://api.test/exec";
   return dom;
 }
