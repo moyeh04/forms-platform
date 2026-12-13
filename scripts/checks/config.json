@@ -198,6 +198,15 @@
       "extensions": [".js", ".css", ".sh", ""]
     },
     "siteMap": "scripts/build/site-map.js",
-    "tests": { "root": "tests/", "own": ["harness/", "fixtures/"] }
+    "tests": { "root": "tests/", "own": ["harness/", "fixtures/"] },
+    "folderSize": {
+      "max": 12,
+      "include": ["web/js/", "web/css/", "backend/", "domain/", "scripts/", "tests/"],
+      "exclude": ["tests/fixtures/"]
+    },
+    "prefixGroups": {
+      "min": 3,
+      "include": ["web/js/", "web/css/", "domain/"]
+    }
   }
 }
