@@ -12,7 +12,7 @@ var KeyBookingSeries = (function () {
    * @return {!Array<!Object>} The reservations.
    */
   function bookingsOf_(source) {
-    return FormsRepository.readForms()
+    return FormsService.listForms()
       .filter(function (f) {
         return (
           f.type === FormType.RESERVATION &&
@@ -91,9 +91,146 @@ var KeyBookingSeries = (function () {
     return SlotsRules.normalizeSlots(nextSlots);
   }
 
+  /**
+   * Says whether a live list already holds a booking for a parent registration.
+   *
+   * @param {!Array<!Object>} live Live bookings on the reservation form.
+   * @param {?Object} sourceMeta `{form, ref}` stored in `data._source`.
+   * @return {boolean} True when that parent registration already has a booking.
+   */
+  function hasSourceBooking_(live, sourceMeta) {
+    if (!sourceMeta?.ref) return false;
+    return live.some(function (r) {
+      var src = r.data?._source;
+      return src?.ref === sourceMeta.ref && (!src.form || src.form === sourceMeta.form);
+    });
+  }
+
+  /**
+   * Lists non-draft reservation forms pointing to `source`, including ones
+   * whose `keyBooking.enabled` switch was later turned off.
+   *
+   * @param {!Object} source The parent registration form.
+   * @return {!Array<!Object>} Candidate child reservation forms.
+   */
+  function linkedReservations_(source) {
+    return FormsService.listForms().filter(function (f) {
+      return (
+        f.type === FormType.RESERVATION &&
+        f.status !== FormStatus.DRAFT &&
+        f.keyBooking?.source === source.id
+      );
+    });
+  }
+
+  /**
+   * Says whether a child booking row belongs to the cancelled parent team.
+   * Matches `_source.ref`, skips `_manual` bookings, then checks cryptographic
+   * `keyHash` before falling back to leader code on unsealed legacy rows.
+   *
+   * @param {!Object} b The child booking row.
+   * @param {!Object} ctx `{source, reg, expectedHash, codeFallback}`.
+   * @return {boolean} True when `b` must be cancelled.
+   */
+  function matchesCancelledParent_(b, ctx) {
+    var src = b.data?._source;
+    if (src?.ref) {
+      return src.ref === ctx.reg.ref && (!src.form || src.form === ctx.source.id);
+    }
+    if (b.data?._manual) return false;
+    if (ctx.expectedHash) return !!b.keyHash && b.keyHash === ctx.expectedHash;
+    return ctx.codeFallback && b.code === ctx.reg.code;
+  }
+
+  /**
+   * Cancels live child key-bookings belonging to a cancelled registration and
+   * revokes their booking keys. Returns modified child forms so the caller can
+   * notify their sheet views after releasing `Lock.withLock`.
+   *
+   * @param {!Object} source The registration form.
+   * @param {!Object} reg The cancelled registration.
+   * @param {{parentKey: (string|undefined), sharedCode: (boolean|undefined)}=} opts
+   *     Optional unsealed parent key and shared-code flag.
+   * @return {!Array<!Object>} Child forms whose bookings were modified.
+   */
+  function cancelChildBookings_(source, reg, opts) {
+    if (source.type === FormType.RESERVATION) return [];
+    var parentKey = opts?.parentKey || "";
+    var sharedCode = !!opts?.sharedCode;
+    var affected = [];
+    linkedReservations_(source).forEach(function (child) {
+      try {
+        var ctx = {
+          source: source,
+          reg: reg,
+          expectedHash: parentKey ? KeysService.keyHash(child, parentKey) : "",
+          codeFallback: !!child.keyBooking?.enabled && !parentKey && !sharedCode && !!reg.code,
+        };
+        var changed = false;
+        ResponsesRepository.readResponses(child).forEach(function (b) {
+          if (!matchesCancelledParent_(b, ctx)) return;
+          b.deleted = true;
+          b.keyHash = "";
+          b.keySeal = "";
+          ResponsesRepository.saveResponse(child, b);
+          changed = true;
+        });
+        if (changed) affected.push(child);
+      } catch (e) {
+        Logger.log("Child booking cancel skipped for " + child.slug + ": " + e.message);
+      }
+    });
+    return affected;
+  }
+
+  /**
+   * Creates the next weekly booking form of a registration form: duplicates
+   * the newest booking shifted one week forward, or creates the first draft.
+   *
+   * @param {!Object} source The parent registration form.
+   * @param {*} rawTitle Optional title typed by the admin.
+   * @return {{form: !Object, copied: boolean, number: number}} Created draft.
+   * @throws {ApiError} `bad_key_booking` or `title_required`.
+   */
+  function createNext_(source, rawTitle) {
+    if (!Rules.issuesKeys(source)) {
+      ApiError.fail(
+        "bad_key_booking",
+        "Only a form that gives its students a key can have bookings.",
+      );
+    }
+    var series = bookingsOf_(source);
+    var last = series[series.length - 1];
+    var title = String(rawTitle || "").trim();
+    var form;
+    if (last) {
+      form = FormsService.duplicateForm(
+        last.id,
+        { title: title || nextTitle_(last.title) },
+        function (copy) {
+          if (copy.slots?.days.length) copy.slots = nextWeekSlots_(copy.slots);
+          copy.opensAt = "";
+          copy.closesAt = "";
+        },
+      );
+    } else {
+      if (!title) ApiError.fail("title_required", "Give the booking a title.");
+      form = FormsService.createForm(
+        Object.assign({ type: FormType.RESERVATION, title: title }, FormMetadata.read(source)),
+        function (made) {
+          made.keyBooking = { enabled: true, source: source.id };
+        },
+      );
+    }
+    return { form: form, copied: !!last, number: series.length + 1 };
+  }
+
   return {
     bookingsOf: bookingsOf_,
     nextTitle: nextTitle_,
     nextWeekSlots: nextWeekSlots_,
+    hasSourceBooking: hasSourceBooking_,
+    cancelChildBookings: cancelChildBookings_,
+    createNext: createNext_,
   };
 })();

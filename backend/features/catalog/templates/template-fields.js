@@ -188,7 +188,7 @@ var TemplateFields = (function () {
    */
   function cleanTeammatesNotice_(members) {
     var notice = members.notice
-      ? FormsRules.normalizeSizeNotice(members.notice, members.min, members.max)
+      ? Rules.normalizeSizeNotice(members.notice, members.min, members.max)
       : null;
     if (notice?.sizes.length) members.notice = notice;
     else delete members.notice;

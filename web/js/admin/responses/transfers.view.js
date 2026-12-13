@@ -10,10 +10,10 @@
   var Rules = window.Rules;
   var ui = App.ui;
   var h = ui.h;
+  var STALE_DECIDE = { transfer_empty_confirm: 1, transfer_heir: 1, transfer_gone: 1 };
 
   /**
    * Says what is wrong with the email of the new leader.
-   *
    * @param {string} code required, or the code of a wrong address.
    * @return {string} The reason.
    */
@@ -26,7 +26,6 @@
   /**
    * Asks who leads the team next, with the question the leader gets on
    * the form.
-   *
    * @param {!Object} form The form.
    * @param {!Object} t The transfer.
    * @return {!Object} The handover control.
@@ -47,7 +46,6 @@
 
   /**
    * Says what an answer did.
-   *
    * @param {!Object} t The transfer.
    * @param {boolean} approve True when the student moved.
    * @param {?Object} heir The new leader, or null.
@@ -67,7 +65,6 @@
 
   /**
    * Confirms who leads the team the leader leaves.
-   *
    * @param {!Object} t The transfer.
    * @param {!Object} next The handover control.
    * @return {!Promise<boolean>} True to go on.
@@ -88,7 +85,6 @@
 
   /**
    * Confirms the cancel of the team a leader leaves alone.
-   *
    * @param {!Object} t The transfer.
    * @return {!Promise<boolean>} True to go on.
    */
@@ -105,7 +101,6 @@
   /**
    * Answers a transfer, after asking who leads next when a leader moves,
    * or confirming the cancel of a team its leader leaves alone.
-   *
    * @param {!Object} p The page: form and reload.
    * @param {!Object} t The transfer.
    * @param {boolean} approve True to move the student.
@@ -119,12 +114,19 @@
     var next = approve && t.leader && !alone ? askNext(p.form, t) : null;
     if (next && !(await confirmHandover(t, next))) return;
     A.busy(button, async function () {
-      var out = await A.call("admin.transfer.decide", {
-        slug: p.form.slug,
-        transfer: t.id,
-        approve: approve,
-        handover: next ? next.value() : undefined,
-      });
+      var out;
+      try {
+        out = await A.call("admin.transfer.decide", {
+          slug: p.form.slug,
+          transfer: t.id,
+          approve: approve,
+          handover: next ? next.value() : undefined,
+          cancelEmpty: approve && alone ? true : undefined,
+        });
+      } catch (err) {
+        if (err && STALE_DECIDE[err.code]) p.reload();
+        throw err;
+      }
       var heir = next ? t.heirs.find((m) => m.code === next.value().leader) : null;
       ui.toast(doneText(t, approve, heir, out), "ok");
       if (!approve && Array.isArray(out.transfers) && p.refreshNeeds) {
@@ -138,7 +140,6 @@
 
   /**
    * Draws a quiet part of the text of a transfer.
-   *
    * @param {string} text The text.
    * @param {string=} name The name the tests find it by.
    * @return {!Element} The part.
@@ -149,7 +150,6 @@
 
   /**
    * Says who is asked for, from which team and to which.
-   *
    * @param {!Object} t The transfer.
    * @param {boolean} alone True when a leader has nobody to hand over to.
    * @return {!Element} The text.
@@ -175,7 +175,6 @@
   /**
    * Draws a transfer with its buttons. Approving a leader with nobody to
    * hand the team to cancels that team.
-   *
    * @param {!Object} p The page: form and reload.
    * @param {!Object} t The transfer.
    * @return {!Element} The row.
@@ -215,7 +214,6 @@
 
   /**
    * Draws the transfers that wait for an answer, with their heading.
-   *
    * @param {!Object} p The page: form, transfers and reload.
    * @return {!Array<?Element>} The heading, the help and the rows.
    */
@@ -240,7 +238,6 @@
   };
   /**
    * Draws the small teams the form warns about.
-   *
    * @param {!Object} p The page.
    * @return {?Element} The warning, or null.
    */
@@ -259,7 +256,6 @@
 
   /**
    * Draws the line of the teams under the minimum size.
-   *
    * @param {!Array<!Object>} small Teams under minimum.
    * @param {number} min Minimum size.
    * @return {!Element} The line.
@@ -277,7 +273,6 @@
   /**
    * Rebuilds the cached needs-attention section when transfers or submissions
    * change; never called on search keystrokes.
-   *
    * @param {!Object} p The page.
    */
   R.paintNeeds = function (p) {

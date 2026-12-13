@@ -70,23 +70,25 @@ const PAIRS = [
   ["field-line", "desk", 3, "outlines on the page background"],
   ["field-line", "sheet-2", 3, "outlines on raised panels"],
   ["focus", "sheet", 3, "focus ring"],
-  ["gold", "tint-b", 3, "midnight divider accent on overnight tint"],
+  ["gold", "tint-b", 4.5, "gold badge on tint-b"],
+  ["err", "tint-b", 4.5, "conflict banner title"],
   ["sea", "sheet-2", 4.5, "copy pill state text on raised panels"],
 ];
 
-for (const [name, theme] of /** @type {const} */ ([
-  ["light", light],
-  ["dark (toggle)", darkToggle],
-  ["dark (device)", darkDevice],
-])) {
-  test(`Contrast: ${name} theme meets WCAG AA for every pair the pages use`, () => {
-    const failures = PAIRS.filter(([fg, bg, min]) => ratio(theme[fg], theme[bg]) < min).map(
-      ([fg, bg, min, use]) =>
-        `${fg} on ${bg} (${use}): ${ratio(theme[fg], theme[bg]).toFixed(2)} < ${min}`,
-    );
-    assert.deepEqual(failures, []);
-  });
-}
+test("Contrast: light and dark themes meet WCAG AA for every token pair", () => {
+  const failures = [];
+  for (const { name, theme } of [
+    { name: "light", theme: light },
+    { name: "dark (toggle)", theme: darkToggle },
+    { name: "dark (device)", theme: darkDevice },
+  ]) {
+    for (const [fg, bg, min, use] of PAIRS) {
+      const r = ratio(theme[fg], theme[bg]);
+      if (r < min) failures.push(`${name} ${fg} on ${bg} (${use}): ${r.toFixed(2)} < ${min}`);
+    }
+  }
+  assert.deepEqual(failures, []);
+});
 
 test("Contrast: the device dark theme and the dark toggle use the same colours", () => {
   assert.deepEqual(darkDevice, darkToggle);

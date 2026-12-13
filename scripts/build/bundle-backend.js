@@ -60,6 +60,7 @@ const DOMAIN_FIRST = [
   "domain/rules/team-size.js",
   "domain/rules/progress.js",
   "domain/rules/progress-marks.js",
+  "domain/rules/marks-config.js",
   "domain/rules/booking-marks.js",
   "domain/rules/submission.js",
   "domain/rules/index.js",
@@ -101,6 +102,19 @@ function listBackend() {
 }
 
 /**
+ * Joins the domain files and the backend files in bundle order without
+ * running esbuild, for fast in-memory test runs.
+ *
+ * @return {{code: string, files: !Array<string>}} The raw script and the
+ *     files it holds, in order.
+ */
+function rawBundleSource() {
+  const files = DOMAIN_FIRST.filter((f) => fs.existsSync(path.join(root, f)));
+  files.push(...listBackend());
+  return { code: files.map(read).join("\n"), files };
+}
+
+/**
  * Joins the domain files and the backend files into one script, minifies it
  * with esbuild for Apps Script V8, and refuses it when it does not parse.
  *
@@ -108,10 +122,7 @@ function listBackend() {
  *     it holds, in order.
  */
 function bundleSource() {
-  const files = DOMAIN_FIRST.filter((f) => fs.existsSync(path.join(root, f)));
-  files.push(...listBackend());
-
-  const joined = files.map(read).join("\n");
+  const { code: joined, files } = rawBundleSource();
   const code = esbuild.transformSync(joined, ESBUILD_OPTIONS).code;
 
   // Fail loudly on syntax errors instead of discovering them in the editor.
@@ -133,4 +144,4 @@ function bundle() {
 
 if (require.main === module) bundle();
 
-module.exports = { bundleSource };
+module.exports = { bundleSource, rawBundleSource };

@@ -1,3 +1,93 @@
+/*
+ * Lists: the lists at the side, the choices of the picked one in the main
+ * part (.l-split). Below 900px there is room for one of the two: the lists,
+ * or the picked list with a way back.
+ */
+.lists {
+  margin-top: 12px;
+}
+.lists-index {
+  --l-gap: 6px;
+  position: sticky;
+  top: 12px;
+}
+.list-card {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  text-align: start;
+  padding: 10px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--sheet);
+  color: var(--ink);
+  cursor: pointer;
+}
+.list-card:hover {
+  border-color: var(--ink);
+}
+.list-card[aria-current="true"] {
+  border-color: var(--sea);
+  border-inline-start: 4px solid var(--sea);
+  background: var(--sheet-2);
+}
+.list-card-name {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-weight: 700;
+}
+.list-card-peek {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.list-card-meta {
+  font-size: var(--fs-help);
+  color: var(--mute);
+}
+.lists-back {
+  display: none;
+}
+.list-new {
+  justify-content: center;
+  border-style: dashed;
+}
+.list-new[aria-current="true"] {
+  border-color: var(--sea);
+  color: var(--sea);
+}
+.list-card-kind {
+  flex: none;
+  font-size: var(--fs-help);
+  font-weight: 400;
+  font-style: italic;
+  color: var(--mute);
+}
+.list-title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+}
+.list-title .link-btn {
+  padding: 0;
+  font-size: var(--fs-help);
+}
+.link-btn.danger-link {
+  color: var(--err);
+}
+.list-rename {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.list-rename .input {
+  flex: 1 1 14rem;
+}
 .list-pane > .actions {
   margin-top: 16px;
 }
@@ -31,21 +121,19 @@
   flex-wrap: wrap;
   gap: 8px;
   border: 1.5px solid var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--sheet-2);
 }
 .value-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 3px 4px 3px 12px;
+  padding-block: 3px;
+  padding-inline: 12px 4px;
   border: 1.5px solid var(--line);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: var(--sheet);
   font-weight: 700;
-}
-[dir="rtl"] .value-chip {
-  padding: 3px 12px 3px 4px;
 }
 .value-chip.bad {
   border-color: var(--err);
@@ -58,7 +146,7 @@
   width: 26px;
   height: 26px;
   border: 0;
-  border-radius: 50%;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--mute);
   cursor: pointer;
@@ -113,24 +201,6 @@
   display: flex;
   gap: 4px;
 }
-.toggle-chip.sm {
-  min-height: 32px;
-  padding: 2px 12px;
-  font-size: var(--fs-help);
-}
-.icon-btn.sm {
-  min-width: 34px;
-  min-height: 34px;
-  padding: 0 8px;
-  font-size: 1rem;
-}
-.icon-btn.sm:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-.icon-btn.danger {
-  color: var(--err);
-}
 .choice-add {
   display: grid;
   grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
@@ -139,7 +209,7 @@
   margin: 12px 0 4px;
   padding: 10px 12px;
   border: 1.5px dashed var(--line);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
 }
 .choice-add.short {
   grid-template-columns: minmax(0, 1fr) auto;
@@ -170,7 +240,8 @@
   margin-top: 10px;
 }
 .list-range .label {
-  margin: 0 6px 0 0;
+  margin: 0;
+  margin-inline-end: 6px;
 }
 .list-range .num {
   width: 5.5rem;
@@ -179,24 +250,7 @@
 .list-range .error {
   flex-basis: 100%;
 }
-.savebar-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-inline-end: auto;
-}
-.savebar-text .savebar-note {
-  margin: 0;
-}
-.savebar-warn {
-  color: var(--err);
-  font-size: var(--fs-help);
-  font-weight: 700;
-}
-.savebar-warn:empty {
-  display: none;
-}
-@media (max-width: 940px) {
+@media (max-width: 900px) {
   .lists-index {
     position: static;
   }
@@ -256,8 +310,5 @@
   }
   .choice-add.short {
     grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .savebar-text {
-    flex-basis: 100%;
   }
 }

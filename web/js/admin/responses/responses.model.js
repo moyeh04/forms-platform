@@ -11,9 +11,6 @@
   var R = {};
   A.responses = R;
 
-  /** Arabic diacritics and tatweel removed when indexing and querying. */
-  var AR_MARKS = /[ً-ٰٟـ]/g;
-
   /** Pre-indexed normalized search text per submission object. */
   var searchIndex = new WeakMap();
 
@@ -49,21 +46,6 @@
   };
 
   /**
-   * Normalizes text for case-insensitive, Arabic-tolerant search.
-   *
-   * @param {*} text Any text value.
-   * @return {string} Normalized lower-case string.
-   */
-  function normalizeSearch(text) {
-    return Rules.latinDigits(text)
-      .replace(AR_MARKS, "")
-      .replace(/[إأآٱ]/g, "ا")
-      .replace(/ى/g, "ي")
-      .replace(/ة/g, "ه")
-      .toLowerCase();
-  }
-
-  /**
    * Gives the normalized text a search looks through: reference, contact
    * details, title and every member.
    *
@@ -72,12 +54,15 @@
    * @return {string} Normalized search text.
    */
   function haystack(form, s) {
-    var members = Rules.membersOf(form, s.data)
+    var people = Array.isArray(s.teamMembers) ? s.teamMembers : Rules.membersOf(form, s.data);
+    var members = people
       .map(function (m) {
         return m.name + " " + m.code + " " + m.phone;
       })
       .join(" ");
-    return normalizeSearch([s.ref, s.email, s.name, s.code, s.phone, s.title, members].join(" "));
+    return Rules.normalizeSearch(
+      [s.ref, s.parentRef, s.email, s.name, s.code, s.phone, s.title, members].join(" "),
+    );
   }
 
   /**
@@ -102,7 +87,7 @@
    * @return {!Array<!Object>} The submissions shown.
    */
   R.filtered = function (form, all, state) {
-    var q = normalizeSearch(state.q.trim());
+    var q = Rules.normalizeSearch(state.q.trim());
     return all.filter(function (s) {
       if (state.status !== "all" && s.status !== state.status) return false;
       if (!q) return true;
@@ -151,33 +136,40 @@
    * @return {!Array<!Object>} The days that hold bookings, each with rows.
    */
   R.dayGroups = function (form, rows) {
+    var byId = Object.create(null);
     var groups = (form.slots?.days || []).map(function (d) {
-      return { id: d.id, label: d.label, date: d.date, times: d.times };
-    });
-    groups.forEach(function (g) {
-      g.rows = [];
+      var g = {
+        id: d.id,
+        label: d.label,
+        date: d.date,
+        times: d.times,
+        overnightTimes: d.overnightTimes,
+        rows: [],
+      };
+      byId[d.id] = g;
+      return g;
     });
     rows.forEach(function (s) {
       var id = s.data.slot ? s.data.slot.day : "";
-      var g = groups.find(function (x) {
-        return x.id === id;
-      });
+      var g = byId[id];
       if (!g) {
         g = {
           id: id,
           label: "Slot no longer on the timetable",
           date: "",
           times: [],
+          overnightTimes: [],
           rows: [],
         };
+        byId[id] = g;
         groups.push(g);
       }
       g.rows.push(s);
     });
     return groups.filter(function (g) {
       g.rows.sort(function (a, b) {
-        var ia = g.times.indexOf(a.data.slot.time);
-        var ib = g.times.indexOf(b.data.slot.time);
+        var ia = g.times.indexOf(a.data?.slot?.time || "");
+        var ib = g.times.indexOf(b.data?.slot?.time || "");
         return (ia < 0 ? Infinity : ia) - (ib < 0 ? Infinity : ib);
       });
       return g.rows.length;
@@ -191,12 +183,7 @@
    * @return {!Array<!Object>} A sorted copy.
    */
   R.byGroup = function (rows) {
-    return rows.slice().sort(function (a, b) {
-      var ga = String(a.data.group);
-      var gb = String(b.data.group);
-      if (ga !== gb) return ga < gb ? -1 : 1;
-      return (parseInt(a.data.section, 10) || 0) - (parseInt(b.data.section, 10) || 0);
-    });
+    return Rules.byGroup(rows);
   };
 
   /**
@@ -209,8 +196,14 @@
    */
   function membersCell(form, s) {
     if (form.type !== FormType.RESERVATION) return s.members;
-    if (Rules.fieldByRole(form, "members").enabled === false) return "";
-    return (s.data.members || [])
+    var mf = Rules.fieldByRole(form, "members");
+    if (!mf || mf.enabled === false) return "";
+    var list = s.data.members?.length
+      ? s.data.members
+      : (s.teamMembers || []).filter(function (m) {
+          return !m.leader;
+        });
+    return list
       .map(function (member) {
         return member.name + " (" + member.code + ")";
       })
@@ -218,25 +211,60 @@
   }
 
   /**
-   * Gives the rows of the CSV file. Questions the admin added come after
-   * the fixed columns, one column each.
+   * Formats per-criterion and total mark CSV cells for one booking row.
+   *
+   * @param {?Object} view Booking marks view on the submission.
+   * @param {!Array<!Object>} criteria Active mark criteria.
+   * @return {!Array<string>} Criterion values followed by total summary.
+   */
+  function markCsvValues(view, criteria) {
+    var members = view?.members || [];
+    var cols = criteria.map(function (c) {
+      if (c.scope === MarkScope.TEAM) {
+        var tv = view?.team?.[c.id];
+        return tv === null || tv === undefined ? "" : String(tv);
+      }
+      return members
+        .filter((m) => m.values?.[c.id] != null)
+        .map((m) => (m.name || m.code || "Member") + ": " + m.values[c.id])
+        .join("; ");
+    });
+    var graded = members.filter((m) => m.total !== null && m.total !== undefined);
+    var uniform =
+      members.length > 0 &&
+      graded.length === members.length &&
+      members.every((m) => m.total === members[0].total);
+    var total = uniform
+      ? String(members[0].total)
+      : graded.map((m) => (m.name || m.code || "Member") + ": " + m.total).join("; ");
+    cols.push(total);
+    return cols;
+  }
+
+  /**
+   * Gives the rows of the CSV file. Custom questions and active booking mark
+   * criteria come after the fixed columns, one column each.
    *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} rows The submissions.
    * @return {!Array<!Array<*>>} The head, then a line for each submission.
    */
   R.csvLines = function (form, rows) {
-    var added = (form.fields || []).filter(function (fd) {
-      return fd.custom;
-    });
+    var added = (form.fields || []).filter((fd) => fd.custom);
+    var criteria = Rules.marksOn(form) ? Rules.marksConfig(form).criteria : [];
+    var grandMax = criteria.length
+      ? Rules.roundMark(criteria.reduce((sum, c) => sum + c.max, 0))
+      : 0;
+    var markHead = criteria.length
+      ? criteria.map((c) => "Mark: " + c.name + " / " + c.max).concat(["Mark total / " + grandMax])
+      : [];
     var head = CSV_HEAD.concat(
-      added.map(function (fd) {
-        return fd.label.en;
-      }),
+      added.map((fd) => fd.label.en),
+      markHead,
     );
     return [head].concat(
       rows.map(function (s) {
-        return [
+        var base = [
           s.ref,
           s.created,
           s.status,
@@ -248,12 +276,21 @@
           s.link,
           R.slotText(form, s.data.slot),
           membersCell(form, s),
-        ].concat(
-          added.map(function (fd) {
-            return s.data[fd.id] == null ? "" : String(s.data[fd.id]);
-          }),
-        );
+        ].concat(added.map((fd) => (s.data[fd.id] == null ? "" : String(s.data[fd.id]))));
+        return criteria.length ? base.concat(markCsvValues(s.marks, criteria)) : base;
       }),
     );
+  };
+  /**
+   * Serializes an `admin.submissions` payload for SWR diffing, ignoring raw
+   * `mark` cell strings already represented by `marks`.
+   *
+   * @param {!Object} res The `admin.submissions` response.
+   * @return {string} Stable comparison snapshot.
+   */
+  R.responseSnap = function (res) {
+    return JSON.stringify(res, function (k, v) {
+      return k === "mark" && this && "marks" in this ? undefined : v;
+    });
   };
 })(window.App);

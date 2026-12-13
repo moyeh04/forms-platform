@@ -80,8 +80,8 @@ function asked(w) {
 }
 
 test(
-  "Transfer: a member of another team is refused with what can be " +
-    "asked for, then saved as a request",
+  "Transfer: member request, leader approval, rejection, self-cancel, and " +
+    "admin delete cleanup",
   () => {
     const w = boot();
     const { a, b, refused } = asked(w);
@@ -93,36 +93,23 @@ test(
     assert.deepEqual(
       b.data.members.map((m) => m.code),
       ["4230004"],
-      "the team is saved without the member",
     );
-    assert.equal(b.data.team_size, "2", "and its size follows");
-    const all = rows(w);
+    assert.equal(b.data.team_size, "2");
+    assert.deepEqual(codesOf(rows(w).submissions[0]), ["4230002", "4230003"]);
     assert.deepEqual(
-      codesOf(all.submissions[0]),
-      ["4230002", "4230003"],
-      "the other team is untouched until an answer",
-    );
-    assert.deepEqual(
-      all.transfers.map((t) => [t.code, t.name, t.from, t.to]),
+      rows(w).transfers.map((t) => [t.code, t.name, t.from, t.to]),
       [["4230002", NAMES[4230002], a.ref, b.ref]],
     );
     const mail = w.mail.filter((m) => m.subject.includes("asks for one of your members"));
     assert.equal(mail.length, 1);
     assert.equal(mail[0].to, "l4230001@b.com");
     assert.ok(mail[0].body.includes(`Team ${b.ref} asks for ${NAMES[4230002]} (4230002)`));
-  },
-);
 
-test(
-  "Transfer: the leader of the other team sees the request with the " +
-    "key and approving moves the member",
-  () => {
-    const w = boot();
-    const { a, b } = asked(w);
     const seen = send(w, { action: "lookup", key: a.key });
+    const reqId = seen.transfers.incoming[0].id;
     assert.deepEqual(seen.transfers.incoming, [
       {
-        id: seen.transfers.incoming[0].id,
+        id: reqId,
         code: "4230002",
         name: NAMES[4230002],
         team: b.ref,
@@ -138,72 +125,16 @@ test(
       ]),
       [["4230002", "pending", a.ref]],
     );
-    const wrong = send(w, {
-      action: "transfer.decide",
-      key: b.key,
-      id: seen.transfers.incoming[0].id,
-      approve: true,
-    });
+    // Asking team cannot approve its own request.
     assert.equal(
-      wrong.error.code,
+      send(w, { action: "transfer.decide", key: b.key, id: reqId, approve: true }).error.code,
       "transfer_gone",
-      "the team that asked cannot approve its own request",
     );
 
-    const done = send(w, {
-      action: "transfer.decide",
-      key: a.key,
-      id: seen.transfers.incoming[0].id,
-      approve: true,
-    });
-    assert.equal(done.ok, true);
-    assert.deepEqual(
-      done.submission.data.members.map((m) => m.code),
-      ["4230003"],
-    );
-    assert.equal(done.submission.data.team_size, "2");
-    assert.deepEqual(done.transfers.incoming, []);
-    const all = rows(w);
-    assert.deepEqual(codesOf(all.submissions[1]), ["4230004", "4230002"]);
-    assert.equal(all.submissions[1].data.team_size, "3");
-    assert.ok(
-      all.submissions[1].members.includes("4230002"),
-      "the readable members column follows",
-    );
-    assert.deepEqual(all.transfers, []);
-    assert.deepEqual(
-      send(w, { action: "lookup", key: b.key }).transfers.outgoing.map((t) => t.status),
-      ["approved"],
-    );
-    assert.ok(
-      w.mail.some(
-        (m) => m.to === "l4230011@b.com" && m.subject.includes("Your request was approved"),
-      ),
-    );
+    // Reject keeps both teams and emails requester.
     assert.equal(
-      send(w, {
-        action: "transfer.decide",
-        key: a.key,
-        id: seen.transfers.incoming[0].id,
-        approve: true,
-      }).error.code,
-      "transfer_gone",
-      "a request is answered once",
-    );
-  },
-);
-
-test(
-  "Transfer: rejecting keeps both teams, and the " + "team that asked can cancel while it waits",
-  () => {
-    const w = boot();
-    const { a, b } = asked(w);
-    const id = send(w, { action: "lookup", key: a.key }).transfers.incoming[0].id;
-    assert.equal(send(w, { action: "transfer.decide", key: a.key, id, approve: false }).ok, true);
-    const all = rows(w);
-    assert.deepEqual(
-      [codesOf(all.submissions[0]), codesOf(all.submissions[1])],
-      [["4230002", "4230003"], ["4230004"]],
+      send(w, { action: "transfer.decide", key: a.key, id: reqId, approve: false }).ok,
+      true,
     );
     assert.deepEqual(
       send(w, { action: "lookup", key: b.key }).transfers.outgoing.map((t) => t.status),
@@ -215,59 +146,85 @@ test(
       ),
     );
 
-    const again = send(w, {
-      action: "update",
-      key: b.key,
-      data: team(4230011, [4230004, 4230003]).data,
-      transfer: ["4230003"],
-    });
-    assert.equal(again.ok, true, "an edit can ask as well");
-    const mine = send(w, {
-      action: "lookup",
-      key: b.key,
-    }).transfers.outgoing.filter((t) => t.status === "pending");
-    assert.equal(mine.length, 1);
+    // Edit asks again; only requester may cancel while waiting.
     assert.equal(
-      send(w, { action: "transfer.cancel", key: a.key, id: mine[0].id }).error.code,
-      "transfer_gone",
-      "only the team that asked cancels",
+      send(w, {
+        action: "update",
+        key: b.key,
+        data: team(4230011, [4230004, 4230003]).data,
+        transfer: ["4230003"],
+      }).ok,
+      true,
     );
-    assert.equal(send(w, { action: "transfer.cancel", key: b.key, id: mine[0].id }).ok, true);
+    const pendingId = send(w, { action: "lookup", key: b.key }).transfers.outgoing.find(
+      (t) => t.status === "pending",
+    ).id;
+    assert.equal(
+      send(w, { action: "transfer.cancel", key: a.key, id: pendingId }).error.code,
+      "transfer_gone",
+    );
+    assert.equal(send(w, { action: "transfer.cancel", key: b.key, id: pendingId }).ok, true);
     assert.deepEqual(rows(w).transfers, []);
-    assert.deepEqual(send(w, { action: "lookup", key: a.key }).transfers.incoming, []);
+
+    // Request again and approve -> moves member, updates readable column, answers once.
+    assert.equal(
+      send(w, {
+        action: "update",
+        key: b.key,
+        data: team(4230011, [4230004, 4230002]).data,
+        transfer: ["4230002"],
+      }).ok,
+      true,
+    );
+    const approveId = send(w, { action: "lookup", key: a.key }).transfers.incoming[0].id;
+    const done = send(w, { action: "transfer.decide", key: a.key, id: approveId, approve: true });
+    assert.equal(done.ok, true);
+    assert.deepEqual(
+      done.submission.data.members.map((m) => m.code),
+      ["4230003"],
+    );
+    assert.equal(done.submission.data.team_size, "2");
+    assert.deepEqual(done.transfers.incoming, []);
+    const all = rows(w);
+    assert.deepEqual(codesOf(all.submissions[1]), ["4230004", "4230002"]);
+    assert.equal(all.submissions[1].data.team_size, "3");
+    assert.ok(all.submissions[1].members.includes("4230002"));
+    assert.ok(
+      w.mail.some(
+        (m) => m.to === "l4230011@b.com" && m.subject.includes("Your request was approved"),
+      ),
+    );
+    assert.equal(
+      send(w, { action: "transfer.decide", key: a.key, id: approveId, approve: true }).error.code,
+      "transfer_gone",
+    );
+
+    // Admin deletion of an asking team cleans up its pending requests.
+    const wDel = boot();
+    const delCase = asked(wDel);
+    const asking = rows(wDel).submissions.find((s) => s.ref === delCase.b.ref);
+    assert.equal(
+      wDel.admin({ action: "admin.submission.delete", slug: wDel.slug, submissionId: asking.id })
+        .deleted,
+      true,
+    );
+    assert.deepEqual(rows(wDel).transfers, []);
+    assert.deepEqual(send(wDel, { action: "lookup", key: delCase.a.key }).transfers.incoming, []);
   },
 );
 
-test("Transfer: a team deleted by the admin takes its requests with it", () => {
-  const w = boot();
-  const { a, b } = asked(w);
-  assert.equal(rows(w).transfers.length, 1);
-  const asking = rows(w).submissions.find((s) => s.ref === b.ref);
-  assert.equal(
-    w.admin({
-      action: "admin.submission.delete",
-      slug: w.slug,
-      submissionId: asking.id,
-    }).deleted,
-    true,
-  );
-  assert.deepEqual(rows(w).transfers, []);
-  assert.deepEqual(send(w, { action: "lookup", key: a.key }).transfers.incoming, []);
-});
-
 test(
-  "Transfer: the admin answers from the dashboard, and a team left " +
-    "under the minimum is reported",
+  "Transfer: admin decision reports underMin, full target is refused, and " +
+    "competing requests close",
   () => {
     const w = boot();
     const a = send(w, team(4230001, [4230002]));
     const b = send(w, team(4230011, [4230002, 4230004], { transfer: ["4230002"] }));
-    assert.equal(b.ok, true);
-    const waiting = rows(w).transfers;
+    assert.deepEqual([a.ok, b.ok], [true, true]);
     const out = w.admin({
       action: "admin.transfer.decide",
       slug: w.slug,
-      transfer: waiting[0].id,
+      transfer: rows(w).transfers[0].id,
       approve: true,
     });
     assert.equal(out.underMin, true, "team A is alone now, under the minimum of 2");
@@ -275,51 +232,35 @@ test(
     const all = rows(w);
     assert.deepEqual([codesOf(all.submissions[0]), all.submissions[0].data.team_size], [[], "1"]);
     assert.deepEqual(codesOf(all.submissions[1]), ["4230004", "4230002"]);
-    assert.equal(a.ok, true);
-  },
-);
 
-test(
-  "Transfer: a full team cannot receive, and a " + "second request for the same student closes",
-  () => {
-    const w = boot();
-    const a = send(w, team(4230001, [4230002, 4230003]));
-    const b = send(w, team(4230011, [4230002, 4230004], { transfer: ["4230002"] }));
-    const c = send(w, team(4230021, [4230002, 4230005], { transfer: ["4230002"] }));
-    assert.equal(rows(w).transfers.length, 2);
-    // Team B fills up before the answer.
+    // Full target team cannot receive, and approving another closes the competing request.
+    const w2 = boot();
+    const a2 = send(w2, team(4230001, [4230002, 4230003]));
+    const b2 = send(w2, team(4230011, [4230002, 4230004], { transfer: ["4230002"] }));
+    const c2 = send(w2, team(4230021, [4230002, 4230005], { transfer: ["4230002"] }));
+    assert.equal(rows(w2).transfers.length, 2);
     assert.equal(
-      send(w, {
+      send(w2, {
         action: "update",
-        key: b.key,
+        key: b2.key,
         data: team(4230011, [4230004, 4230006]).data,
       }).ok,
       true,
     );
-    const incoming = send(w, { action: "lookup", key: a.key }).transfers.incoming;
-    const toB = incoming.find((t) => t.team === b.ref),
-      toC = incoming.find((t) => t.team === c.ref);
+    const incoming = send(w2, { action: "lookup", key: a2.key }).transfers.incoming;
+    const toB = incoming.find((t) => t.team === b2.ref);
+    const toC = incoming.find((t) => t.team === c2.ref);
     assert.equal(
-      send(w, {
-        action: "transfer.decide",
-        key: a.key,
-        id: toB.id,
-        approve: true,
-      }).error.code,
+      send(w2, { action: "transfer.decide", key: a2.key, id: toB.id, approve: true }).error.code,
       "transfer_full",
     );
     assert.equal(
-      send(w, {
-        action: "transfer.decide",
-        key: a.key,
-        id: toC.id,
-        approve: true,
-      }).ok,
+      send(w2, { action: "transfer.decide", key: a2.key, id: toC.id, approve: true }).ok,
       true,
     );
-    assert.deepEqual(rows(w).transfers, [], "the other request for the same student is closed");
+    assert.deepEqual(rows(w2).transfers, []);
     assert.deepEqual(
-      send(w, { action: "lookup", key: b.key }).transfers.outgoing.map((t) => t.status),
+      send(w2, { action: "lookup", key: b2.key }).transfers.outgoing.map((t) => t.status),
       ["closed"],
     );
   },
@@ -342,16 +283,14 @@ function leaderAsked(w) {
 }
 
 test(
-  "Transfer: a leader can be asked for, and approving hands the team " +
-    "to the member the leader names",
+  "Transfer: leader handover validates heir and email, keeps ref/key, " +
+    "notifies heir, and works from admin",
   () => {
     const w = boot();
     const { a, b, refused, request } = leaderAsked(w);
-    assert.deepEqual(
-      refused.error.details.transfer,
-      [{ code: "4230001", team: a.ref, leader: true }],
-      "the offer says the student leads that team",
-    );
+    assert.deepEqual(refused.error.details.transfer, [
+      { code: "4230001", team: a.ref, leader: true },
+    ]);
     assert.equal(b.ok, true);
     assert.deepEqual([request.leader, request.sizeAfter], [true, 2]);
     assert.deepEqual(request.heirs, [
@@ -367,22 +306,14 @@ test(
         approve: true,
         handover,
       });
-    assert.equal(decide().error.code, "transfer_heir", "a team is never left without a leader");
-    assert.equal(
-      decide({ leader: "4230004", email: "new@b.com" }).error.code,
-      "transfer_heir",
-      "the new leader is a member of the team",
-    );
+    assert.equal(decide().error.code, "transfer_heir");
+    assert.equal(decide({ leader: "4230004", email: "new@b.com" }).error.code, "transfer_heir");
     const noMail = decide({ leader: "4230002", email: "nobody" });
     assert.deepEqual(
       [noMail.error.code, noMail.error.details.error],
       ["transfer_email", "invalid_email"],
     );
-    assert.equal(
-      rows(w).submissions[0].data.leader_code,
-      "4230001",
-      "a refused answer changes nothing",
-    );
+    assert.equal(rows(w).submissions[0].data.leader_code, "4230001");
 
     const done = decide({ leader: "4230002", email: "new@b.com" });
     assert.equal(done.ok, true);
@@ -391,14 +322,14 @@ test(
       [teamA.data.leader_code, teamA.data.leader_name, teamA.data.email, teamA.data.phone],
       ["4230002", NAMES[4230002], "new@b.com", "01112345678"],
     );
-    assert.equal(teamA.data.major, "حاسبات", "what only the leader answered stays with the team");
+    assert.equal(teamA.data.major, "حاسبات");
     assert.deepEqual([codesOf(teamA), teamA.data.team_size], [["4230003"], "2"]);
     assert.deepEqual(
       [codesOf(teamB), teamB.data.team_size, teamB.data.leader_code],
       [["4230001"], "2", "4230011"],
     );
-    assert.equal(teamA.ref, a.ref, "the team keeps its reference");
-    assert.equal(send(w, { action: "lookup", key: a.key }).submission.ref, a.ref, "and its key");
+    assert.equal(teamA.ref, a.ref);
+    assert.equal(send(w, { action: "lookup", key: a.key }).submission.ref, a.ref);
 
     const told = w.mail.filter((m) => /You now lead your team/.test(m.subject));
     assert.deepEqual(
@@ -406,11 +337,35 @@ test(
       ["new@b.com"],
     );
     assert.ok(told[0].body.includes(`You now lead team ${a.ref}.`));
-    assert.equal(
-      told[0].body.includes(a.key),
-      false,
-      "the key itself is passed on by the leader who left, not by email",
+    assert.equal(told[0].body.includes(a.key), false);
+
+    // Admin handover requires heir and updates the team cleanly.
+    const w2 = boot();
+    const { a: a2, b: b2 } = leaderAsked(w2);
+    const [waiting] = rows(w2).transfers;
+    assert.deepEqual(
+      [waiting.leader, waiting.heirs.map((m) => m.code), waiting.from, waiting.to],
+      [true, ["4230002", "4230003"], a2.ref, b2.ref],
     );
+    assert.equal(
+      w2.admin({
+        action: "admin.transfer.decide",
+        slug: w2.slug,
+        transfer: waiting.id,
+        approve: true,
+      }).error.code,
+      "transfer_heir",
+    );
+    const out = w2.admin({
+      action: "admin.transfer.decide",
+      slug: w2.slug,
+      transfer: waiting.id,
+      approve: true,
+      handover: { leader: "4230003", email: "new@b.com" },
+    });
+    assert.deepEqual([out.ok, out.transfers, out.underMin], [true, [], false]);
+    const [afterA] = rows(w2).submissions;
+    assert.deepEqual([afterA.data.leader_code, codesOf(afterA)], ["4230003", ["4230002"]]);
   },
 );
 
@@ -440,46 +395,79 @@ test(
       "transfer_leader",
     );
     assert.equal(
-      send(w, {
-        action: "transfer.decide",
-        key: a.key,
-        id: request.id,
-        approve: false,
-      }).ok,
-      true,
-    );
-  },
-);
-
-test(
-  "Transfer: the admin moves a leader with the " + "same question, and sees who can lead next",
-  () => {
-    const w = boot();
-    const { a, b } = leaderAsked(w);
-    const [waiting] = rows(w).transfers;
-    assert.deepEqual(
-      [waiting.leader, waiting.heirs.map((m) => m.code), waiting.from, waiting.to],
-      [true, ["4230002", "4230003"], a.ref, b.ref],
+      w.admin({
+        action: "admin.transfer.decide",
+        slug: w.slug,
+        transfer: request.id,
+        approve: true,
+        handover: { leader: "4230002", email: "new@b.com" },
+      }).error.code,
+      "transfer_empty_confirm",
+      "stale handover must not silently cancel an emptied team",
     );
     assert.equal(
       w.admin({
         action: "admin.transfer.decide",
         slug: w.slug,
-        transfer: waiting.id,
+        transfer: request.id,
         approve: true,
       }).error.code,
-      "transfer_heir",
+      "transfer_empty_confirm",
+      "explicit cancelEmpty confirmation is required",
+    );
+    const regForm = w.admin({ action: "admin.forms.get", id: w.slug }).form;
+    const child = w.admin({
+      action: "admin.forms.create",
+      type: "reservation",
+      title: "Booked",
+      term: "Fall 2027",
+    }).form;
+    w.admin({
+      action: "admin.forms.update",
+      id: child.id,
+      patch: {
+        status: "open",
+        keyBooking: { enabled: true, source: regForm.id },
+        slots: {
+          days: [{ label: "Sun", date: "2027-11-14", times: ["12:00 - 12:30"] }],
+          capacity: 1,
+        },
+      },
+    });
+    assert.equal(
+      w.api({
+        action: "submit",
+        slug: child.slug,
+        sourceKey: a.key,
+        data: { slot: { day: "sun", time: "12:00 - 12:30" } },
+      }).ok,
+      true,
     );
     const out = w.admin({
       action: "admin.transfer.decide",
       slug: w.slug,
-      transfer: waiting.id,
+      transfer: request.id,
       approve: true,
-      handover: { leader: "4230003", email: "new@b.com" },
+      cancelEmpty: true,
     });
-    assert.deepEqual([out.ok, out.transfers, out.underMin], [true, [], false]);
-    const [teamA] = rows(w).submissions;
-    assert.deepEqual([teamA.data.leader_code, codesOf(teamA)], ["4230003", ["4230002"]]);
+    assert.deepEqual([out.ok, out.cancelled], [true, a.ref]);
+    const liveTeams = rows(w).submissions;
+    assert.equal(liveTeams.length, 1);
+    assert.ok(liveTeams[0].number > 0, "receiving team keeps its assigned team number");
+    assert.equal(
+      w.admin({ action: "admin.submissions", slug: child.slug }).submissions.length,
+      0,
+      "child key-bookings of the cancelled team are cancelled too",
+    );
+    assert.equal(
+      w.api({ action: "lookup", slug: child.slug, key: a.key }).error.code,
+      "bad_key",
+      "revoked child booking key stops working",
+    );
+    assert.ok(
+      w.mail.some((m) => m.to === "l4230001@b.com" && m.subject.includes("team was cancelled")),
+      "the moved lone leader is notified of the cancellation",
+    );
   },
 );
 
@@ -547,40 +535,146 @@ test(
   },
 );
 
-test("Transfer: off by default, and a cancelled team takes its requests with it", () => {
-  const off = boot({ transfers: false });
-  send(off, team(4230001, [4230002, 4230003]));
-  const refused = send(off, team(4230011, [4230002, 4230004], { transfer: ["4230002"] }));
-  assert.equal(refused.error.code, "duplicate_member");
-  assert.equal(
-    refused.error.details.transfer,
-    undefined,
-    "nothing is offered while the rule is off",
-  );
-  assert.deepEqual(
-    send(off, {
-      action: "lookup",
-      key: send(off, team(4230021, [4230022])).key,
-    }).transfers,
-    { incoming: [], outgoing: [] },
-  );
+test(
+  "Transfer: disabled by default, cancelled teams clear requests, and " +
+    "transfer emails are opt-in",
+  () => {
+    const off = boot({ transfers: false });
+    send(off, team(4230001, [4230002, 4230003]));
+    const refused = send(off, team(4230011, [4230002, 4230004], { transfer: ["4230002"] }));
+    assert.equal(refused.error.code, "duplicate_member");
+    assert.equal(refused.error.details.transfer, undefined);
+    assert.deepEqual(
+      send(off, {
+        action: "lookup",
+        key: send(off, team(4230021, [4230022])).key,
+      }).transfers,
+      { incoming: [], outgoing: [] },
+    );
 
-  const w = boot();
-  const { a, b } = asked(w);
-  assert.equal(send(w, { action: "remove", key: b.key }).ok, true);
-  assert.deepEqual(rows(w).transfers, []);
-  assert.deepEqual(send(w, { action: "lookup", key: a.key }).transfers.incoming, []);
-});
+    const w = boot({ transferEmails: undefined });
+    const before = w.mail.length;
+    const { a, b } = asked(w);
+    const id = send(w, { action: "lookup", key: a.key }).transfers.incoming[0].id;
+    send(w, { action: "transfer.decide", key: a.key, id, approve: true });
+    assert.equal(
+      w.mail.filter((m) => /asks for one of your members|Your request was/.test(m.subject)).length,
+      0,
+    );
+    assert.ok(w.mail.length >= before, "registration confirmations are a separate setting");
 
-test("Transfer: no email unless the form switches transfer emails on", () => {
-  const w = boot({ transferEmails: undefined });
-  const before = w.mail.length;
-  const { a } = asked(w);
-  const id = send(w, { action: "lookup", key: a.key }).transfers.incoming[0].id;
-  send(w, { action: "transfer.decide", key: a.key, id, approve: true });
-  assert.equal(
-    w.mail.filter((m) => /asks for one of your members|Your request was/.test(m.subject)).length,
-    0,
-  );
-  assert.ok(w.mail.length >= before, "registration confirmations are a separate setting");
-});
+    // Cancelling an asking team cleans up pending requests.
+    const c = send(w, team(4230021, [4230003, 4230022], { transfer: ["4230003"] }));
+    assert.equal(c.ok, true);
+    assert.equal(send(w, { action: "remove", key: c.key }).ok, true);
+    assert.deepEqual(rows(w).transfers, []);
+    assert.deepEqual(send(w, { action: "lookup", key: a.key }).transfers.incoming, []);
+    assert.ok(b.ok);
+  },
+);
+
+test(
+  "Transfer: edits dropping a student close outgoing requests and stale " +
+    "approvals never steal a member from a third team",
+  () => {
+    const w = boot({ teamSize: { min: 1, max: 3 } });
+    const a = send(w, team(4230001, [4230002, 4230003]));
+    const b = send(w, team(4230011, [4230002, 4230004], { transfer: ["4230002"] }));
+    assert.equal(b.ok, true);
+    assert.equal(rows(w).transfers.length, 1);
+
+    // Student edit removing 4230002 closes the pending outgoing transfer automatically.
+    assert.equal(
+      send(w, { action: "update", key: a.key, data: team(4230001, [4230003]).data }).ok,
+      true,
+    );
+    assert.deepEqual(rows(w).transfers, [], "student edit auto-closes unheld transfer");
+
+    // Admin edit removing 4230003 also closes a pending outgoing transfer automatically.
+    assert.equal(
+      send(w, {
+        action: "update",
+        key: b.key,
+        data: team(4230011, [4230004, 4230003]).data,
+        transfer: ["4230003"],
+      }).ok,
+      true,
+    );
+    assert.equal(rows(w).transfers.length, 1);
+    const teamA = rows(w).submissions.find((s) => s.ref === a.ref);
+    assert.equal(
+      w.admin({
+        action: "admin.submission.update",
+        slug: w.slug,
+        submissionId: teamA.id,
+        patch: { data: team(4230001, []).data },
+      }).ok,
+      true,
+    );
+    assert.deepEqual(rows(w).transfers, [], "admin edit auto-closes unheld transfer");
+
+    // Probe: even if a stale pending transfer from Team A -> Team B remains on disk after
+    // 4230002 moved to Team C (as teammate or as leader), Team A approving it fails
+    // transfer_gone, closes the transfer, and leaves Team C untouched.
+    const c = send(w, team(4230031, [4230002]));
+    const d = send(w, team(4230003, [4230042]));
+    assert.equal(c.ok, true);
+    assert.equal(d.ok, true);
+    const fullForm = w.admin({ action: "admin.forms.get", id: w.slug }).form;
+    const sh = w.sheet(fullForm.sheetId, "Transfers");
+    const teamB = rows(w).submissions.find((s) => s.ref === b.ref);
+    sh.appendRow([
+      "tr-stale-member",
+      "2027-09-01T00:00:00Z",
+      "2027-09-01T00:00:00Z",
+      "pending",
+      "4230002",
+      JSON.stringify(member("4230002")),
+      teamA.id,
+      teamA.ref,
+      teamB.id,
+      teamB.ref,
+      "",
+    ]);
+    sh.appendRow([
+      "tr-stale-leader",
+      "2027-09-01T00:00:00Z",
+      "2027-09-01T00:00:00Z",
+      "pending",
+      "4230003",
+      JSON.stringify(member("4230003")),
+      teamA.id,
+      teamA.ref,
+      teamB.id,
+      teamB.ref,
+      "",
+    ]);
+    assert.equal(
+      send(w, { action: "transfer.decide", key: a.key, id: "tr-stale-member", approve: true }).error
+        .code,
+      "transfer_gone",
+    );
+    assert.equal(
+      send(w, { action: "transfer.decide", key: a.key, id: "tr-stale-leader", approve: true }).error
+        .code,
+      "transfer_gone",
+    );
+    const allAfter = rows(w);
+    assert.deepEqual(allAfter.transfers, [], "both stale transfers are closed");
+    assert.deepEqual(
+      codesOf(allAfter.submissions.find((s) => s.ref === c.ref)),
+      ["4230002"],
+      "Team C teammate is untouched",
+    );
+    assert.equal(
+      allAfter.submissions.find((s) => s.ref === d.ref).data.leader_code,
+      "4230003",
+      "Team D leader is untouched",
+    );
+    assert.deepEqual(
+      codesOf(allAfter.submissions.find((s) => s.ref === b.ref)),
+      ["4230004"],
+      "Team B received neither student",
+    );
+  },
+);

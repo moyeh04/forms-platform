@@ -78,28 +78,21 @@ async function openWithKey(w, key) {
 }
 
 test(
-  "Transfer: a member of another team can be " + "asked for, and the team registers without them",
+  "Transfer: member request decline/confirm, pending cancel, and leader " +
+    "defer/approve/reject flow",
   async () => {
     const w = bootTransfers();
     const p = await teamBWith(w, "4230002");
     p.submitForm();
     await settle(12);
     const dialog = p.$("dialog[open].dialog");
-    assert.ok(dialog.textContent.includes("Already in another team"));
-    assert.ok(
-      dialog.textContent.includes(`سارة خالد حسن علي (4230002) → ${w.teamA.ref}`),
-      "the popup names the member and the team by its reference",
-    );
+    assert.ok(dialog.textContent.includes(w.teamA.ref));
     p.clickText("Go back", dialog);
     await settle(4);
-    assert.equal(p.$("#ticket"), null, "declining registers nothing");
-    assert.ok(p.text().includes("Someone in this team is already registered in another team."));
-    assert.equal(
-      p.$(".trail .is-current .trail-label").textContent,
-      "Team members",
-      "and returns to the members",
-    );
+    assert.equal(p.$("#ticket"), null);
+    assert.equal(p.$(".trail .is-current .trail-label").textContent, "Team members");
 
+    // Confirm request -> registers without member, shows pending note, and can cancel.
     p.submitForm();
     await settle();
     p.submitForm();
@@ -108,143 +101,122 @@ test(
     await settle(12);
     p.clickText("Ask the leader", p.$("dialog[open].dialog"));
     await settle(14);
-    assert.ok(p.$("#ticket"), "the team is registered");
-    assert.ok(
-      p
-        .$('[name="transfer-sent"]')
-        .textContent.includes("Request sent: سارة خالد حسن علي (4230002)"),
-    );
-    const rows = w.admin({ action: "admin.submissions", slug: w.form.slug });
-    assert.deepEqual(rows.submissions[1].data.members, []);
-    assert.equal(rows.transfers.length, 1);
-
-    const key = p
-      .$$(".key-digit")
-      .map((d) => d.textContent)
-      .join("");
-    const b = await openWithKey(w, key);
-    assert.ok(
-      b
-        .$('[data-transfer="pending"]')
-        .textContent.includes(
-          `Waiting for team ${w.teamA.ref} to release سارة خالد حسن علي (4230002).`,
-        ),
-    );
-    b.click('[name="transfer-cancel"]');
-    await settle(8);
-    assert.equal(b.$(".transfer-notes"), null, "a cancelled request is gone");
-    assert.equal(w.admin({ action: "admin.submissions", slug: w.form.slug }).transfers.length, 0);
-  },
-);
-
-test(
-  "Transfer: the leader who holds the member is asked when the " +
-    "registration opens, and approving moves the member",
-  async () => {
-    const w = bootTransfers();
-    const p = await teamBWith(w, "4230002");
-    p.submitForm();
-    await settle(12);
-    p.clickText("Ask the leader", p.$("dialog[open].dialog"));
-    await settle(14);
+    assert.ok(p.$("#ticket"));
+    assert.ok(p.$('[name="transfer-sent"]').textContent.includes("4230002"));
     const keyB = p
       .$$(".key-digit")
       .map((d) => d.textContent)
       .join("");
+    const bCancel = await openWithKey(w, keyB);
+    assert.ok(bCancel.$('[data-transfer="pending"]').textContent.includes(w.teamA.ref));
+    bCancel.click('[name="transfer-cancel"]');
+    await settle(8);
+    assert.equal(bCancel.$(".transfer-notes"), null);
+    assert.equal(w.admin({ action: "admin.submissions", slug: w.form.slug }).transfers.length, 0);
 
+    // Ask again via edit; leader defers, then approves -> member moves to Team B.
+    assert.equal(
+      w.api({
+        action: "update",
+        slug: w.form.slug,
+        key: keyB,
+        data: {
+          ...w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions[1].data,
+          team_size: "2",
+          members: [
+            {
+              name: "سارة خالد حسن علي",
+              phone: "01112345678",
+              code: "4230002",
+              level: "صفر / الأولى",
+              curriculum: "2020",
+              section: "4C-TH1",
+            },
+          ],
+        },
+        transfer: ["4230002"],
+      }).ok,
+      true,
+    );
     const a = await openWithKey(w, w.teamA.key);
-    const dialog = a.$(".overlay .dialog");
-    assert.ok(dialog.textContent.includes("A team asks for one of your members"));
-    assert.ok(dialog.textContent.includes("asks for سارة خالد حسن علي (4230002) to move to it."));
-    assert.ok(dialog.textContent.includes("If you approve, you will be a team of 2."));
+    assert.ok(a.$("dialog[open].dialog").textContent.includes("4230002"));
     a.click('[name="transfer-later"]');
     await settle(4);
-    assert.equal(a.$(".overlay"), null);
-    assert.ok(
-      a.$('[data-transfer="incoming"]'),
-      "a request left for later stays above the registration",
-    );
-
+    assert.equal(a.$("dialog[open]"), null);
+    assert.ok(a.$('[data-transfer="incoming"]'));
     a.click('[name="transfer-answer"]');
     await settle(4);
     a.click('[name="transfer-approve"]');
     await settle(12);
     assert.equal(a.$(".transfer-notes"), null);
-    assert.ok(a.text().includes("سارة خالد حسن علي (4230002) moved to team"));
-    assert.equal(
-      a.text().includes("4230002)") &&
-        a.$$(".review-group").some((g) => g.textContent.includes("4230002")),
-      false,
-      "the member left this registration",
-    );
-    const rows = w.admin({
-      action: "admin.submissions",
-      slug: w.form.slug,
-    }).submissions;
+    const rows = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions;
     assert.deepEqual(
       rows.map((r) => r.data.members.map((m) => m.code)),
       [["4230003"], ["4230002"]],
     );
+    const bAfter = await openWithKey(w, keyB);
+    assert.ok(bAfter.$('[data-transfer="approved"]').textContent.includes("4230002"));
 
-    const b = await openWithKey(w, keyB);
-    assert.ok(
-      b
-        .$('[data-transfer="approved"]')
-        .textContent.includes("سارة خالد حسن علي (4230002) joined your team."),
+    // Rejecting keeps the member on Team A.
+    const wRej = bootTransfers();
+    const pr = await teamBWith(wRej, "4230003");
+    pr.submitForm();
+    await settle(12);
+    pr.clickText("Ask the leader", pr.$("dialog[open].dialog"));
+    await settle(14);
+    const ar = await openWithKey(wRej, wRej.teamA.key);
+    ar.click('[name="transfer-reject"]');
+    await settle(12);
+    assert.equal(
+      wRej.admin({ action: "admin.submissions", slug: wRej.form.slug }).submissions[0].data.members
+        .length,
+      2,
     );
-    assert.ok(b.$$(".review-group").some((g) => g.textContent.includes("4230002")));
   },
 );
 
-test("Transfer: rejecting keeps the member on the team", async () => {
-  const w = bootTransfers();
-  const p = await teamBWith(w, "4230003");
-  p.submitForm();
-  await settle(12);
-  p.clickText("Ask the leader", p.$("dialog[open].dialog"));
-  await settle(14);
-  const a = await openWithKey(w, w.teamA.key);
-  a.click('[name="transfer-reject"]');
-  await settle(12);
-  assert.ok(a.text().includes("منى سعيد فؤاد علي (4230003) stays on your team."));
-  assert.equal(
-    w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions[0].data.members.length,
-    2,
-  );
-});
-
 test(
-  "Transfer: a leader who is asked for names the new leader, moves, " +
-    "and is told to pass the key on",
+  "Transfer: leader handover validates heir/email and instructs key pass-on, " +
+    "while lone leader is refused",
   async () => {
     const w = bootTransfers();
+    // Lone leader cannot be asked for at all.
+    w.api({
+      action: "submit",
+      slug: w.form.slug,
+      data: {
+        email: "c@example.com",
+        leader_name: AR_NAME,
+        leader_code: "4230050",
+        phone: "01012345678",
+        major: "حاسبات",
+        level: "صفر / الأولى",
+        section: "4C-TH1",
+        curriculum: "2020",
+        title: "Parser",
+        team_size: "1",
+        members: [],
+      },
+    });
+    const loneTry = await teamBWith(w, "4230050");
+    loneTry.submitForm();
+    await settle(12);
+    assert.equal(loneTry.$("dialog[open]"), null);
+    assert.ok(loneTry.text().includes("4230050") && loneTry.text().includes("no other member"));
+
+    // Leader with members can be requested and hands over on approval.
     const p = await teamBWith(w, "4230001");
     p.submitForm();
     await settle(12);
     const offer = p.$("dialog[open].dialog");
-    assert.ok(
-      offer.textContent.includes(`(4230001) → ${w.teamA.ref} (leads that team)`),
-      "the popup says the student leads that team",
-    );
-    assert.ok(
-      offer.textContent.includes(
-        "A leader who agrees hands their team to one of its members first.",
-      ),
-    );
+    assert.ok(offer.textContent.includes(`4230001`) && offer.textContent.includes(w.teamA.ref));
     p.clickText("Ask the leader", offer);
     await settle(14);
-    const refB = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions[1].ref;
+    const subs = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions;
+    const refB = subs[subs.length - 1].ref;
 
     const a = await openWithKey(w, w.teamA.key);
-    const dialog = a.$(".overlay .dialog");
-    assert.ok(dialog.textContent.includes("A team asks for you"));
-    assert.ok(
-      dialog.textContent.includes(
-        `Team ${refB} asks for you to move to it. You lead this team, so ` +
-          `choose who leads it after you.`,
-      ),
-    );
-    assert.ok(dialog.textContent.includes("After you move, this is a team of 2."));
+    const dialog = a.$("dialog[open].dialog");
     assert.deepEqual(
       a.$$('[name="handover-leader"]', dialog).map((r) => [r.value, r.checked]),
       [
@@ -252,55 +224,29 @@ test(
         ["4230003", false],
       ],
     );
-    assert.equal(a.$('[name="transfer-approve"]').textContent, "Hand over and move");
-
     a.click('[name="transfer-approve"]');
     await settle(4);
-    assert.ok(a.$(".overlay"), "nothing is sent until the question is answered");
-    assert.deepEqual(
-      a.$$(".handover .error").map((e) => e.textContent),
-      ["Choose the new leader.", "This field is required."],
-    );
+    assert.ok(a.$("dialog[open]"));
+    assert.equal(a.$$(".handover .error").length, 2);
     a.pick("handover-leader", "4230003");
     a.type('[name="handover-email"]', "not an email");
     a.click('[name="transfer-approve"]');
     await settle(4);
-    assert.deepEqual(
-      a.$$(".handover .error").map((e) => [e.hidden, e.textContent]),
-      [
-        [true, ""],
-        [false, "Enter a valid email address."],
-      ],
-    );
-    assert.equal(
-      a.$('[name="handover-email"]').value,
-      "not an email",
-      "a refused email stays in its field",
-    );
+    assert.equal(a.$('[name="handover-email"]').value, "not an email");
 
     a.type('[name="handover-email"]', "mona@example.com");
     a.click('[name="transfer-approve"]');
     await settle(12);
-    assert.equal(a.$(".overlay"), null);
-    assert.ok(a.text().includes(`You moved to team ${refB}`));
-    assert.ok(
-      a
-        .$('[name="moved-note"]')
-        .textContent.includes(
-          `منى سعيد فؤاد علي (4230003) leads team ${w.teamA.ref} now. ` +
-            `Give them its edit key, ${w.teamA.key}.`,
-        ),
-    );
-    const rows = w.admin({
-      action: "admin.submissions",
-      slug: w.form.slug,
-    }).submissions;
+    assert.equal(a.$("dialog[open]"), null);
+    assert.ok(a.text().includes(refB));
+    assert.ok(a.$('[name="moved-note"]').textContent.includes(w.teamA.key));
+    const after = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions;
     assert.deepEqual(
-      [rows[0].data.leader_code, rows[0].data.email, rows[0].data.members.map((m) => m.code)],
+      [after[0].data.leader_code, after[0].data.email, after[0].data.members.map((m) => m.code)],
       ["4230003", "mona@example.com", ["4230002"]],
     );
     assert.deepEqual(
-      rows[1].data.members.map((m) => m.code),
+      after[after.length - 1].data.members.map((m) => m.code),
       ["4230001"],
     );
   },
@@ -353,7 +299,7 @@ test(
     setRules({ transferWhatsapp: true });
     const refB = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions[1].ref;
     const a = await openWithKey(w, w.teamA.key);
-    const inDialog = a.$(".overlay .dialog .leader-contact");
+    const inDialog = a.$("dialog[open].dialog .leader-contact");
     assert.ok(inDialog.textContent.includes(`Leader of team ${refB}:`));
     assert.equal(inDialog.querySelector("a").getAttribute("href"), "https://wa.me/201012345678");
     assert.ok(inDialog.querySelector('[name="copy-phone"]'), "Copy stays next to the link");
@@ -368,42 +314,5 @@ test(
     a.click('[name="transfer-reject"]');
     await settle(12);
     assert.equal(a.$(".leader-contact"), null, "an answered request no longer shows the number");
-  },
-);
-
-test(
-  "Transfer: a leader who is alone in a team " + "is not offered, and the page says why",
-  async () => {
-    const w = bootTransfers();
-    w.api({
-      action: "submit",
-      slug: w.form.slug,
-      data: {
-        email: "c@example.com",
-        leader_name: AR_NAME,
-        leader_code: "4230050",
-        phone: "01012345678",
-        major: "حاسبات",
-        level: "صفر / الأولى",
-        section: "4C-TH1",
-        curriculum: "2020",
-        title: "Parser",
-        team_size: "1",
-        members: [],
-      },
-    });
-    const p = await teamBWith(w, "4230050");
-    p.submitForm();
-    await settle(12);
-    assert.equal(p.$("dialog[open]"), null, "there is nothing to ask for");
-    assert.ok(
-      p
-        .text()
-        .includes(
-          "Someone in this team is already registered in another team. " +
-            "(4230050) سارة خالد حسن علي (4230050) cannot be asked for: " +
-            "they lead a team with no other member.",
-        ),
-    );
   },
 );

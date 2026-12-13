@@ -43,11 +43,9 @@
    * @return {{h: number, m: number}} Parsed parts.
    */
   function splitClock(hhmm) {
-    var m = /^(\d{1,2}):(\d{2})$/.exec(String(hhmm || "").trim());
-    if (!m) return { h: 0, m: 0 };
-    var hr = parseInt(m[1], 10);
-    var mn = parseInt(m[2], 10);
-    return { h: hr === 24 ? 0 : Math.min(24 - 1, Math.max(0, hr)), m: Math.min(60 - 1, mn) };
+    var mins = Rules.toMinutes(hhmm);
+    if (Number.isNaN(mins) || mins >= Rules.MINUTES_PER_DAY) return { h: 0, m: 0 };
+    return { h: Math.floor(mins / 60), m: mins % 60 };
   }
 
   /**

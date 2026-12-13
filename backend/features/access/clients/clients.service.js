@@ -1,43 +1,17 @@
 /**
- * Read-only access for instructors and clients through private links.
- * A link contains a random token; only its salted hash is stored, so a
- * leaked spreadsheet cannot be used to open anyone's view.
- *
- * A link can also need an access key: six digits the admin sends apart from
- * the link, so a link that is forwarded or leaked opens nothing on its own.
- * Only the salted hash of the key is stored, with a sealed copy only this
- * script can open so the admin can look a lost key up. Wrong keys lock the
- * link for a while. A link made before keys existed has none and opens as
- * before.
- *
- * A link can end on a date (`expires`); after it, the link and its key open
- * nothing until the admin moves the date.
- *
- * A link shows the warnings about small teams of its forms unless the admin
- * switches them off for it (`showSizeAlerts`). Links made before the switch
- * existed show them.
- *
- * A link names its forms by id, so renaming a form's link name does not take
- * the form away from it. Links saved with link names are read as ids and
- * stored as ids on their next save.
+ * Private links for instructors and clients: hashed tokens, optional six-digit
+ * sealed access keys, optional expiry dates, small-team alert switches, and
+ * form-id scoping (with legacy slug migration on read/save).
  */
 
 var ClientsService = (function () {
-  /** How many digits an access key has. */
   var KEY_DIGITS = Rules.accessKeyDigits();
-
-  /** How many hex digits of a fresh id an access key is made from. */
   var KEY_SOURCE_HEX_ = 10;
-
-  /** Hex is base sixteen. */
   var HEX_ = 16;
-
-  /** How many characters a link token has. */
   var TOKEN_LENGTH_ = 24;
 
   /**
    * Hashes the token of a link.
-   *
    * @param {string} token The token.
    * @return {string} The hash stored in the `tokenHash` column.
    */
@@ -47,7 +21,6 @@ var ClientsService = (function () {
 
   /**
    * Hashes the access key of a link.
-   *
    * @param {!Object} c The link.
    * @param {string} key The key.
    * @return {string} The hash stored in the `keyHash` column.
@@ -58,7 +31,6 @@ var ClientsService = (function () {
 
   /**
    * Makes the pad that seals the access key of a link.
-   *
    * @param {!Object} c The link.
    * @return {string} The pad, as hex digits.
    */
@@ -68,7 +40,6 @@ var ClientsService = (function () {
 
   /**
    * Gives a link an access key, or no key when it is empty.
-   *
    * @param {!Object} c The link, changed in place.
    * @param {string} key The key, or an empty string.
    */
@@ -79,7 +50,6 @@ var ClientsService = (function () {
 
   /**
    * Says whether a link has ended.
-   *
    * @param {!Object} c The link.
    * @return {boolean} True when its end date has passed.
    */
@@ -89,7 +59,6 @@ var ClientsService = (function () {
 
   /**
    * Reads an end date from the admin.
-   *
    * @param {*} value The date as sent.
    * @return {string} An ISO time, or empty for no end.
    * @throws {ApiError} `bad_date` when it is not a date.
@@ -104,7 +73,6 @@ var ClientsService = (function () {
 
   /**
    * Makes a random access key.
-   *
    * @return {string} KEY_DIGITS digits.
    */
   function newClientKey_() {
@@ -115,7 +83,6 @@ var ClientsService = (function () {
 
   /**
    * Makes a random link token.
-   *
    * @return {string} TOKEN_LENGTH_ hex digits.
    */
   function newToken_() {
@@ -124,7 +91,6 @@ var ClientsService = (function () {
 
   /**
    * Gives what the admin sees of a link: everything but its hashes.
-   *
    * @param {!Object} c The link.
    * @return {!Object} The view.
    */
@@ -147,6 +113,116 @@ var ClientsService = (function () {
   }
 
   /**
+   * Says whether a link names a form by its legacy slug rather than its id.
+   *
+   * @param {*} s A form reference stored on the link.
+   * @return {boolean} True for a legacy slug.
+   */
+  function named_(s) {
+    return s !== "*" && String(s).indexOf("_") === -1;
+  }
+
+  /**
+   * Resolves any legacy slug-named forms on client rows into form ids.
+   *
+   * @param {!Array<!Object>} clients Raw client rows.
+   * @return {!Array<!Object>} Client rows with form ids resolved.
+   */
+  function resolveClientForms_(clients) {
+    if (!clients.some((c) => c.forms.some(named_))) return clients;
+    var ids = Object.create(null);
+    FormsService.listForms().forEach((f) => {
+      ids[f.slug] = f.id;
+    });
+    return clients.map(function (c) {
+      if (!c.forms.some(named_)) return c;
+      var copy = Object.assign({}, c, { byName: true });
+      copy.forms = c.forms.map((s) => (named_(s) ? ids[s] : s)).filter(Boolean);
+      return copy;
+    });
+  }
+
+  /**
+   * Finds a raw client row by token hash without resolving sibling legacy slugs.
+   *
+   * @param {string} token The plaintext token from the request.
+   * @return {?Object} The matching raw client row, or null.
+   */
+  function findRawClient_(token) {
+    var h = token ? clientToken_(token) : "";
+    if (!h) return null;
+    return (
+      ClientsRepository.readClients().find(function (c) {
+        return c.tokenHash === h;
+      }) || null
+    );
+  }
+
+  /**
+   * Resolves any legacy slug-named forms on one client row into form ids.
+   *
+   * @param {!Object} client A client row.
+   * @return {!Object} The client with form ids resolved.
+   */
+  function resolveClient_(client) {
+    if (!client.forms.some(named_)) return client;
+    return resolveClientForms_([client])[0];
+  }
+
+  /**
+   * Reads every link with any legacy form slugs resolved to form ids.
+   *
+   * @param {boolean=} fresh True to bypass `SheetCache` and read live rows.
+   * @return {!Array<!Object>} The links.
+   */
+  function readClients_(fresh) {
+    return resolveClientForms_(ClientsRepository.readClients(fresh));
+  }
+
+  /**
+   * Stores ids in every link that still names its forms by slug. Run before a
+   * form's slug changes, inside `Lock.withLock`.
+   */
+  function keepClientForms_() {
+    readClients_(true).forEach(function (c) {
+      if (c.byName) ClientsRepository.saveClient(c);
+    });
+  }
+
+  /**
+   * Removes a deleted form from every private link and clears the client cache.
+   * Run inside `Lock.withLock`.
+   *
+   * @param {!Object} form The deleted form.
+   */
+  function forgetForm_(form) {
+    readClients_(true).forEach(function (c) {
+      if (c.forms.indexOf(form.id) === -1) return;
+      c.forms = c.forms.filter((s) => s !== form.id);
+      ClientsRepository.saveClient(c);
+    });
+    ClientsRepository.clearCache();
+  }
+
+  /**
+   * Changes one link inside the lock, on a fresh copy of its row, and saves it.
+   *
+   * @param {string} id The id of the link.
+   * @param {function(!Object): *} change Changes the link in place.
+   * @return {*} What `change` returns.
+   * @throws {ApiError} `client_not_found` when there is no such link.
+   */
+  function changeClient_(id, change) {
+    return Lock.withLock(function () {
+      var c = readClients_(true).find((x) => x.id === id);
+      if (!c) ApiError.fail("client_not_found", "That client does not exist.");
+      var out = change(c);
+      ClientsRepository.saveClient(c);
+      return out;
+    });
+  }
+
+  /**
    * Turns the forms the admin chose into form ids.
    *
    * @param {*} list Slugs or ids, or `*` for every form.
@@ -158,7 +234,7 @@ var ClientsService = (function () {
     if (!list.length) return [];
     if (list.indexOf("*") !== -1) return ["*"];
     var byKey = Object.create(null);
-    FormsRepository.readForms().forEach(function (f) {
+    FormsService.listForms().forEach(function (f) {
       byKey[f.slug] = f.id;
       byKey[f.id] = f.id;
     });
@@ -171,6 +247,12 @@ var ClientsService = (function () {
 
   return {
     KEY_DIGITS,
+    readClients: readClients_,
+    findRawClient: findRawClient_,
+    resolveClient: resolveClient_,
+    changeClient: changeClient_,
+    keepClientForms: keepClientForms_,
+    forgetForm: forgetForm_,
     clientToken: clientToken_,
     clientExpired: clientExpired_,
     clientKeyHash: clientKeyHash_,

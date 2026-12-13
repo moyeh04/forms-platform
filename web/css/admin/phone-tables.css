@@ -16,7 +16,7 @@
     padding: 10px 14px;
     background: var(--sheet);
     border: 1.5px solid var(--line);
-    border-radius: 4px;
+    border-radius: var(--radius-sm);
   }
   .data-table.cards td {
     display: flex;
@@ -49,39 +49,9 @@
   .data-table.cards td:last-child {
     margin-top: 6px;
   }
-  .dialog-actions {
-    flex-wrap: wrap;
-  }
-  .dialog-actions .btn {
-    flex: 1 1 auto;
-    white-space: nowrap;
-    justify-content: center;
-  }
   .data-table.cards .actions .btn {
     flex: 1 1 auto;
     justify-content: center;
-  }
-}
-
-@media print {
-  .admin-bar,
-  .toolbar,
-  .savebar,
-  .block-side .actions,
-  .no-print {
-    display: none;
-  }
-  .block {
-    break-inside: avoid;
-    box-shadow: none;
-    border-color: var(--print-line);
-  }
-  .block-head,
-  .day-head {
-    background: var(--print-band);
-  }
-  .block-actions {
-    display: none;
   }
 }
 

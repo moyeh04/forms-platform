@@ -254,7 +254,7 @@
     if (CLOSED_STATES[code]) return onClosed(code);
     S.banner = {
       kind: "err",
-      text: App.i18n.err({ error: code }) || e.message,
+      text: App.i18n.err(e) || e.message,
     };
     P.render();
   }

@@ -10,7 +10,6 @@
   var ui = App.ui;
   var h = ui.h;
   var icon = ui.icon;
-  var toast = ui.toast;
 
   /**
    * Fetches the key of a submission and shows it with a copy button.
@@ -33,8 +32,8 @@
         {
           type: "button",
           class: "btn btn-quiet sm",
-          onclick: async function () {
-            toast((await ui.copyText(k.key)) ? "Key copied" : "Could not copy", "ok");
+          onclick: function () {
+            void A.copyToast(k.key, "Key copied");
           },
         },
         icon("copy", A.ICON_SIZE.MENU),

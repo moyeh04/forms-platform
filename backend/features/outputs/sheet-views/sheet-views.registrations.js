@@ -44,7 +44,7 @@ var SheetViewsRegistrations = (function () {
     if (ga !== gb) return ga < gb ? -1 : 1;
     var sa = parseInt(a.data.section, DECIMAL_) || 0;
     var sb = parseInt(b.data.section, DECIMAL_) || 0;
-    return sa - sb || SheetViewsBuilder.byCreated(a, b);
+    return sa - sb || Time.byCreated(a, b);
   }
 
   /**
@@ -108,7 +108,7 @@ var SheetViewsRegistrations = (function () {
       "Timetable",
       "Review",
     ]);
-    SheetViewsLayout.setWidths(sh, WIDTHS_);
+    SheetStyle.setWidths(sh, WIDTHS_);
     var rows = ResponsesRepository.readResponses(form).sort(byGroup_);
     if (!rows.length) {
       SheetViewsLayout.emptyView(sh, COLS_, "No registrations yet.");
@@ -117,12 +117,14 @@ var SheetViewsRegistrations = (function () {
     var out = registrationRows_(form, rows);
     var first = SheetViewsLayout.FIRST_ROW;
     SheetViewsLayout.writeRows(sh, out.values, out.shades);
-    if (rows.some((r) => !!r.link)) {
-      var formulas = rows.map(function (r) {
-        return [r.link ? SheetViewsLayout.hyperlink(r.link, "Open") : ""];
-      });
-      sh.getRange(first, LINK_COL_, rows.length, 1).setFormulas(formulas);
-    }
+    SheetViewsLayout.writeLinks(
+      sh,
+      first,
+      LINK_COL_,
+      rows.map(function (r) {
+        return r.link ? SheetViewsLayout.linkFormula(r.link, "Open") : "";
+      }),
+    );
     sh.getRange(first, 2, rows.length, 1).setFontWeight("bold");
     sh.setRowHeights(first, rows.length, ROW_PX_);
     SheetViewsLayout.frameBlocks(sh, { cols: COLS_, first: first, last: rows.length + 1 }, []);

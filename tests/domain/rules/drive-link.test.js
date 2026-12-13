@@ -21,6 +21,21 @@ test("Drive links: files, folders and slides; other hosts refused", () => {
     "link_kind",
   );
   assert.equal(R.validateDriveLink("not a link").error, "invalid_link");
+  assert.equal(
+    R.parseDriveLink(`http://drive.google.com/file/d/${id}/view`).ok,
+    false,
+    "http scheme is refused",
+  );
+  assert.equal(
+    R.parseDriveLink(`https://drive.google.com/file/d/${id}/view?x=1\n2`).ok,
+    false,
+    "control characters are refused",
+  );
+  assert.equal(
+    R.parseDriveLink(`https://drive.google.com/file/d/${id}/view extra`).ok,
+    false,
+    "embedded whitespace is refused",
+  );
 });
 
 test("Folder names: no spaces, three parts, ending with the subject", () => {

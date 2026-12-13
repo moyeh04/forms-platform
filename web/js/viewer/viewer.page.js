@@ -1,8 +1,4 @@
-/**
- * The page behind a private instructor or client link.
- * Read-only: no PIN, no Google account. The admin chooses the forms and the
- * columns that appear here, and can turn the link off at any time.
- */
+/** Private instructor/client viewer page (read-only; no PIN or Google account). */
 (function (App) {
   "use strict";
 
@@ -12,16 +8,93 @@
   var h = ui.h;
   var toast = ui.toast;
 
+  var MS_PER_SECOND = 1000;
+  var TWO_DIGITS = "00";
+  var CLOCK_RE = /\d\d:\d\d:\d\d/;
+  var lockState = { endMs: 0, template: "", expiredText: "", currentText: "", timer: 0 };
+
+  /**
+   * Formats whole seconds as `HH:mm:ss`.
+   * @param {number} seconds Remaining seconds.
+   * @return {string} Clock text such as `00:10:00`.
+   */
+  function clockText(seconds) {
+    var s = Math.max(0, Math.floor(seconds));
+    var m = Math.floor(s / 60);
+    return [Math.floor(m / 60), m % 60, s % 60].map((n) => (TWO_DIGITS + n).slice(-2)).join(":");
+  }
+
+  /**
+   * Stops any active lockout countdown timer and optionally clears lock state.
+   * @param {boolean=} reset True to also clear stored deadline and template.
+   */
+  function stopCountdown(reset) {
+    if (lockState.timer) clearTimeout(lockState.timer);
+    lockState.timer = 0;
+    if (reset)
+      Object.assign(lockState, { endMs: 0, template: "", expiredText: "", currentText: "" });
+  }
+
+  /**
+   * Replaces or appends the live remaining clock text in a lockout message.
+   * @param {string} template The base message.
+   * @param {number} left Remaining seconds.
+   * @return {string} Message with current remaining time.
+   */
+  function withRemaining(template, left) {
+    var clock = clockText(left);
+    return CLOCK_RE.test(template)
+      ? template.replace(CLOCK_RE, clock)
+      : template + " (" + clock + ")";
+  }
+
+  /**
+   * Writes an error message into viewer state and the mounted alert node.
+   * @param {!Element} node The text node to update.
+   * @param {string} text The message to show.
+   */
+  function writeLockText(node, text) {
+    if (S.askKey) S.keyError = text;
+    else S.error = text;
+    node.textContent = text;
+  }
+
+  /**
+   * Binds a 1-second countdown to an element when a lockout is active.
+   * @param {?Element} node The text node to update.
+   */
+  function bindCountdown(node) {
+    stopCountdown(false);
+    if (!node || !lockState.endMs || !lockState.template) return;
+    if ((S.askKey ? S.keyError : S.error) !== lockState.currentText) {
+      stopCountdown(true);
+      return;
+    }
+    /** Updates the countdown text and schedules the next tick while mounted. */
+    function tick() {
+      var left = Math.max(0, Math.ceil((lockState.endMs - Date.now()) / MS_PER_SECOND));
+      if (left === 0) {
+        writeLockText(node, lockState.expiredText || "You can try again now.");
+        stopCountdown(true);
+        return;
+      }
+      var text = withRemaining(lockState.template, left);
+      lockState.currentText = text;
+      writeLockText(node, text);
+      lockState.timer = node.isConnected ? setTimeout(tick, MS_PER_SECOND) : 0;
+    }
+    if (lockState.endMs <= Date.now()) tick();
+    else lockState.timer = setTimeout(tick, MS_PER_SECOND);
+  }
+
   /**
    * Opens the link in the address.
-   *
    * @return {!Promise} Settles once the page is drawn.
    */
   V.start = async function () {
+    stopCountdown(true);
     V.clearSession();
-    S.error = "";
-    S.askKey = false;
-    S.keyError = "";
+    Object.assign(S, { error: "", askKey: false, keyError: "" });
     var p = V.params();
     S.token = p.t;
     S.slug = p.f;
@@ -33,20 +106,14 @@
     await V.open();
   };
 
-  /**
-   * Keeps the form in the address when the link shows it, or else picks
-   * the first form of the link.
-   */
+  /** Keeps the form in the address when the link shows it, or picks the first. */
   function pickForm() {
-    var known = S.me.forms.some(function (f) {
-      return f.slug === S.slug;
-    });
-    if (!known) S.slug = S.me.forms[0] ? S.me.forms[0].slug : "";
+    if (!S.me.forms.some((f) => f.slug === S.slug))
+      S.slug = S.me.forms[0] ? S.me.forms[0].slug : "";
   }
 
   /**
    * Says whether an error means the link or access key is no longer allowed.
-   *
    * @param {?Error} e The error.
    * @return {boolean} True when access was revoked or forbidden.
    */
@@ -55,31 +122,40 @@
   }
 
   /**
-   * Takes a refused open: a link that needs its key, or a right one, asks
-   * for it; any other reason shows the link cannot be opened.
-   *
+   * Takes a refused open: asks for a key or shows why the link cannot open.
    * @param {!Error} e Why it was refused.
    */
   function refused(e) {
+    stopCountdown(true);
     V.clearSession();
+    var secs = Number(e?.details?.seconds) || 0;
+    var msg = secs > 0 ? withRemaining(e.message, secs) : e.message;
+    if (secs > 0) {
+      Object.assign(lockState, {
+        endMs: Date.now() + secs * MS_PER_SECOND,
+        template: msg,
+        currentText: msg,
+        expiredText:
+          e.code === "key_locked"
+            ? "Too many wrong keys. You can try again now."
+            : "Too many tries. You can try again now.",
+      });
+    }
     if (V.KEY_ERRORS.indexOf(e.code) === -1) {
-      S.error = e.message;
+      S.error = msg;
       return;
     }
-    // A stored key that stopped working (a new key was made) is forgotten.
     V.storeKey("");
-    S.key = "";
-    S.askKey = true;
-    S.keyError = e.code === "key_needed" ? "" : e.message;
+    Object.assign(S, { key: "", askKey: true, keyError: e.code === "key_needed" ? "" : msg });
   }
 
   /**
    * Applies the viewer profile once authenticated and picks the active form.
-   *
    * @param {!Object} me `{client, forms}`.
    * @param {string=} slug Optional server-selected slug.
    */
   function acceptProfile(me, slug) {
+    stopCountdown(true);
     S.me = me;
     S.askKey = false;
     S.keyError = "";
@@ -90,7 +166,6 @@
 
   /**
    * Fallback open path when the backend does not expose `viewer.open`.
-   *
    * @param {number} seq The load sequence at open start.
    * @return {!Promise<boolean>} False when superseded by a newer load.
    */
@@ -102,9 +177,7 @@
   }
 
   /**
-   * Boots via a single `viewer.open` call, falling back to `viewer.me` plus
-   * `viewer.data("all")` when the backend does not expose `viewer.open`.
-   *
+   * Boots via `viewer.open`, falling back to `viewer.me` + `viewer.data`.
    * @return {!Promise} Settles once the page is drawn.
    */
   V.open = async function () {
@@ -129,9 +202,7 @@
   };
 
   /**
-   * Loads the open form again (or uses cached data unless `force` is true)
-   * and draws the page.
-   *
+   * Loads the open form again (or uses cached data unless `force`) and draws.
    * @param {string=} msg What to say once it is loaded.
    * @param {boolean=} force True to force a network fetch.
    * @return {!Promise} Settles once the page is drawn.
@@ -149,9 +220,7 @@
   };
 
   /**
-   * Draws the bar at the top: the form, its metadata, who the link is and
-   * the theme switch.
-   *
+   * Draws the top bar: form title, metadata, viewer name, and theme switch.
    * @param {?Object} d The data of the open form.
    * @return {!Element} The bar.
    */
@@ -161,15 +230,13 @@
       { class: "admin-bar" },
       h("h1", null, d ? d.form.title : "Registrations"),
       d &&
-        FormMetadata.display(d.form).map(function (item) {
-          return h(
+        FormMetadata.display(d.form).map((item) =>
+          h(
             "span",
-            {
-              class: "tag-sm" + (item.variant === "subject" ? " tag-subject" : ""),
-            },
+            { class: "tag-sm" + (item.variant === "subject" ? " tag-subject" : "") },
             item.value,
-          );
-        }),
+          ),
+        ),
       h("span", { class: "muted-note" }, "Viewing as " + S.me.client.name),
       ui.themeButton(),
     );
@@ -179,30 +246,34 @@
   V.paintBody = function () {
     if (V.resetPrint) V.resetPrint();
     var body = document.getElementById("body");
-    if (!body) return;
-    ui.clear(body);
     var d = S.data;
-    var node =
+    if (!body || !d) return;
+    ui.clear(body);
+    body.appendChild(
       d.kind === "reservation"
         ? V.bookings(d)
         : d.kind === "team"
           ? V.teams(d)
-          : V.registrations(d);
-    body.appendChild(node);
+          : V.registrations(d),
+    );
   };
 
   /** Draws the page: the reason the link cannot open, its key, or a form. */
   V.render = function () {
+    stopCountdown();
     if (V.resetPrint) V.resetPrint();
     var root = document.getElementById("app");
     var el;
     ui.clear(root);
     if (S.error) {
-      root.appendChild(V.closedView(S.error));
+      var closed = V.closedView(S.error);
+      root.appendChild(closed);
+      bindCountdown(closed.querySelector("p"));
       return;
     }
     if (S.askKey) {
       root.appendChild(V.keyView());
+      bindCountdown(document.getElementById("access-key-err"));
       el = document.getElementById("access-key");
       if (el) el.focus();
       return;

@@ -30,17 +30,38 @@
   /** The parts before the subject: the leader's name and the project. */
   var MIN_HEAD_PARTS = 2;
 
+  /** ASCII space boundary; character codes below this are control characters. */
+  var CONTROL_CHAR_END = 32;
+
+  /** ASCII DEL character code. */
+  var DEL_CHAR_CODE = 127;
+
+  /**
+   * Says whether a trimmed URL contains whitespace or ASCII control characters.
+   *
+   * @param {string} s The string to inspect.
+   * @return {boolean} True when whitespace or control chars are present.
+   */
+  function hasBadUrlChars(s) {
+    if (/\s/.test(s)) return true;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < CONTROL_CHAR_END || c === DEL_CHAR_CODE) return true;
+    }
+    return false;
+  }
+
   /**
    * Reads a Drive or Docs link.
    *
    * @param {*} url The link.
    * @return {!Object} `{ok: true, id, kind, url}`, or `{ok: false}` when it
-   *     is not a Drive or Docs link to a file or folder.
+   *     is not an HTTPS Drive or Docs link to a file or folder.
    */
   function parseDriveLink(url) {
     var u = String(url == null ? "" : url).trim();
-    if (!/^https?:\/\//i.test(u)) return { ok: false };
-    var host = (u.match(/^https?:\/\/([^/?#]+)/i) || [])[1] || "";
+    if (!/^https:\/\//i.test(u) || hasBadUrlChars(u)) return { ok: false };
+    var host = (u.match(/^https:\/\/([^/?#]+)/i) || [])[1] || "";
     if (DRIVE_HOSTS.indexOf(host.toLowerCase()) === -1) return { ok: false };
     var found = { ok: false };
     LINK_KINDS.some(function (k) {

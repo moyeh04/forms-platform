@@ -31,7 +31,7 @@
           return h(
             "div",
             null,
-            R.bdi(m.name),
+            ui.bdi(m.name),
             " ",
             h("span", { class: "mono" }, m.code),
             " ",
@@ -42,9 +42,12 @@
     }
     if (f.type === "slot") return R.slotText(form, v);
     if (f.type === "drive_link") {
-      return h("a", { href: v, target: "_blank", rel: "noopener" }, "Open link");
+      var href = ui.safeHref(v);
+      return href
+        ? h("a", { href: href, target: "_blank", rel: "noopener noreferrer" }, "Open link")
+        : String(v || "");
     }
-    if (f.type === "arabic_name") return R.bdi(v);
+    if (f.type === "arabic_name") return ui.bdi(v);
     return String(v);
   }
 
@@ -62,6 +65,46 @@
       return true;
     }
     return v === undefined || v === "" || (Array.isArray(v) && !v.length);
+  }
+
+  /**
+   * Draws inherited parent registration details (reference, Drive link, and
+   * teammates) that are not already shown by the booking form's own questions.
+   *
+   * @param {!Object} form The form.
+   * @param {!Object} s The submission.
+   * @param {!Array<!Element>} rows Output definition-list nodes, mutated.
+   */
+  function inheritedRows(form, s, rows) {
+    if (s.parentRef) {
+      rows.push(h("dt", null, "Parent registration"), h("dd", { class: "mono" }, s.parentRef));
+    }
+    var hasLinkField = (form.fields || []).some(function (f) {
+      return f.type === "drive_link" && !!s.data[f.id];
+    });
+    var extHref = ui.safeHref(s.link);
+    if (extHref && !hasLinkField) {
+      rows.push(
+        h("dt", null, "Project link"),
+        h(
+          "dd",
+          null,
+          h("a", { href: extHref, target: "_blank", rel: "noopener noreferrer" }, "Open link"),
+        ),
+      );
+    }
+    var mates = (s.teamMembers || []).filter(function (m) {
+      return !m.leader;
+    });
+    var showedMembers = (form.fields || []).some(function (f) {
+      return f.type === "members" && !skipped(form, f, s.data[f.id]);
+    });
+    if (mates.length && !showedMembers) {
+      rows.push(
+        h("dt", null, "Team members"),
+        h("dd", null, answerNode(form, { type: "members" }, mates)),
+      );
+    }
   }
 
   /**
@@ -83,6 +126,7 @@
       if (skipped(form, f, v)) return;
       rows.push(h("dt", null, f.label.en), h("dd", null, answerNode(form, f, v)));
     });
+    inheritedRows(form, s, rows);
     return rows;
   }
 
@@ -164,18 +208,25 @@
       return h("div", { class: "row" }, A.field(st.label.en, R.reviewSelect(form, s, st, cb)));
     });
     var body = h("div", { class: "detail" }, h("dl", null, rows), steps);
-    A.modal("Registration " + s.ref, body, [
-      {
-        text: "Reset key",
-        kind: "quiet",
-        onclick: resetKey.bind(null, form, s, key),
-      },
-      {
-        text: "Delete",
-        kind: "danger",
-        onclick: remove.bind(null, form, s, page),
-      },
-      { text: "Close", kind: "quiet" },
-    ]);
+    A.modal(
+      "Registration " + s.ref,
+      body,
+      [
+        {
+          text: "Reset key",
+          kind: "quiet",
+          lead: true,
+          onclick: resetKey.bind(null, form, s, key),
+        },
+        {
+          text: "Delete",
+          kind: "danger",
+          lead: true,
+          onclick: remove.bind(null, form, s, page),
+        },
+        { text: "Close", kind: "quiet" },
+      ],
+      { size: "md" },
+    );
   };
 })(window.App);

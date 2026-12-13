@@ -7,6 +7,19 @@ var ResponsesNotify = (function () {
   /** The length of a date at the start of an ISO instant: `yyyy-MM-dd`. */
   var ISO_DATE_LENGTH_ = 10;
 
+  /** Cross-feature hooks wired at startup in `backend/routes.js`. */
+  var hooks_ = { linkedBookings: null };
+
+  /**
+   * Wires cross-feature read hooks once at startup.
+   *
+   * @param {{linkedBookings: (function(!Object): !Array<!Object>|undefined)}} hooks
+   *     Hook callbacks.
+   */
+  function configure_(hooks) {
+    Object.assign(hooks_, hooks || {});
+  }
+
   /**
    * Gives the address of a form on the website.
    *
@@ -65,7 +78,7 @@ var ResponsesNotify = (function () {
     try {
       to = Rules.valueByRole(form, data, "email");
       if (n.confirmEmail !== false && to) {
-        MailApp.sendEmail({
+        Mailer.send({
           to: to,
           subject: "[" + form.title + "] Registration received - " + result.ref,
           body: confirmationBody_(form, result),
@@ -73,7 +86,7 @@ var ResponsesNotify = (function () {
         sent = true;
       }
       if (n.alertEmail)
-        MailApp.sendEmail({
+        Mailer.send({
           to: n.alertEmail,
           subject: "[" + form.title + "] New submission " + result.ref,
           body: "A new submission arrived: " + result.ref,
@@ -92,14 +105,32 @@ var ResponsesNotify = (function () {
    */
   function afterChange_(form) {
     try {
-      SheetViewsScheduler.refreshViews(form);
+      Triggers.scheduleDirtyView(form.id);
     } catch (e) {
       Logger.log("Views not marked: " + e.message);
     }
   }
 
+  /**
+   * Marks the sheet views of non-draft child key-booking reservations dirty
+   * when a parent registration changes. Call outside `Lock.withLock`.
+   *
+   * @param {!Object} form The parent registration form.
+   * @param {?Object<string, boolean>=} skipIds Optional child form ids already notified.
+   */
+  function afterSourceChange_(form, skipIds) {
+    if (form.type === FormType.RESERVATION || !hooks_.linkedBookings) return;
+    hooks_.linkedBookings(form).forEach(function (child) {
+      if (child.status !== FormStatus.DRAFT && !(skipIds && skipIds[child.id])) {
+        afterChange_(child);
+      }
+    });
+  }
+
   return {
+    configure: configure_,
     afterChange: afterChange_,
+    afterSourceChange: afterSourceChange_,
     sendConfirmation: sendConfirmation_,
     siteLink: siteLink_,
   };

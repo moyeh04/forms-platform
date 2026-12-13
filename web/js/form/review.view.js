@@ -29,17 +29,6 @@
   }
 
   /**
-   * Says whether an answer is empty.
-   *
-   * @param {*} value The answer.
-   * @return {boolean} True for nothing, '' or an empty list.
-   */
-  function isEmpty(value) {
-    if (value === undefined || value === null || value === "") return true;
-    return Array.isArray(value) && !value.length;
-  }
-
-  /**
    * Writes a booked slot. A day and a time keep their order inside an
    * Arabic page.
    *
@@ -70,7 +59,7 @@
         return h(
           "li",
           { class: "person" },
-          h("bdi", null, m.name || ""),
+          App.ui.bdi(m.name || ""),
           m.code ? h("span", { class: "code" }, m.code) : null,
         );
       }),
@@ -87,7 +76,7 @@
    * @return {*} Text or a node; '-' when there is no answer.
    */
   function displayValue(field, value) {
-    if (isEmpty(value)) return "-";
+    if (Rules.isEmpty(value)) return "-";
     switch (field.type) {
       case "select":
         return optionLabel(field, value);
@@ -115,7 +104,7 @@
       "ul",
       { class: "plain" },
       mates.map(function (n) {
-        return h("li", { class: "person" }, h("bdi", null, n));
+        return h("li", { class: "person" }, App.ui.bdi(n));
       }),
     );
   }

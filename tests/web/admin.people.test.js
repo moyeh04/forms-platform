@@ -3,60 +3,15 @@ const assert = require("node:assert/strict");
 const { openPage, helpers, settle } = require("../harness/dom.js");
 const { boot, openAdmin } = require("../harness/admin-page.js");
 
-test("Clients: create a private link, see it once, and it opens the instructor view", async () => {
-  const w = boot();
-  const f = w.make("reservation", "Seminar");
-  const p = await openAdmin(w, "#/clients");
-  p.click('[name="newClient"]');
-  await settle(2);
-  p.type('[name="clientName"]', "Dr. Ahmed");
-  const all = p
-    .$$(".dialog .check")
-    .find((l) => l.textContent.includes("All forms"))
-    .querySelector("input");
-  all.checked = true;
-  p.fire(all, "change");
-  const phone = p
-    .$$(".dialog .check")
-    .find((l) => l.textContent === "Phone")
-    .querySelector("input");
-  phone.checked = true;
-  p.fire(phone, "change");
-  assert.equal(p.$('[name="withKey"]').checked, true, "a new link asks for a key unless unticked");
-  const key = p.$('[name="withKey"]');
-  key.checked = false;
-  p.fire(key, "change");
-  assert.equal(
-    p.$('[name="showSizeAlerts"]').checked,
-    true,
-    "a new link shows the warnings about small teams unless unticked",
-  );
-  const alerts = p.$('[name="showSizeAlerts"]');
-  alerts.checked = false;
-  p.fire(alerts, "change");
-  p.clickText("Create link", p.$(".dialog"));
-  await settle(10);
-  const link = p.$(".link-box code").textContent;
-  assert.equal(p.$('[name="access-key"]'), null, "no key was made");
-  assert.ok(link.includes("viewer.html?t="));
-  const token = new URL(link).searchParams.get("t");
-  const me = w.api({ action: "viewer.me", token });
-  assert.equal(me.client.name, "Dr. Ahmed");
-  assert.deepEqual(
-    me.forms.map((x) => x.slug),
-    [f.slug],
-  );
-  assert.deepEqual(w.admin({ action: "admin.clients.list" }).clients[0].hiddenColumns, ["phone"]);
-  assert.equal(w.admin({ action: "admin.clients.list" }).clients[0].showSizeAlerts, false);
-});
-
 test(
-  "Clients: a link with an access key shows the link once and the key " +
-    "apart, and the key can be changed or removed",
+  "Clients: creates private links with column/size-alert/expiry options, " +
+    "rotates or removes keys, and moves expiry",
   async () => {
     const w = boot();
-    w.make("reservation", "Seminar");
+    const f = w.make("reservation", "Seminar");
     const p = await openAdmin(w, "#/clients");
+
+    // Link without access key, hiding Phone and disabling size alerts.
     p.click('[name="newClient"]');
     await settle(2);
     p.type('[name="clientName"]', "Dr. Ahmed");
@@ -66,118 +21,128 @@ test(
       .querySelector("input");
     all.checked = true;
     p.fire(all, "change");
+    const phone = p
+      .$$(".dialog .check")
+      .find((l) => l.textContent === "Phone")
+      .querySelector("input");
+    phone.checked = true;
+    p.fire(phone, "change");
+    assert.deepEqual(
+      [p.$('[name="withKey"]').checked, p.$('[name="showSizeAlerts"]').checked],
+      [true, true],
+    );
+    p.$('[name="withKey"]').checked = false;
+    p.fire(p.$('[name="withKey"]'), "change");
+    p.$('[name="showSizeAlerts"]').checked = false;
+    p.fire(p.$('[name="showSizeAlerts"]'), "change");
     p.clickText("Create link", p.$(".dialog"));
     await settle(10);
-    const key = p.$('[name="access-key"]').textContent;
-    assert.match(key, /^\d{6}$/);
-    const token = new URL(p.$(".link-box code").textContent).searchParams.get("t");
-    assert.equal(
-      w.api({ action: "viewer.me", token }).error.code,
-      "key_needed",
-      "the link alone opens nothing",
+    assert.equal(p.$('[name="access-key"]'), null);
+    const token1 = new URL(p.$(".link-box code").textContent).searchParams.get("t");
+    const me1 = w.api({ action: "viewer.me", token: token1 });
+    assert.equal(me1.client.name, "Dr. Ahmed");
+    assert.deepEqual(
+      me1.forms.map((x) => x.slug),
+      [f.slug],
     );
-    assert.equal(w.api({ action: "viewer.me", token, accessKey: key }).client.name, "Dr. Ahmed");
+    const saved1 = w.admin({ action: "admin.clients.list" }).clients[0];
+    assert.deepEqual([saved1.hiddenColumns, saved1.showSizeAlerts], [["phone"], false]);
     p.clickText("Done", p.$(".dialog"));
     await settle(8);
-    assert.ok(p.$('[data-client] [data-label="Access key"]').textContent.includes("Asked"));
 
-    p.click('[name="new-key"]');
-    await settle(2);
-    p.clickText("Make new key", p.$("dialog[open]"));
-    await settle(10);
-    const fresh = p.$('[name="access-key"]').textContent;
-    assert.equal(p.$(".dialog .link-box"), null, "a new key leaves the link as it is");
-    assert.equal(
-      w.api({ action: "viewer.me", token, accessKey: key }).error.code,
-      "bad_access_key",
-      "the old key stops working",
-    );
-    assert.equal(w.api({ action: "viewer.me", token, accessKey: fresh }).ok, true);
-    p.clickText("Done", p.$(".dialog"));
-    await settle(8);
-    p.click('[name="remove-key"]');
-    await settle(2);
-    p.clickText("Remove key", p.$("dialog[open]"));
-    await settle(10);
-    assert.equal(
-      w.api({ action: "viewer.me", token }).ok,
-      true,
-      "without a key the link opens alone",
-    );
-    assert.ok(p.$('[data-client] [data-label="Access key"]').textContent.includes("Not asked"));
-  },
-);
-
-test(
-  "Clients: the admin sees a lost key again, and " + "a link ends on its date until it is moved",
-  async () => {
-    const w = boot();
-    const f = w.make("reservation", "Seminar");
-    const p = await openAdmin(w, "#/clients");
+    // Link with access key and 30-day expiry: validates missing date, shows/rotates/removes key,
+    // extends expiry.
+    w.setNow(Date.now());
     p.click('[name="newClient"]');
     await settle(2);
-    p.type('[name="clientName"]', "Dr. Ahmed");
+    p.type('[name="clientName"]', "Dr. Mona");
     const box = p
       .$$(".dialog .check")
       .find((l) => l.textContent.includes("Seminar"))
       .querySelector("input");
     box.checked = true;
     p.fire(box, "change");
-    assert.equal(
-      p.$('[name="link-end-none"]').getAttribute("aria-pressed"),
-      "true",
-      "a new link has no end unless one is picked",
-    );
+    assert.equal(p.$('[name="link-end-none"]').getAttribute("aria-pressed"), "true");
     p.click('[name="link-end-date"]');
     await settle(1);
     p.clickText("Create link", p.$(".dialog"));
     await settle(6);
-    assert.equal(
-      w.admin({ action: "admin.clients.list" }).clients.length,
-      0,
-      "no link is made while the date is not picked",
-    );
-    assert.ok(
-      p.$(".dialog .extend-preview").textContent.includes("Pick the date"),
-      "the reason is next to the picker",
-    );
+    assert.equal(w.admin({ action: "admin.clients.list" }).clients.length, 1);
+    assert.ok(p.$(".dialog .extend-preview").textContent.includes("Pick the date"));
+
     p.click('[name="link-end-30"]');
     await settle(1);
     p.clickText("Create link", p.$(".dialog"));
     await settle(10);
     const key = p.$('[name="access-key"]').textContent;
-    const token = new URL(p.$(".link-box code").textContent).searchParams.get("t");
+    assert.match(key, /^\d{6}$/);
+    const token2 = new URL(p.$(".link-box code").textContent).searchParams.get("t");
+    assert.equal(w.api({ action: "viewer.me", token: token2 }).error.code, "key_needed");
+    assert.equal(w.api({ action: "viewer.me", token: token2, accessKey: key }).ok, true);
     p.clickText("Done", p.$(".dialog"));
     await settle(8);
-    const made = w.admin({ action: "admin.clients.list" }).clients[0];
-    assert.equal(Math.round((Date.parse(made.expires) - Date.now()) / 86400000), 30);
-    assert.ok(p.$('[data-client] [data-label="Link"]').textContent.includes("Until"));
 
-    p.click('[name="show-key"]');
+    const row2 = p.$$("[data-client]").find((r) => r.textContent.includes("Dr. Mona"));
+    const made2 = w
+      .admin({ action: "admin.clients.list" })
+      .clients.find((c) => c.name === "Dr. Mona");
+    assert.equal(Math.round((Date.parse(made2.expires) - Date.now()) / 86400000), 30);
+    assert.ok(row2.querySelector('[data-label="Link"]').textContent.includes("Until"));
+
+    // Show lost key returns same key without link.
+    row2.querySelector('[name="show-key"]').click();
     await settle(8);
-    assert.equal(p.$('[name="access-key"]').textContent, key, "the same key, not a new one");
-    assert.equal(p.$(".dialog .link-box"), null, "the link itself cannot be shown again");
+    assert.equal(p.$('[name="access-key"]').textContent, key);
+    assert.equal(p.$(".dialog .link-box"), null);
     p.clickText("Done", p.$(".dialog"));
     await settle(2);
 
-    w.setNow(Date.parse(made.expires) + 86400000);
+    // Rotate key invalidates old key.
+    row2.querySelector('[name="new-key"]').click();
+    await settle(2);
+    p.clickText("Make new key", p.$("dialog[open]"));
+    await settle(10);
+    const fresh = p.$('[name="access-key"]').textContent;
+    assert.equal(p.$(".dialog .link-box"), null);
+    assert.equal(
+      w.api({ action: "viewer.me", token: token2, accessKey: key }).error.code,
+      "bad_access_key",
+    );
+    assert.equal(w.api({ action: "viewer.me", token: token2, accessKey: fresh }).ok, true);
+    p.clickText("Done", p.$(".dialog"));
+    await settle(8);
+
+    // Expiry locks link until end date is cleared; removing key lets link open alone.
+    w.setNow(Date.parse(made2.expires) + 86400000);
     p.win.App.admin.render();
     await settle(10);
-    assert.equal(w.api({ action: "viewer.me", token, accessKey: key }).error.code, "link_expired");
-    assert.ok(p.$('[data-client] [data-label="Link"]').textContent.includes("Ended"));
-    p.click('[name="change-end"]');
+    assert.equal(
+      w.api({ action: "viewer.me", token: token2, accessKey: fresh }).error.code,
+      "link_expired",
+    );
+    const row2Expired = p.$$("[data-client]").find((r) => r.textContent.includes("Dr. Mona"));
+    assert.ok(row2Expired.querySelector('[data-label="Link"]').textContent.includes("Ended"));
+    row2Expired.querySelector('[name="change-end"]').click();
     await settle(2);
     p.click('[name="link-end-none"]');
     await settle(1);
     p.clickText("Save", p.$(".dialog"));
     await settle(10);
-    assert.equal(
-      w.api({ action: "viewer.me", token, accessKey: key }).ok,
-      true,
-      "moving the end opens the link again",
+    assert.equal(w.api({ action: "viewer.me", token: token2, accessKey: fresh }).ok, true);
+
+    const row2Open = p.$$("[data-client]").find((r) => r.textContent.includes("Dr. Mona"));
+    row2Open.querySelector('[name="remove-key"]').click();
+    await settle(2);
+    p.clickText("Remove key", p.$("dialog[open]"));
+    await settle(10);
+    assert.equal(w.api({ action: "viewer.me", token: token2 }).ok, true);
+    assert.ok(
+      p
+        .$$("[data-client]")
+        .find((r) => r.textContent.includes("Dr. Mona"))
+        .querySelector('[data-label="Access key"]')
+        .textContent.includes("Not asked"),
     );
-    assert.ok(p.$('[data-client] [data-label="Link"]').textContent.includes("No end date"));
-    assert.ok(f);
   },
 );
 

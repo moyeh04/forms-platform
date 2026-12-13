@@ -124,7 +124,7 @@ var DownloadsTeam = (function () {
    * @return {boolean} False when the budget is spent.
    */
   function saveFile_(s, id, base) {
-    var file = DriveApp.getFileById(id);
+    var file = Drive.getFileById(id);
     var exported = DownloadsFiles.EXPORTS[String(file.getMimeType())];
     var own = String(file.getName()).match(OWN_EXT_);
     var ext = "";
@@ -178,7 +178,7 @@ var DownloadsTeam = (function () {
    * @return {boolean} False when the budget is spent.
    */
   function saveFolder_(s, id, base) {
-    var queue = [{ folder: DriveApp.getFolderById(id), rel: "" }];
+    var queue = [{ folder: Drive.getFolderById(id), rel: "" }];
     var done = true;
     while (queue.length && done) {
       done = saveFolderFiles_(s, queue, queue.shift(), base);

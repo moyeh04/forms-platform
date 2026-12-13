@@ -63,8 +63,21 @@ var Time = (function () {
       .join(":");
   }
 
+  /**
+   * Sorts records by when they were created, oldest first.
+   *
+   * @param {{created: string}} a One record.
+   * @param {{created: string}} b Another.
+   * @return {number} -1, 0 or 1.
+   */
+  function byCreated_(a, b) {
+    if (a.created < b.created) return -1;
+    return a.created > b.created ? 1 : 0;
+  }
+
   return {
     nowIso,
+    byCreated: byCreated_,
     clockText: clockText_,
     todayIso: todayIso_,
     clockNow: clockNow_,

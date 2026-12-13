@@ -23,6 +23,7 @@
         require("./team-size.js"),
         require("./progress.js"),
         require("./progress-marks.js"),
+        require("./marks-config.js"),
         require("./booking-marks.js"),
         require("./submission.js"),
       ]
@@ -37,12 +38,14 @@
         root.RulesTeamSize,
         root.RulesProgress,
         root.RulesProgressMarks,
+        root.RulesMarksConfig,
         root.RulesBookingMarks,
         root.RulesSubmission,
       ];
 
   var api = {};
   parts.forEach(function (part) {
+    if (!part) return;
     Object.keys(part).forEach(function (name) {
       api[name] = part[name];
     });

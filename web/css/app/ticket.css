@@ -52,7 +52,7 @@
   margin: 6px auto 12px;
   padding: 20px 14px 14px;
   border: 2px dashed var(--accent);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   max-width: 420px;
   position: relative;
 }
@@ -95,7 +95,7 @@
   width: 50px;
   height: 64px;
   border: 2px solid var(--ink);
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   background: var(--sheet);
   font-size: 2.25rem;
 }

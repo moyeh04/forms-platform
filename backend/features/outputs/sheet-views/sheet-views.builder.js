@@ -8,18 +8,6 @@
 
 var SheetViewsBuilder = (function () {
   /**
-   * Sorts records by when they were created, oldest first.
-   *
-   * @param {{created: string}} a One record.
-   * @param {{created: string}} b Another.
-   * @return {number} -1, 0 or 1.
-   */
-  function byCreated_(a, b) {
-    if (a.created < b.created) return -1;
-    return a.created > b.created ? 1 : 0;
-  }
-
-  /**
    * Rebuilds the Team Members List view.
    *
    * @param {!Object} form The form as it validates.
@@ -57,5 +45,5 @@ var SheetViewsBuilder = (function () {
     whatsapp_registration: registrations_,
   };
 
-  return { byCreated: byCreated_, VIEW_BUILDERS: VIEW_BUILDERS_ };
+  return { VIEW_BUILDERS: VIEW_BUILDERS_ };
 })();

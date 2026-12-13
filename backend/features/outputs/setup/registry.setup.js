@@ -24,11 +24,7 @@ var RegistrySetup = (function () {
       });
       RequestMemo.clearTables();
     }
-    SheetCache.invalidate(Constants.CACHE.SC_FORMS, Constants.PROPS.REV_FORMS);
-    SheetCache.invalidate(Constants.CACHE.SC_LISTS, Constants.PROPS.REV_LISTS);
-    SheetCache.invalidate(Constants.CACHE.SC_CLIENTS, Constants.PROPS.REV_CLIENTS);
-    SheetCache.bumpRevision(Constants.PROPS.REV_SLOTS);
-    SheetCache.bumpRevision(Constants.PROPS.REV_STATS);
+    SheetCache.invalidateRegistry();
     var blank = ss.getSheetByName("Sheet1");
     if (blank && blank.getLastRow() === 0 && ss.getSheets().length > 1) ss.deleteSheet(blank);
     styleRegistryTabs();

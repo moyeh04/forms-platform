@@ -14,20 +14,10 @@
   /** The length of the date part of an ISO date and time. */
   var ISO_DATE_LENGTH = 10;
 
-  var lang = "en";
+  /** Pads a clock part to two digits. */
+  var TWO_DIGITS = "00";
 
-  /**
-   * Finds the browser storage, which a locked-down browser may refuse.
-   *
-   * @return {?Storage} The storage, or null.
-   */
-  function store() {
-    try {
-      return window.localStorage;
-    } catch {
-      return null;
-    }
-  }
+  var lang = "en";
 
   /**
    * Puts values in a text: {name} becomes `params.name`. A name without a
@@ -83,8 +73,7 @@
     lang = l === "ar" ? "ar" : "en";
     document.documentElement.lang = lang;
     document.documentElement.dir = lang === "ar" ? "rtl" : "ltr";
-    var s = store();
-    if (remember && s) s.setItem(KEY, lang);
+    if (remember) App.storage.set(KEY, lang);
   }
 
   /**
@@ -93,8 +82,7 @@
    * @return {?string} The language, or null.
    */
   function saved() {
-    var s = store();
-    return s ? s.getItem(KEY) : null;
+    return App.storage.get(KEY);
   }
 
   /**
@@ -121,7 +109,24 @@
   }
 
   /**
-   * Turns a coded error `{error, params}` into a sentence.
+   * Formats whole seconds as `HH:mm:ss` for lockout countdowns.
+   *
+   * @param {number} seconds The remaining time in whole seconds.
+   * @return {string} The clock text, such as `00:01:00`.
+   */
+  function clockText(seconds) {
+    var s = Math.max(0, Math.floor(seconds));
+    var m = Math.floor(s / 60);
+    return [Math.floor(m / 60), m % 60, s % 60]
+      .map(function (n) {
+        return (TWO_DIGITS + n).slice(-2);
+      })
+      .join(":");
+  }
+
+  /**
+   * Turns a coded error `{error, params}` or API error `{code, details}` into
+   * a sentence, formatting lockout wait durations from `details.seconds`.
    *
    * @param {?Object} e The error.
    * @return {string} The sentence, or '' without an error.
@@ -130,6 +135,15 @@
     if (!e) return "";
     var code = e.error || e.code || "server_error";
     var params = Object.assign({}, e.params);
+    var secs = e.details && typeof e.details.seconds === "number" ? e.details.seconds : null;
+    if (secs != null && secs > 0) {
+      var waitKey = "errors." + code + "_wait";
+      var waitTpl = lookup(waitKey);
+      if (waitTpl !== waitKey) {
+        params.time = clockText(secs);
+        return fill(waitTpl, params);
+      }
+    }
     return fill(lookup("errors." + code), params);
   }
 
@@ -167,6 +181,7 @@
     t: t,
     L: label,
     err: err,
+    clockText: clockText,
     fmtDate: fmtDate,
   };
 })(window.App);

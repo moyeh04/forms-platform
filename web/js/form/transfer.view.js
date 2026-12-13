@@ -116,26 +116,48 @@
   }
 
   /**
+   * Builds the body of the transfer request dialog.
+   *
+   * @param {!Object} r The request.
+   * @param {?Object} next Handover question, or null.
+   * @param {?Element} approve Approve button, or null.
+   * @return {!Element} The body node.
+   */
+  function transferBody(r, next, approve) {
+    return h(
+      "div",
+      null,
+      h("p", null, askText(r, next)),
+      P.leaderContact(r),
+      next ? next.node : null,
+      approve ? h("p", { class: "help" }, sizeAfter(r)) : null,
+    );
+  }
+
+  /**
    * Shows the request and gives the answer once.
    *
    * @param {!Object} r The request.
    * @param {function(?Object)} resolve Gets the answer.
    */
   function openTransfer(r, resolve) {
-    var overlay;
+    var settled = false;
+    var dlg;
 
     /**
-     * Closes the dialog with an answer.
+     * Resolves once and closes the dialog when open.
      *
      * @param {?Object} v The answer, or null for later.
      */
     function done(v) {
-      if (overlay.parentNode) overlay.parentNode.removeChild(overlay);
-      resolve(v);
+      if (!settled) {
+        settled = true;
+        resolve(v);
+      }
+      if (dlg && dlg.isOpen()) dlg.close();
     }
 
     var next = r.leader ? handoverQuestion(r.heirs || []) : null;
-    var title = t(r.leader ? "transferAskedYouTitle" : "transferAskedTitle");
     var later = dialogButton("btn-quiet", "transfer-later", t("transferLater"), function () {
       done(null);
     });
@@ -143,32 +165,15 @@
       done({ approve: false });
     });
     var approve = approveButton(r, next, done);
-    overlay = h(
-      "div",
-      {
-        class: "overlay",
-        onclick: function (e) {
-          if (e.target === overlay) done(null);
-        },
-      },
-      h(
-        "div",
-        {
-          class: "dialog",
-          role: "dialog",
-          "aria-modal": "true",
-          "aria-label": title,
-        },
-        h("h2", { class: "dialog-title" }, title),
-        h("p", null, askText(r, next)),
-        P.leaderContact(r),
-        next ? next.node : null,
-        approve ? h("p", { class: "help" }, sizeAfter(r)) : null,
-        h("div", { class: "dialog-actions transfer-actions" }, later, reject, approve),
-      ),
-    );
-    document.body.appendChild(overlay);
-    later.focus();
+    dlg = App.ui.dialog({
+      title: t(r.leader ? "transferAskedYouTitle" : "transferAskedTitle"),
+      size: "md",
+      body: transferBody(r, next, approve),
+      actions: [later, reject, approve].filter(Boolean),
+      actionsClass: "transfer-actions",
+      initialFocus: later,
+      onClose: done.bind(null, null),
+    });
   }
 
   /**

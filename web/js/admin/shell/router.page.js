@@ -60,6 +60,7 @@
    * Signs this window out and draws the PIN screen.
    */
   function logOut() {
+    App.printSheet?.register(null);
     App.api.setPin("");
     void render();
   }
@@ -97,16 +98,9 @@
     );
   }
 
-  /** Closes any open confirmation dialogs so none linger over the login screen. */
+  /** Closes every open dialog so none linger over the login screen. */
   function closeDialogs() {
-    document.querySelectorAll("dialog.dialog[open]").forEach(function (d) {
-      if (typeof d.close === "function") {
-        d.close("no");
-      } else {
-        d.removeAttribute("open");
-        d.dispatchEvent(new window.Event("close"));
-      }
-    });
+    App.ui.closeAllDialogs();
   }
 
   /**
@@ -119,6 +113,7 @@
   async function render() {
     var root = document.getElementById("app");
     A.unsaved = false;
+    App.printSheet?.register(null);
     App.ui.clear(root);
     if (!App.api.getPin()) {
       closeDialogs();
@@ -129,6 +124,10 @@
     var group = FORM_PAGES.indexOf(r.name) === -1 ? r.name : "forms";
     root.appendChild(h("div", { class: "admin-page" }, bar(group), mount));
     try {
+      if (r.name === "settings" && r.args[1] === "timetable") {
+        App.loadChunk("timetable").catch(function () {});
+      }
+      if (!mount.isConnected) return;
       await A.views[r.name].apply(null, [mount].concat(r.args));
     } catch (e) {
       App.ui.clear(mount);
@@ -220,6 +219,21 @@
   }
 
   /**
+   * Closes any open More menu on Escape and returns focus to its `<summary>`.
+   *
+   * @param {!KeyboardEvent} e The key event.
+   */
+  function closeMenusOnKey(e) {
+    if (e.key !== "Escape") return;
+    var last = null;
+    document.querySelectorAll("details.more[open]").forEach(function (d) {
+      d.open = false;
+      last = d;
+    });
+    if (last) last.querySelector("summary")?.focus?.();
+  }
+
+  /**
    * Changes the address without drawing the page again.
    *
    * @param {string} hash The new address.
@@ -241,6 +255,7 @@
       shown = window.location.hash;
       window.addEventListener("hashchange", onHashChange);
       document.addEventListener("click", closeMenus);
+      document.addEventListener("keydown", closeMenusOnKey);
     }
     return render();
   };

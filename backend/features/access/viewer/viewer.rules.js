@@ -69,11 +69,16 @@ var ViewerRules = (function () {
    * @return {!Array<{id: string, label: string}>} The columns.
    */
   function visibleColumns_(client, form) {
+    var hidden = client.hiddenColumns;
+    var mf = Rules.fieldByRole(form, "members");
+    var hasEnabledMembers = !!mf && mf.enabled !== false;
+    var hideMembers = hidden.indexOf("members") !== -1 || hidden.indexOf("name") !== -1;
+    var showMarks = Rules.marksOn(form);
     return VIEW_COLUMNS_[viewKind_(form)]
       .filter(function (c) {
-        var members = c[0] === "members" ? Rules.fieldByRole(form, "members") : null;
-        if (members && members.enabled === false) return false;
-        return client.hiddenColumns.indexOf(c[0]) === -1;
+        if (c[0] === "members") return hasEnabledMembers && !hideMembers;
+        if (c[0] === "mark") return showMarks && hidden.indexOf("mark") === -1;
+        return hidden.indexOf(c[0]) === -1;
       })
       .map(function (c) {
         return { id: c[0], label: c[1] };
@@ -81,19 +86,30 @@ var ViewerRules = (function () {
   }
 
   /**
-   * Lists the forms a link may see: its own, neither draft nor archived.
+   * Resolves the requested reservation mode, handling `"auto"` by picking
+   * `"today"` when today matches a scheduled day (including overnight spillover
+   * from yesterday) and `"all"` otherwise.
    *
-   * @param {!Object} client The private link.
-   * @return {!Array<!Object>} The forms.
+   * @param {!Object} req The request body.
+   * @param {string} kind The view kind (`reservation`, `team` or `whatsapp`).
+   * @param {!Object} form The form.
+   * @param {string} today Today's date as `yyyy-MM-dd`.
+   * @return {string} One of `today`, `day` or `all`.
    */
-  function viewerForms_(client) {
-    return FormsRepository.readForms().filter(function (f) {
-      return (
-        f.status !== FormStatus.DRAFT &&
-        f.status !== FormStatus.ARCHIVED &&
-        ClientsAccess.clientAllows(client, f)
-      );
-    });
+  function resolveMode_(req, kind, form, today) {
+    if (req.mode === "today" || req.mode === "day") return req.mode;
+    if (req.mode === "auto" && kind === "reservation") {
+      var slots = form.slots || {};
+      var hasToday = (slots.days || []).some(function (d) {
+        if (d.date === today) return true;
+        if (!d.date || Rules.shiftDate(d.date, 1) !== today) return false;
+        return (d.times || []).some(function (tm) {
+          return Rules.isOvernightSlot(d, tm);
+        });
+      });
+      return hasToday ? "today" : "all";
+    }
+    return "all";
   }
 
   /**
@@ -111,7 +127,7 @@ var ViewerRules = (function () {
   }
 
   return {
-    viewerForms: viewerForms_,
+    resolveMode: resolveMode_,
     viewFormMetadata: viewFormMetadata_,
     viewKind: viewKind_,
     visibleColumns: visibleColumns_,

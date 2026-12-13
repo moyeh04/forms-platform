@@ -96,7 +96,7 @@ var DownloadsJobs = (function () {
       ApiError.fail("download_gone", "This download has expired. Start it again.");
     }
     job.id = req.job;
-    job.folder = DriveApp.getFolderById(job.folderId);
+    job.folder = Drive.getFolderById(job.folderId);
     return { form: form, job: job };
   }
 

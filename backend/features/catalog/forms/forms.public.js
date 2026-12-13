@@ -1,12 +1,28 @@
 /** What the public may read of a form, with its list options filled in. */
 
 var FormsPublic = (function () {
+  /** Injected collaborators wired from the composition root (`routes.js`). */
+  var hooks_ = { slotAvailability: null };
+
   /**
-   * The rules that limit a form to some values: rules.majors for the Majors
-   * list, and rules.sections for whichever list of sections the section
-   * question reads.
+   * Wires cross-feature dependencies from the composition root.
+   *
+   * @param {{slotAvailability: (function(!Object): !Object|undefined)}} deps Hook map.
    */
-  var LIMITED_LISTS_ = ["majors", "sections"];
+  function configure(deps) {
+    if (deps && deps.slotAvailability) hooks_.slotAvailability = deps.slotAvailability;
+  }
+
+  /**
+   * Returns a required composition-root hook or throws loudly if unwired.
+   *
+   * @param {string} name Hook name.
+   * @return {!Function} Configured callback.
+   */
+  function requireHook_(name) {
+    if (!hooks_[name]) throw new Error("FormsPublic." + name + " not configured");
+    return hooks_[name];
+  }
 
   /** The settings of a form the public may read. */
   var PUBLIC_KEYS_ = [
@@ -26,7 +42,7 @@ var FormsPublic = (function () {
   ];
 
   /** The states in which the public sees only the form's name. */
-  var CLOSED_STATES_ = ["draft", "archived"];
+  var CLOSED_STATES_ = [FormStatus.DRAFT, FormStatus.ARCHIVED];
 
   /**
    * Gives the rule that limits the choices of a list.
@@ -138,7 +154,7 @@ var FormsPublic = (function () {
       allowDelete: !!full.editKey.allowDelete,
     };
     out.rules = publicRules_(full);
-    var source = KeyBookingService.keyBookingSource(form);
+    var source = FormsBooking.keyBookingSource(form);
     if (source) out.keyBooking = { title: source.title };
     var folderName = full.rules?.folderName;
     if (folderName?.enabled) {
@@ -187,7 +203,7 @@ var FormsPublic = (function () {
       serverTime: Time.nowIso(),
     };
     if (form.type === FormType.RESERVATION) {
-      out.taken = SlotsRules.slotAvailability(form);
+      out.taken = requireHook_("slotAvailability")(form);
       out.today = Time.todayIso();
       out.clockNow = Time.clockNow();
     }
@@ -206,9 +222,9 @@ var FormsPublic = (function () {
   }
 
   return {
+    configure,
     validationForm,
     publicForm,
     publicState,
-    LIMITED_LISTS: LIMITED_LISTS_,
   };
 })();

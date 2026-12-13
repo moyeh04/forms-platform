@@ -13,7 +13,7 @@
   var icon = ui.icon;
 
   /** The size of a toolbar icon. */
-  var TOOL_ICON = 18;
+  var TOOL_ICON = 16;
 
   /**
    * Draws a select.
@@ -58,39 +58,63 @@
         V.reload("", false);
       },
     );
+    sel.classList.add("toolbar-select");
     sel.setAttribute("aria-label", "Form");
     return sel;
   }
 
   /**
-   * Draws the button of a view of a booking form.
+   * Draws the Day select for reservation `day` mode.
    *
    * @param {!Object} d The data of the form.
-   * @param {!Array<string>} m The view, as [mode, label].
-   * @return {!Element} The button.
+   * @return {!Element} The day selector.
    */
-  function modeButton(d, m) {
-    return h(
-      "button",
-      {
-        type: "button",
-        class: "btn sm " + (S.mode === m[0] ? "btn-primary" : "btn-quiet"),
-        dataset: { mode: m[0] },
-        "aria-pressed": S.mode === m[0] ? "true" : "false",
-        onclick: function () {
-          S.mode = m[0];
-          if (m[0] === "day" && !S.dayId && d.days[0]) S.dayId = d.days[0].id;
-          V.applyView();
-          V.render();
-        },
+  function daySelect(d) {
+    var sel = V.select(
+      S.dayId,
+      d.days.map(function (x) {
+        return [x.id, x.label];
+      }),
+      function (v) {
+        S.dayId = v;
+        V.applyView();
+        V.paintBody();
       },
-      m[1],
     );
+    sel.classList.add("toolbar-select");
+    sel.setAttribute("aria-label", "Day");
+    return sel;
+  }
+
+  /**
+   * Updates mode button pressed states and toggles the Day picker in place
+   * without tearing down the header or search input.
+   *
+   * @param {!Element} seg The mode segmented control.
+   * @param {!Object} d The data of the form.
+   * @param {?Element} daySel The currently mounted Day select, if any.
+   * @return {?Element} The mounted Day select, or null.
+   */
+  function syncMode(seg, d, daySel) {
+    seg.querySelectorAll(".seg-btn").forEach(function (btn) {
+      btn.setAttribute("aria-pressed", btn.dataset.mode === S.mode ? "true" : "false");
+    });
+    if (S.mode !== "day") {
+      if (daySel) daySel.remove();
+      return null;
+    }
+    if (!daySel) {
+      daySel = daySelect(d);
+      seg.after(daySel);
+    } else {
+      daySel.value = S.dayId;
+    }
+    return daySel;
   }
 
   /**
    * Draws the views of a booking form (Today when a day is dated, By day,
-   * All) and, by day, the picker of the day.
+   * All) inside a segmented control and, by day, the picker of the day.
    *
    * @param {!Object} d The data of the form.
    * @return {!Array<!Element>} The controls.
@@ -102,26 +126,61 @@
     var modes = [];
     if (dated) modes.push(["today", "Today"]);
     modes.push(["day", "By day"], ["all", "All"]);
-    var sel;
-    var out = modes.map(function (m) {
-      return modeButton(d, m);
-    });
-    if (S.mode === "day") {
-      sel = V.select(
-        S.dayId,
-        d.days.map(function (x) {
-          return [x.id, x.label];
-        }),
-        function (v) {
-          S.dayId = v;
-          V.applyView();
-          V.render();
+    var daySel = S.mode === "day" ? daySelect(d) : null;
+    var seg = h(
+      "div",
+      { class: "seg-control", role: "group", "aria-label": "View" },
+      modes.map(function (m) {
+        return h(
+          "button",
+          {
+            type: "button",
+            class: "seg-btn",
+            dataset: { mode: m[0] },
+            "aria-pressed": S.mode === m[0] ? "true" : "false",
+            onclick: function () {
+              S.mode = m[0];
+              if (m[0] === "day" && !S.dayId && d.days[0]) S.dayId = d.days[0].id;
+              V.applyView();
+              daySel = syncMode(seg, d, daySel);
+              V.paintBody();
+            },
+          },
+          m[1],
+        );
+      }),
+    );
+    return daySel ? [seg, daySel] : [seg];
+  }
+
+  /**
+   * Draws the Show marks pill toggle and keeps `.marks-host` and print synced.
+   *
+   * @return {!Element} Chip toggle button.
+   */
+  function showMarksChip() {
+    var shown = App.marks.shown();
+    var btn = h(
+      "button",
+      {
+        type: "button",
+        class: "chip-toggle",
+        name: "show-marks",
+        "aria-pressed": shown ? "true" : "false",
+        onclick: function () {
+          shown = !shown;
+          App.marks.setShown(shown);
+          btn.setAttribute("aria-pressed", shown ? "true" : "false");
+          document.querySelectorAll(".marks-host").forEach((el) => {
+            el.classList.toggle("marks-hidden", !shown);
+          });
+          V.resetPrint?.();
         },
-      );
-      sel.setAttribute("aria-label", "Day");
-      out.push(sel);
-    }
-    return out;
+      },
+      icon("eye", TOOL_ICON),
+      "Show marks",
+    );
+    return btn;
   }
 
   /**
@@ -154,23 +213,25 @@
    * @return {!Element} The toolbar.
    */
   V.toolbar = function (d) {
-    var tools = [];
-    if (S.me.forms.length > 1) tools.push(formPicker());
-    if (d.kind === "reservation") tools.push(...reservationTools(d));
+    var filterItems = [];
+    if (S.me.forms.length > 1) filterItems.push(formPicker());
+    if (d.kind === "reservation") filterItems.push(...reservationTools(d));
     if (d.milestones) {
-      tools.push(
-        App.progress.viewSwitch(S.slug, V.view(), function (v) {
-          S.views[S.slug] = v;
-          V.render();
-        }),
-      );
+      var switcher = App.progress.viewSwitch(S.slug, V.view(), function (v) {
+        S.views[S.slug] = v;
+        switcher.querySelectorAll(".seg-btn").forEach(function (btn) {
+          btn.setAttribute("aria-pressed", btn.name === "view-" + v ? "true" : "false");
+        });
+        V.paintBody();
+      });
+      filterItems.push(switcher);
     }
-    tools.push(
+    filterItems.push(
       h("input", {
-        class: "input",
+        class: "input toolbar-search",
         type: "search",
         name: "search",
-        placeholder: "Search",
+        placeholder: "Search name, code, phone, project",
         "aria-label": "Search",
         value: S.q,
         oninput: function (e) {
@@ -178,11 +239,20 @@
           V.paintBody();
         },
       }),
+    );
+    var hasMarks = d.kind === "reservation" && d.columns.some((c) => c.id === "mark");
+    if (hasMarks) filterItems.push(showMarksChip());
+    var actionItems = [
       toolButton("refresh", "refresh", "Refresh", function () {
         V.reload("Updated", true);
       }),
-      toolButton("print", "printer", "Print or save as PDF", V.print),
+      toolButton("print", "printer", "Print / PDF", V.print),
+    ];
+    return h(
+      "div",
+      { class: "toolbar" },
+      h("div", { class: "toolbar-filters" }, filterItems),
+      h("div", { class: "toolbar-actions" }, actionItems),
     );
-    return h("div", { class: "toolbar" }, tools);
   };
 })(window.App);

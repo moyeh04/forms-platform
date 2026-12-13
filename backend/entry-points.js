@@ -62,33 +62,10 @@ function onOpen() {
 function clearRegistryCache_() {
   try {
     RequestMemo.withScope(function () {
-      Lock.withLock(function () {
-        SheetCache.invalidate(Constants.CACHE.SC_FORMS, Constants.PROPS.REV_FORMS);
-        SheetCache.invalidate(Constants.CACHE.SC_LISTS, Constants.PROPS.REV_LISTS);
-        SheetCache.invalidate(Constants.CACHE.SC_CLIENTS, Constants.PROPS.REV_CLIENTS);
-        SheetCache.bumpRevision(Constants.PROPS.REV_SLOTS);
-        SheetCache.bumpRevision(Constants.PROPS.REV_STATS);
-      });
+      Lock.withLock(SheetCache.invalidateRegistry);
     });
-  } catch (e) {
-    try {
-      SheetCache.bumpRevision(Constants.PROPS.REV_FORMS);
-      SheetCache.bumpRevision(Constants.PROPS.REV_LISTS);
-      SheetCache.bumpRevision(Constants.PROPS.REV_CLIENTS);
-      SheetCache.bumpRevision(Constants.PROPS.REV_SLOTS);
-      SheetCache.bumpRevision(Constants.PROPS.REV_STATS);
-    } catch (err) {
-      /* revision stays untouched when properties fail */
-    }
-    try {
-      SheetCache.clearAll([
-        Constants.CACHE.SC_FORMS,
-        Constants.CACHE.SC_LISTS,
-        Constants.CACHE.SC_CLIENTS,
-      ]);
-    } catch (err) {
-      /* revision bumps already invalidated every versioned entry */
-    }
+  } catch (_e) {
+    SheetCache.invalidateRegistry();
   }
 }
 
@@ -204,9 +181,18 @@ function menuPrintTeamList() {
 }
 
 /**
+ * Menu item: opens the dialog that prints a booking marks sheet.
+ */
+function menuPrintMarks() {
+  RequestMemo.withScope(function () {
+    MenuService.menuPrintMarks();
+  });
+}
+
+/**
  * Called by the print dialog: prints one form.
  *
- * @param {string} kind What to print: reservations or teams.
+ * @param {string} kind What to print: reservations, teams, or marks.
  * @param {string} slug The link name of the form.
  * @param {string} dayId The day to print, for reservations.
  * @param {boolean} includeEmpty True to print empty slots too.
@@ -230,7 +216,7 @@ function menuRebuildViews() {
 /**
  * The forms, with their days, a print dialog can offer.
  *
- * @param {string} kind What to print: reservations or teams.
+ * @param {string} kind What to print: reservations, teams, or marks.
  * @return {!Array<!Object>} One entry for each form.
  */
 function menuPrintOptions(kind) {

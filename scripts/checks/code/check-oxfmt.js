@@ -5,26 +5,52 @@
 const { spawnSync } = require("node:child_process");
 const path = require("node:path");
 const { select } = require("../lib/files.js");
+const { runAsync } = require("../lib/process.js");
 
 const OXFMT = path.join(path.dirname(require.resolve("oxfmt/package.json")), "bin", "oxfmt");
-const FILES_PER_CALL = 200;
+const FILES_PER_CALL = 2000;
 
 /**
- * Lists the files Oxfmt would change.
+ * Builds the CLI arguments for one Oxfmt batch.
  *
- * @param {string} root The repository root, where .oxfmtrc.json is.
  * @param {!Array<string>} files Paths relative to the root.
- * @return {!Array<string>} The files that are not laid out.
+ * @return {!Array<string>} The Node arguments.
  */
-function different(root, files) {
-  const args = [OXFMT, "--list-different", "--no-error-on-unmatched-pattern", ...files];
-  const run = spawnSync(process.execPath, args, { cwd: root, encoding: "utf8" });
-  if (run.status !== 0 && run.status !== 1) throw new Error(`Oxfmt did not run: ${run.stderr}`);
-  return run.stdout.split("\n").filter(Boolean);
+function buildArgs(files) {
+  return [OXFMT, "--list-different", "--no-error-on-unmatched-pattern", ...files];
 }
 
 /**
- * Checks the layout of the files of a run.
+ * Turns one Oxfmt run result into file findings.
+ *
+ * @param {{status: ?number, stdout: string, stderr: string}} run The process
+ *     result.
+ * @return {!Array<!Object>} One finding per unformatted file.
+ */
+function toFindings(run) {
+  if (run.status !== 0 && run.status !== 1) throw new Error(`Oxfmt did not run: ${run.stderr}`);
+  return run.stdout
+    .split("\n")
+    .filter(Boolean)
+    .map((file) => ({ file, line: 0, rule: "oxfmt", message: "not laid out; run pnpm fmt" }));
+}
+
+/**
+ * Splits a file list into CLI-sized chunks.
+ *
+ * @param {!Array<string>} files The covered files.
+ * @return {!Array<!Array<string>>} The chunks.
+ */
+function chunksOf(files) {
+  const batches = [];
+  for (let i = 0; i < files.length; i += FILES_PER_CALL) {
+    batches.push(files.slice(i, i + FILES_PER_CALL));
+  }
+  return batches;
+}
+
+/**
+ * Checks the layout of the files of a run synchronously.
  *
  * @param {string} root The repository root.
  * @param {!Array<string>} files The files of the run.
@@ -33,13 +59,25 @@ function different(root, files) {
  */
 function check(root, files, config) {
   const covered = select(files, config.oxfmt);
-  const findings = [];
-  for (let i = 0; i < covered.length; i += FILES_PER_CALL) {
-    for (const file of different(root, covered.slice(i, i + FILES_PER_CALL))) {
-      findings.push({ file, line: 0, rule: "oxfmt", message: "not laid out; run pnpm fmt" });
-    }
-  }
-  return findings;
+  return chunksOf(covered).flatMap((batch) =>
+    toFindings(spawnSync(process.execPath, buildArgs(batch), { cwd: root, encoding: "utf8" })),
+  );
 }
 
-module.exports = { check };
+/**
+ * Checks the layout of the files of a run asynchronously.
+ *
+ * @param {string} root The repository root.
+ * @param {!Array<string>} files The files of the run.
+ * @param {!Object} config The checks configuration.
+ * @return {!Promise<!Array<!Object>>} One finding for each unformatted file.
+ */
+async function checkAsync(root, files, config) {
+  const covered = select(files, config.oxfmt);
+  const runs = await Promise.all(
+    chunksOf(covered).map((batch) => runAsync(process.execPath, buildArgs(batch), root)),
+  );
+  return runs.flatMap(toFindings);
+}
+
+module.exports = { check, checkAsync };

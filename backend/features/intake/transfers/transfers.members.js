@@ -4,7 +4,7 @@
  * leader is the one who moves.
  */
 
-var TransferMembers = (function () {
+var TransfersMembers = (function () {
   /**
    * Finds the id of the member question that holds a member's code.
    *

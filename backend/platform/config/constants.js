@@ -8,6 +8,14 @@ var Constants = (function () {
 
   var TABS = { forms: "Forms", clients: "Clients", lists: "Lists" };
 
+  /** The columns of every form's Responses tab, in sheet order. */
+  var RESPONSE_COLS = Object.freeze(
+    (
+      "id,ref,created,updated,status,review,email,name,code,phone,title," +
+      "link,slot,members,data,keyHash,keyExpires,deleted,keySeal,number,progress,mark"
+    ).split(","),
+  );
+
   /** The names of the script properties. A prefix is followed by an id. */
   var PROPS = Object.freeze({
     ADMIN_PIN_HASH: "ADMIN_PIN_HASH",
@@ -55,5 +63,5 @@ var Constants = (function () {
     DL_JOB_PREFIX: "dl_job:",
   });
 
-  return { APP, TABS, PROPS, CACHE };
+  return { APP, TABS, RESPONSE_COLS, PROPS, CACHE };
 })();

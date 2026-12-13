@@ -10,6 +10,37 @@
   var enums = node ? require("../enums.js") : root;
 
   var FormStatus = enums.FormStatus;
+  var FormType = enums.FormType;
+
+  /**
+   * The rules that limit a form to some values: `rules.majors` for the Majors
+   * list, and `rules.sections` for whichever list of sections the section
+   * question reads.
+   */
+  var LIMITED_LISTS = Object.freeze(["majors", "sections"]);
+
+  /** ASCII space boundary; character codes below this are control characters. */
+  var CONTROL_CHAR_END = 32;
+
+  /** ASCII DEL character code. */
+  var DEL_CHAR_CODE = 127;
+
+  /**
+   * Returns a trimmed HTTP(S) URL with no whitespace or control characters,
+   * or "" when invalid.
+   *
+   * @param {*} raw The raw URL value.
+   * @return {string} Safe HTTP(S) URL or empty string.
+   */
+  function safeHttpUrl(raw) {
+    var s = String(raw == null ? "" : raw).trim();
+    if (!/^https?:\/\//i.test(s) || /\s/.test(s)) return "";
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < CONTROL_CHAR_END || c === DEL_CHAR_CODE) return "";
+    }
+    return s;
+  }
 
   /**
    * Finds the field of a form that has a role.
@@ -51,11 +82,11 @@
    */
   function driveLinkOf(form, data) {
     var byRole = valueByRole(form, data, "link");
-    if (byRole) return String(byRole);
+    if (byRole) return safeHttpUrl(byRole);
     var f = (form?.fields || []).find(function (fd) {
       return fd.type === "drive_link" && !!data?.[fd.id];
     });
-    return f ? String(data[f.id]) : "";
+    return f ? safeHttpUrl(data[f.id]) : "";
   }
 
   /**
@@ -106,6 +137,20 @@
   }
 
   /**
+   * Lists everyone on a submission except the leader.
+   *
+   * @param {?Object} form The form.
+   * @param {?Object} data The answers.
+   * @return {!Array<{name: string, code: string, phone: string, section:
+   *     string, leader: boolean}>} The teammates.
+   */
+  function teammatesOf(form, data) {
+    return membersOf(form, data).filter(function (m) {
+      return !m.leader;
+    });
+  }
+
+  /**
    * Counts the different people the responses of a form hold: leaders and
    * members, a student code counted once however many responses name it.
    * A person without a code counts each time.
@@ -118,7 +163,8 @@
     var seen = {};
     var n = 0;
     (rows || []).forEach(function (r) {
-      membersOf(form, r.data).forEach(function (m) {
+      var list = Array.isArray(r.teamMembers) ? r.teamMembers : membersOf(form, r.data);
+      list.forEach(function (m) {
         var code = String(m.code || "").trim();
         if (code && seen[code]) return;
         if (code) seen[code] = true;
@@ -170,13 +216,67 @@
     return statusState(form.status) || dateState(form, now);
   }
 
+  /**
+   * Says whether a form gathers teams.
+   *
+   * @param {?Object} form The form.
+   * @return {boolean} True for team registrations and task submissions.
+   */
+  function isTeamForm(form) {
+    var type = form && form.type;
+    return type === FormType.TEAM_REGISTRATION || type === FormType.TASK_SUBMISSION;
+  }
+
+  /**
+   * Says whether the keys of a form can book: it issues keys and asks for a
+   * code.
+   *
+   * @param {?Object} form The form.
+   * @return {boolean} True when its keys can book.
+   */
+  function issuesKeys(form) {
+    return !!(
+      form &&
+      form.type !== FormType.RESERVATION &&
+      form.editKey &&
+      form.editKey.enabled &&
+      fieldByRole(form, "code")
+    );
+  }
+
+  /**
+   * Gives what a key may change on a form. A task form stops accepting edits
+   * once closed; a booking that may be cancelled may also move its slot; a
+   * booking made with a source form's key holds that team's answers so only
+   * its slot ever changes.
+   *
+   * @param {?Object} form The form.
+   * @param {boolean=} hasKeySource True when booked with a source form's key.
+   * @return {string} `all`, `slot`, or an empty string for nothing.
+   */
+  function editScope(form, hasKeySource) {
+    if (!form) return "";
+    if (form.type === FormType.TASK_SUBMISSION && formState(form) !== "open") return "";
+    var editKey = form.editKey || {};
+    var edit = !!editKey.allowEdit;
+    if (form.type !== FormType.RESERVATION) return edit ? "all" : "";
+    if (edit && !hasKeySource) return "all";
+    return edit || editKey.allowDelete ? "slot" : "";
+  }
+
   var api = {
+    LIMITED_LISTS: LIMITED_LISTS,
+    safeHttpUrl: safeHttpUrl,
     fieldByRole: fieldByRole,
     valueByRole: valueByRole,
     driveLinkOf: driveLinkOf,
     membersOf: membersOf,
+    teammatesOf: teammatesOf,
     countPeople: countPeople,
     formState: formState,
+    isTeamForm: isTeamForm,
+    issuesKeys: issuesKeys,
+    editScope: editScope,
   };
   if (node) module.exports = api;
   root.RulesForm = api;

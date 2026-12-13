@@ -27,7 +27,9 @@
     "^admin\\.(?:login|keys\\.list|submission\\.key|clients\\.showKey|" +
       "views\\.rebuild|(?:print|download)\\..+)$",
   );
-  var FORM_WRITE = /^admin\.(?:submission\.|progress\.|transfer\.|keys\.|matching\.)/;
+  var FORM_WRITE = /^admin\.(?:submission\.|progress\.|transfer\.|keys\.|matching\.|marks\.)/;
+  var VIEWER_FORM_WRITE = /^viewer\.(?:marks\.save|review|progress\.mark)$/;
+  var PARENT_PROPAGATE = /^admin\.(?:submission\.(?:update|delete)|transfer\.decide)$/;
   var CLIENT_WRITE = /^admin\.clients\./;
   var LIST_WRITE = /^admin\.lists\./;
 
@@ -65,12 +67,10 @@
   function stableString(value) {
     if (value == null || typeof value !== "object") return JSON.stringify(value);
     if (Array.isArray(value)) return "[" + value.map(stableString).join(",") + "]";
-    var parts = [];
-    Object.keys(value)
+    var parts = Object.keys(value)
       .sort()
-      .forEach(function (k) {
-        if (value[k] !== undefined) parts.push(JSON.stringify(k) + ":" + stableString(value[k]));
-      });
+      .filter((k) => value[k] !== undefined)
+      .map((k) => JSON.stringify(k) + ":" + stableString(value[k]));
     return "{" + parts.join(",") + "}";
   }
 
@@ -78,10 +78,7 @@
   function trimMem() {
     var keys = Object.keys(mem);
     if (keys.length <= MAX_MEM_ENTRIES) return;
-    var oldest = keys.reduce(function (a, b) {
-      return mem[b].at < mem[a].at ? b : a;
-    });
-    delete mem[oldest];
+    delete mem[keys.reduce((a, b) => (mem[b].at < mem[a].at ? b : a))];
   }
 
   /** Clears all in-memory cached entries and invalidates in-flight writes. */
@@ -93,21 +90,76 @@
   }
 
   /**
-   * Drops cached and in-flight entries matching `predicate`, canceling stale
-   * write-backs and `onFresh` callbacks for those keys only.
-   * @param {function(!Object): boolean} predicate Tests each entry's payload.
+   * Resolves a form slug or id to its cached form id using in-memory entries.
+   * @param {string} target Form slug or id.
+   * @return {string} Form id when known, or "".
+   */
+  function cachedFormId(target) {
+    if (!target || target.startsWith("f_")) return target || "";
+    var keys = Object.keys(mem);
+    for (var i = 0; i < keys.length; i++) {
+      var d = mem[keys[i]].data;
+      if (d?.form?.slug === target && d.form.id) return d.form.id;
+      var found = Array.isArray(d?.forms) ? d.forms.find((f) => f.slug === target) : null;
+      if (found?.id) return found.id;
+    }
+    return "";
+  }
+
+  /**
+   * Drops cached and in-flight entries matching `predicate`.
+   * @param {function(!Object, *=): boolean} predicate Tests each entry.
    */
   function invalidate(predicate) {
     if (typeof predicate !== "function") {
       clear();
       return;
     }
-    [mem, inflight].forEach(function (bag) {
-      Object.keys(bag).forEach(function (k) {
-        if (!predicate(bag[k].payload)) return;
+    [mem, inflight].forEach((bag) => {
+      Object.keys(bag).forEach((k) => {
+        if (!predicate(bag[k].payload, bag[k].data)) return;
         keyGen[k] = (keyGen[k] || 0) + 1;
         delete bag[k];
       });
+    });
+  }
+
+  /**
+   * Invalidates cached admin reads affected by a form-scoped write.
+   * @param {string} a Action name.
+   * @param {!Object} payload Request payload.
+   */
+  function invalidateForm(a, payload) {
+    var target = String(payload?.slug || payload?.id || "");
+    var propagate = PARENT_PROPAGATE.test(a);
+    var parentId = propagate ? cachedFormId(target) : "";
+    invalidate(function (p, data) {
+      var act = p.action;
+      if (act !== "admin.submissions" && act !== "admin.forms.get" && act !== "admin.matching.list")
+        return false;
+      var ref = String(p.slug || p.id || "");
+      if (!target || target.startsWith("f_") || ref === target || ref.startsWith("f_")) return true;
+      if (propagate && !data && (act === "admin.submissions" || act === "admin.forms.get"))
+        return true;
+      var kbSrc = data?.form?.keyBooking?.source;
+      return !!(propagate && kbSrc && (!parentId || kbSrc === parentId));
+    });
+  }
+
+  /**
+   * Invalidates cached viewer reads only for the written form, keeping other
+   * forms' cached views and `viewer.me` warm.
+   * @param {!Object} payload Request payload.
+   */
+  function invalidateViewer(payload) {
+    var target = String(payload?.slug || "");
+    invalidate(function (p, data) {
+      if (p.action === "viewer.data") return !target || String(p.slug || "") === target;
+      if (p.action === "viewer.open") {
+        var openSlug = String(data?.slug || p.slug || "");
+        return !target || !openSlug || openSlug === target;
+      }
+      return false;
     });
   }
 
@@ -118,36 +170,16 @@
   function invalidateForWrite(payload) {
     var a = String(payload?.action || "");
     if (NO_INVALIDATE.test(a)) return;
-    if (CLIENT_WRITE.test(a)) {
-      invalidate((p) => p.action === "admin.clients.list");
-      return;
-    }
-    if (LIST_WRITE.test(a)) {
+    if (CLIENT_WRITE.test(a)) invalidate((p) => p.action === "admin.clients.list");
+    else if (LIST_WRITE.test(a))
       invalidate((p) => p.action === "admin.lists.get" || p.action === "admin.forms.get");
-      return;
-    }
-    if (FORM_WRITE.test(a)) {
-      var target = String(payload?.slug || payload?.id || "");
-      invalidate(function (p) {
-        var act = p.action;
-        if (
-          act !== "admin.submissions" &&
-          act !== "admin.forms.get" &&
-          act !== "admin.matching.list"
-        )
-          return false;
-        var ref = String(p.slug || p.id || "");
-        return !target || target.startsWith("f_") || ref === target || ref.startsWith("f_");
-      });
-      return;
-    }
-    clear();
+    else if (FORM_WRITE.test(a)) invalidateForm(a, payload);
+    else if (VIEWER_FORM_WRITE.test(a)) invalidateViewer(payload);
+    else clear();
   }
 
   /**
-   * Seeds the in-memory read cache with a response snapshot. When `at` is
-   * provided (companion payload from a possibly stale SWR read), refuses to
-   * overwrite an already-newer cache entry and preserves the source age.
+   * Seeds the in-memory read cache with a response snapshot.
    * @param {!Object} payload The matching request payload.
    * @param {!Object} data The response data to store.
    * @param {number=} at Optional source fetch timestamp in ms.
@@ -171,9 +203,9 @@
    * @return {number} Cached timestamp in ms, or 0.
    */
   function fetchedAt(payload) {
-    if (!isRead(payload?.action)) return 0;
-    var hit = mem[stableString(payload)];
-    return hit ? hit.at : 0;
+    return isRead(payload?.action) && mem[stableString(payload)]
+      ? mem[stableString(payload)].at
+      : 0;
   }
 
   /**
@@ -190,8 +222,7 @@
   }
 
   /**
-   * Runs `loader`, deduplicating concurrent requests and storing the result
-   * when no invalidation or forced supersession happened while in flight.
+   * Runs `loader`, deduplicating concurrent requests and storing the result.
    * @param {!Object} payload The request payload.
    * @param {function(): !Promise<!Object>} loader Performs the network fetch.
    * @param {function(!Object)=} onFresh Callback for background refreshes.
@@ -199,24 +230,23 @@
    */
   function fetchAndStore(payload, loader, onFresh) {
     var key = stableString(payload);
-    var gen = generation;
-    var kg = keyGen[key] || 0;
+    var [gen, kg] = [generation, keyGen[key] || 0];
     if (!inflight[key]) {
       var req = Promise.resolve()
         .then(loader)
-        .then(function (data) {
+        .then((data) => {
           if (generation === gen && (keyGen[key] || 0) === kg && inflight[key]?.req === req) {
             mem[key] = { data: clone(data), at: Date.now(), payload: clone(payload) };
             trimMem();
           }
           return data;
         })
-        .finally(function () {
+        .finally(() => {
           if (inflight[key]?.req === req) delete inflight[key];
         });
-      inflight[key] = { req: req, payload: clone(payload) };
+      inflight[key] = { req, payload: clone(payload) };
     }
-    return inflight[key].req.then(function (data) {
+    return inflight[key].req.then((data) => {
       var copy = clone(data);
       if (onFresh && generation === gen && (keyGen[key] || 0) === kg) onFresh(copy);
       return copy;
@@ -227,22 +257,20 @@
    * Reads a cacheable action with SWR and in-flight deduplication.
    * @param {!Object} payload The request payload.
    * @param {function(boolean=): !Promise<!Object>} loader Fetches live data.
-   * @param {{force: (boolean|undefined), onFresh: (function(!Object)|undefined),
-   *     onError: (function(!Error)|undefined)}=} opts Optional cache controls.
+   * @param {!Object=} opts Optional cache controls (`force`, `waitRefresh`, `onFresh`, `onError`).
    * @return {!Promise<!Object>} The answer.
    */
   function read(payload, loader, opts) {
     if (!isRead(payload.action)) return loader(false);
-    var o = opts || {};
-    var key = stableString(payload);
+    var [o, key] = [opts || {}, stableString(payload)];
     if (!o.force && mem[key]) {
       var age = Date.now() - mem[key].at;
       if (age >= 0 && age <= FRESH_TTL_MS) return Promise.resolve(clone(mem[key].data));
       if (age >= 0 && age <= STALE_TTL_MS) {
         if (o.waitRefresh) return fetchAndStore(payload, loader.bind(null, false), o.onFresh);
-        void fetchAndStore(payload, loader.bind(null, true), o.onFresh).catch(function (err) {
-          if (o.onError) o.onError(err);
-        });
+        void fetchAndStore(payload, loader.bind(null, true), o.onFresh).catch(
+          (err) => o.onError && o.onError(err),
+        );
         return Promise.resolve(clone(mem[key].data));
       }
       delete mem[key];

@@ -66,6 +66,7 @@ test("Golden: every function Apps Script calls by name exists in the bundle", ()
     "saveLockMessage",
     "menuPrintReservations",
     "menuPrintTeamList",
+    "menuPrintMarks",
     "menuRebuildViews",
     "menuPrint",
     "menuPrintOptions",
@@ -76,7 +77,7 @@ test("Golden: every function Apps Script calls by name exists in the bundle", ()
   }
   const menu = bundleSource().code;
   const named = [...menu.matchAll(/addItem\((['"])[^'"]*\1,\s*(['"])(\w+)\2\)/g)].map((m) => m[3]);
-  assert.equal(named.length, 10, "all 10 menu items match");
+  assert.equal(named.length, 11, "all 11 menu items match");
   for (const name of named) assert.ok(names.includes(name), `menu item ${name} is pinned`);
 });
 
@@ -362,6 +363,15 @@ function stored(w) {
 
 test("Golden: one scripted run leaves the same sheets, properties, cache and mail", () => {
   const w = boot();
+  scenario(w);
+  matchesFixture("world.json", stored(w));
+});
+
+test("Golden: minified ES2019 bundle runs the same scripted world end to end", () => {
+  const w = createWorld({ seed: SEED, minified: true });
+  w.call("setup");
+  w.call("setAdminPin", PIN);
+  w.admin = (b) => w.api({ ...b, admin: { pin: PIN } });
   scenario(w);
   matchesFixture("world.json", stored(w));
 });

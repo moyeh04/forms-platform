@@ -224,29 +224,28 @@
   }
 
   /**
-   * Reads or writes a key in `localStorage` or `sessionStorage`.
-   * @param {string} kind Either 'localStorage' or 'sessionStorage'.
-   * @param {string} key Storage key.
-   * @param {boolean} keepEmpty True to ignore falsy writes instead of removing.
-   * @param {string=} val When provided, writes or removes the key.
-   * @return {string} Stored value when reading, or ''.
+   * Reads the admin PIN kept in this browser tab.
+   * @return {string} Stored PIN, or ''.
    */
-  function stored(kind, key, keepEmpty, val) {
-    try {
-      var s = window[kind];
-      if (!s) return "";
-      if (val === undefined) return s.getItem(key) || "";
-      if (val) s.setItem(key, val);
-      else if (!keepEmpty) s.removeItem(key);
-    } catch {
-      /* storage off */
-    }
-    return "";
+  function getPin() {
+    return App.storage.sessionGet(PIN_KEY) || "";
   }
 
-  var getPin = stored.bind(null, "sessionStorage", PIN_KEY, false, undefined);
-  var getDevice = stored.bind(null, "localStorage", DEVICE_KEY, false, undefined);
-  var setDevice = stored.bind(null, "localStorage", DEVICE_KEY, true);
+  /**
+   * Reads the browser device pass kept on this device.
+   * @return {string} Stored device pass, or ''.
+   */
+  function getDevice() {
+    return App.storage.get(DEVICE_KEY) || "";
+  }
+
+  /**
+   * Saves a non-empty browser device pass on this device.
+   * @param {string} val Device pass to store.
+   */
+  function setDevice(val) {
+    if (val) App.storage.set(DEVICE_KEY, val);
+  }
 
   /**
    * Keeps or clears the admin PIN in this tab, clearing read cache and boot.
@@ -255,7 +254,8 @@
   function setPin(p) {
     clearBoot();
     if (App.readCache) App.readCache.clear();
-    stored("sessionStorage", PIN_KEY, false, p || "");
+    if (p) App.storage.sessionSet(PIN_KEY, p);
+    else App.storage.sessionRemove(PIN_KEY);
   }
 
   /**

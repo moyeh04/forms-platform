@@ -22,12 +22,6 @@ var SheetViewsLayout = (function () {
   /** The colour of the note of an empty view. */
   var EMPTY_INK_ = "#6B5535";
 
-  /** Letters in the Latin alphabet, for A1 column notation. */
-  var ALPHABET_LEN_ = 26;
-
-  /** ASCII code of uppercase A, for A1 column notation. */
-  var CHAR_A_ = 65;
-
   /**
    * Opens a view tab empty, making it when it is missing.
    *
@@ -62,15 +56,22 @@ var SheetViewsLayout = (function () {
     sh.setFrozenRows(1);
   }
 
+  /** Allowed URL scheme for spreadsheet hyperlinks. */
+  var SAFE_URL_ = /^https?:\/\//i;
+
+  /** Line break characters stripped from hyperlink formulas. */
+  var LINE_BREAKS_ = /[\r\n]/g;
+
   /**
-   * Sets the width of each column, from the first one.
+   * Neutralizes every cell of a 2D value grid against spreadsheet formula
+   * injection.
    *
-   * @param {!SpreadsheetApp.Sheet} sh The tab.
-   * @param {!Array<number>} widths The widths, in pixels.
+   * @param {!Array<!Array<*>>} values Raw 2D cell grid.
+   * @return {!Array<!Array<*>>} Sanitized 2D cell grid.
    */
-  function setWidths(sh, widths) {
-    widths.forEach(function (w, i) {
-      sh.setColumnWidth(i + 1, w);
+  function safeGrid_(values) {
+    return values.map(function (row) {
+      return row.map(Table.safeCell);
     });
   }
 
@@ -83,7 +84,7 @@ var SheetViewsLayout = (function () {
    */
   function writeRows(sh, values, shades) {
     sh.getRange(FIRST_ROW, 1, values.length, values[0].length)
-      .setValues(values)
+      .setValues(safeGrid_(values))
       .setBackgrounds(shades)
       .setFontFamily(SheetStyle.PALETTE.font)
       .setFontSize(BODY_FONT)
@@ -107,23 +108,6 @@ var SheetViewsLayout = (function () {
   }
 
   /**
-   * Converts a 1-based column number to its A1 column letters.
-   *
-   * @param {number} n The 1-based column index.
-   * @return {string} The A1 column letters, such as `A`, `Z` or `AA`.
-   */
-  function colLetter_(n) {
-    var out = "";
-    var cur = n;
-    while (cur > 0) {
-      var rem = (cur - 1) % ALPHABET_LEN_;
-      out = String.fromCharCode(CHAR_A_ + rem) + out;
-      cur = Math.floor((cur - 1) / ALPHABET_LEN_);
-    }
-    return out;
-  }
-
-  /**
    * Builds the A1 range covering all columns of one row block.
    *
    * @param {{start: number, length: number}} b The block.
@@ -131,7 +115,7 @@ var SheetViewsLayout = (function () {
    * @return {string} The A1 notation, such as `A2:D4`.
    */
   function blockRangeA1_(b, cols) {
-    return "A" + b.start + ":" + colLetter_(cols) + (b.start + b.length - 1);
+    return "A" + b.start + ":" + SheetStyle.colLetter(cols) + (b.start + b.length - 1);
   }
 
   /**
@@ -153,7 +137,7 @@ var SheetViewsLayout = (function () {
       true,
       true,
       SheetStyle.PALETTE.grid,
-      SpreadsheetApp.BorderStyle.SOLID,
+      SheetStyle.borderStyle(false),
     );
     if (!blocks.length) return;
     var ranges = blocks.map(function (b) {
@@ -167,7 +151,7 @@ var SheetViewsLayout = (function () {
       false,
       false,
       SheetStyle.PALETTE.ink,
-      SpreadsheetApp.BorderStyle.SOLID_THICK,
+      SheetStyle.borderStyle(true),
     );
   }
 
@@ -202,17 +186,62 @@ var SheetViewsLayout = (function () {
   }
 
   /**
-   * Makes a link formula.
+   * Makes a `=HYPERLINK` formula when `url` is a valid HTTP(S) address,
+   * stripping line breaks; returns `""` otherwise.
    *
    * @param {*} url Where it goes.
    * @param {*} text What it shows.
-   * @return {string} The `=HYPERLINK` formula, with its quotes doubled.
+   * @return {string} The `=HYPERLINK` formula, or `""` when URL is unsafe.
    */
-  function hyperlink_(url, text) {
-    var quoted = [url, text].map(function (s) {
-      return '"' + String(s).replace(/"/g, '""') + '"';
+  function linkFormula_(url, text) {
+    var cleanUrl = String(url == null ? "" : url)
+      .replace(LINE_BREAKS_, "")
+      .trim();
+    if (!SAFE_URL_.test(cleanUrl)) return "";
+    var cleanText = String(text == null ? "" : text).replace(LINE_BREAKS_, " ");
+    var quoted = [cleanUrl, cleanText].map(function (s) {
+      return '"' + s.replace(/"/g, '""') + '"';
     });
     return "=HYPERLINK(" + quoted.join(",") + ")";
+  }
+
+  /**
+   * Makes a link formula, falling back to safe plain text when `url` is not
+   * HTTP(S).
+   *
+   * @param {*} url Where it goes.
+   * @param {*} text What it shows.
+   * @return {string} The `=HYPERLINK` formula, or neutralized plain text.
+   */
+  function hyperlink_(url, text) {
+    var cleanText = String(text == null ? "" : text).replace(LINE_BREAKS_, " ");
+    return linkFormula_(url, cleanText) || String(Table.safeCell(cleanText));
+  }
+
+  /**
+   * Writes hyperlink formulas into one column in minimal batched `setFormulas`
+   * calls. Entries of `null` preserve plain-text cells; `""` are empty cells.
+   *
+   * @param {!SpreadsheetApp.Sheet} sh The tab.
+   * @param {number} firstRow 1-based starting sheet row.
+   * @param {number} col 1-based column index.
+   * @param {!Array<?string>} links Formula strings, `""`, or `null`.
+   */
+  function writeLinks_(sh, firstRow, col, links) {
+    var i = 0;
+    while (i < links.length) {
+      while (i < links.length && !links[i]) i++;
+      if (i >= links.length) break;
+      var start = i;
+      var end = i;
+      while (i < links.length && links[i] !== null) {
+        if (links[i]) end = i;
+        i++;
+      }
+      var batch = [];
+      for (var k = start; k <= end; k++) batch.push([links[k] || ""]);
+      sh.getRange(firstRow + start, col, batch.length, 1).setFormulas(batch);
+    }
   }
 
   /**
@@ -233,14 +262,17 @@ var SheetViewsLayout = (function () {
   return {
     FIRST_ROW,
     BODY_FONT,
+    safeCell: Table.safeCell,
+    safeGrid: safeGrid_,
     styleFormTabs,
     freshView: freshView_,
     styleLabelColumn: styleLabelColumn_,
     mergeBlocks: mergeBlocks_,
+    linkFormula: linkFormula_,
     hyperlink: hyperlink_,
+    writeLinks: writeLinks_,
     frameBlocks: frameBlocks_,
     paintHeader: paintHeader_,
-    setWidths,
     writeRows,
     emptyView: emptyView_,
   };

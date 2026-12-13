@@ -13,12 +13,31 @@
   body:has(.print-sheet) > :not(.print-sheet) {
     display: none;
   }
+  .admin-bar,
+  .toolbar,
+  .savebar,
+  .block-side .actions,
+  .block-actions,
+  .fresh-bar,
+  .no-print {
+    display: none;
+  }
+  .block {
+    break-inside: avoid;
+    box-shadow: none;
+    border-color: var(--print-line);
+  }
+  .block-head,
+  .day-head {
+    background: var(--print-band);
+  }
   body:has(.print-sheet) {
     margin: 0;
     background: var(--print-paper);
     color: var(--print-ink);
   }
   .print-sheet {
+    display: block;
     font-family: var(--font-body);
     font-size: 10pt;
     line-height: 1.3;
@@ -161,5 +180,37 @@
   }
   .print-sheet .keep {
     break-inside: avoid;
+  }
+
+  /* Auto-landscape and wide custom-criteria marks tables. */
+  @page wide {
+    size: a4 landscape;
+    margin: 12mm 12mm 14mm;
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font-size: 8pt;
+    }
+  }
+  .print-sheet.is-landscape {
+    page: wide;
+    font-size: 9.25pt;
+  }
+  .print-sheet.is-landscape .print-table th,
+  .print-sheet.is-landscape .print-table td {
+    padding: 3.5pt 4.5pt;
+  }
+  .print-sheet.is-landscape .marks-print thead th {
+    font-size: 7.5pt;
+    white-space: normal;
+    line-height: 1.2;
+  }
+  .print-table.marks-print {
+    margin-top: 10pt;
+  }
+  .print-table.marks-print td.num-mark {
+    text-align: end;
+    font-family: var(--font-code);
+    font-size: 9pt;
+    white-space: nowrap;
   }
 }

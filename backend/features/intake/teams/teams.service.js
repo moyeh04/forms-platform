@@ -2,16 +2,6 @@
 
 var TeamsService = (function () {
   /**
-   * Says whether a form gathers teams.
-   *
-   * @param {!Object} form The form.
-   * @return {boolean} True for team registrations and task submissions.
-   */
-  function isTeamForm_(form) {
-    return form.type === FormType.TEAM_REGISTRATION || form.type === FormType.TASK_SUBMISSION;
-  }
-
-  /**
    * Lists the teams of a form in number order, each with its members.
    *
    * @param {!Object} form The form.
@@ -44,7 +34,6 @@ var TeamsService = (function () {
   }
 
   return {
-    isTeamForm: isTeamForm_,
     teamBlocks: teamBlocks_,
     teamThing: teamThing_,
   };

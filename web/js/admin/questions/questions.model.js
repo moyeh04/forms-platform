@@ -12,20 +12,12 @@
 
   /** Questions the form cannot work without: they are always asked. */
   var LOCKED_ROLES = ["name", "code", "team_size", "members", "slot"];
-
-  /**
-   * Questions that belong to a page for a reason: the member forms follow
-   * the size, and a booking is its own page.
-   */
+  /** Questions fixed to their page (member forms follow size; booking stands alone). */
   var FIXED_ROLES = ["team_size", "members", "slot"];
-
   /** A new id: a prefix and eight letters or digits. */
   var ID = { RADIX: 36, FROM: 2, TO: 10 };
 
-  /**
-   * What a question takes, in the words of the page. The kinds an added
-   * question can be are read from here.
-   */
+  /** Display labels for question types. */
   Q.TYPE_NAMES = {
     text: "Short answer",
     textarea: "Long answer",
@@ -40,16 +32,13 @@
     slot: "Time slot",
   };
 
-  /** The kinds an added question can be, as select options. */
-  Q.KINDS = ["text", "textarea", "select"].map(function (k) {
-    return [k, Q.TYPE_NAMES[k]];
-  });
+  /** Select options for newly added questions. */
+  Q.KINDS = ["text", "textarea", "select"].map((k) => [k, Q.TYPE_NAMES[k]]);
 
   /**
-   * Makes a new id.
-   *
-   * @param {string} prefix 'q_' for a question, 'p_' for a page.
-   * @return {string} The id.
+   * Makes a new question or page id.
+   * @param {string} prefix `'q_'` for a question, `'p_'` for a page.
+   * @return {string} Generated id.
    */
   function newId(prefix) {
     return prefix + Math.random().toString(ID.RADIX).slice(ID.FROM, ID.TO);
@@ -57,98 +46,69 @@
 
   /**
    * Tells whether a question is always asked.
-   *
-   * @param {!Object} fd The question.
-   * @return {boolean} True when it has no Show and Required switches.
+   * @param {!Object} fd Question object.
+   * @return {boolean} True when Show/Required switches are hidden.
    */
-  Q.isLocked = function (fd) {
-    return LOCKED_ROLES.indexOf(fd.role) !== -1;
-  };
+  Q.isLocked = (fd) => LOCKED_ROLES.indexOf(fd.role) !== -1;
 
   /**
    * Names the kind of answer a question takes.
-   *
-   * @param {!Object} fd The question.
-   * @return {string} The name.
+   * @param {!Object} fd Question object.
+   * @return {string} Type label.
    */
-  Q.typeName = function (fd) {
-    return Q.TYPE_NAMES[fd.type] || fd.type.replace(/_/g, " ");
-  };
+  Q.typeName = (fd) => Q.TYPE_NAMES[fd.type] || fd.type.replace(/_/g, " ");
 
   /**
    * Tells whether a question has a description in either language.
-   *
-   * @param {!Object} fd The question.
-   * @return {boolean} True when it has one.
+   * @param {!Object} fd Question object.
+   * @return {boolean} True when non-empty.
    */
-  Q.hasHelp = function (fd) {
-    return !!(fd.help?.en || "").trim() || !!(fd.help?.ar || "").trim();
-  };
+  Q.hasHelp = (fd) => !!(fd.help?.en || "").trim() || !!(fd.help?.ar || "").trim();
 
   /**
-   * Names a page.
-   *
-   * @param {!Object} st The page.
-   * @return {string} Its title, or a placeholder.
+   * Names a page or returns a placeholder.
+   * @param {!Object} st Page object.
+   * @return {string} Page title.
    */
-  Q.pageName = function (st) {
-    return st.title?.en || st.title?.ar || "Page with no title";
-  };
+  Q.pageName = (st) => st.title?.en || st.title?.ar || "Page with no title";
 
   /**
-   * Finds the page a question is on.
-   *
-   * @param {!Object} f The form.
-   * @param {!Object} fd The question.
-   * @return {?Object} The page, or null.
+   * Finds the page holding a question.
+   * @param {!Object} f Form object.
+   * @param {!Object} fd Question object.
+   * @return {?Object} Page, or null.
    */
-  Q.pageOf = function (f, fd) {
-    return (
-      (f.steps || []).find(function (st) {
-        return (st.fields || []).indexOf(fd.id) !== -1;
-      }) || null
-    );
-  };
+  Q.pageOf = (f, fd) =>
+    (f.steps || []).find((st) => (st.fields || []).indexOf(fd.id) !== -1) || null;
 
   /**
-   * Tells whether a question can be moved: it is on a page, there is
-   * another page, and it does not belong to its page for a reason.
-   *
-   * @param {!Object} f The form.
-   * @param {!Object} fd The question.
-   * @return {boolean} True when it can be moved.
+   * Tells whether a question can move to another page.
+   * @param {!Object} f Form object.
+   * @param {!Object} fd Question object.
+   * @return {boolean} True when movable.
    */
-  Q.isMovable = function (f, fd) {
-    return FIXED_ROLES.indexOf(fd.role) === -1 && (f.steps || []).length > 1 && !!Q.pageOf(f, fd);
-  };
+  Q.isMovable = (f, fd) =>
+    FIXED_ROLES.indexOf(fd.role) === -1 && (f.steps || []).length > 1 && !!Q.pageOf(f, fd);
 
   /**
    * Moves a question to the end of another page.
-   *
-   * @param {!Object} f The form, changed in place.
-   * @param {!Object} fd The question.
-   * @param {string} id The page.
+   * @param {!Object} f Form object, modified in place.
+   * @param {!Object} fd Question object.
+   * @param {string} id Target page id.
    */
   Q.moveToPage = function (f, fd, id) {
     var from = Q.pageOf(f, fd);
-    if (from) {
-      from.fields = from.fields.filter(function (x) {
-        return x !== fd.id;
-      });
-    }
-    var to = f.steps.find(function (st) {
-      return st.id === id;
-    });
+    if (from) from.fields = from.fields.filter((x) => x !== fd.id);
+    var to = f.steps.find((st) => st.id === id);
     to.fields = (to.fields || []).concat([fd.id]);
   };
 
   /**
-   * Moves a question up or down on its page.
-   *
-   * @param {!Object} f The form, changed in place.
-   * @param {!Object} fd The question.
-   * @param {number} by -1 for up, 1 for down.
-   * @return {boolean} False when it is already at that end.
+   * Moves a question up (`-1`) or down (`1`) on its page.
+   * @param {!Object} f Form object, modified in place.
+   * @param {!Object} fd Question object.
+   * @param {number} by Step offset.
+   * @return {boolean} False when already at that boundary.
    */
   Q.shift = function (f, fd, by) {
     var list = Q.pageOf(f, fd).fields;
@@ -162,15 +122,14 @@
 
   /**
    * Adds an empty short-answer question to the end of a page.
-   *
-   * @param {!Object} f The form, changed in place.
-   * @param {!Object} st The page.
-   * @return {string} The id of the question.
+   * @param {!Object} f Form object, modified in place.
+   * @param {!Object} st Target page.
+   * @return {string} New question id.
    */
   Q.addQuestion = function (f, st) {
     var id = newId("q_");
     f.fields.push({
-      id: id,
+      id,
       type: "text",
       custom: true,
       label: { en: "", ar: "" },
@@ -182,141 +141,99 @@
   };
 
   /**
-   * Removes a question from the form and from its page.
-   *
-   * @param {!Object} f The form, changed in place.
-   * @param {!Object} fd The question.
+   * Removes a question from the form and every page.
+   * @param {!Object} f Form object, modified in place.
+   * @param {!Object} fd Question object.
    */
   Q.removeQuestion = function (f, fd) {
-    f.fields = f.fields.filter(function (x) {
-      return x !== fd;
-    });
-    (f.steps || []).forEach(function (st) {
-      st.fields = (st.fields || []).filter(function (x) {
-        return x !== fd.id;
-      });
+    f.fields = f.fields.filter((x) => x !== fd);
+    (f.steps || []).forEach((st) => {
+      st.fields = (st.fields || []).filter((x) => x !== fd.id);
     });
   };
 
   /**
-   * Adds an empty page at the end.
-   *
-   * @param {!Object} f The form, changed in place.
-   * @return {!Object} The page.
+   * Adds an empty page at the end of the form.
+   * @param {!Object} f Form object, modified in place.
+   * @return {!Object} New page object.
    */
   Q.addPage = function (f) {
-    var st = {
-      id: newId("p_"),
-      custom: true,
-      title: { en: "", ar: "" },
-      fields: [],
-    };
+    var st = { id: newId("p_"), custom: true, title: { en: "", ar: "" }, fields: [] };
     f.steps = (f.steps || []).concat([st]);
     return st;
   };
 
   /**
-   * Reads the choices of a question: "Yes" or "Yes | نعم" on each line.
-   *
-   * @param {string} text The lines.
-   * @return {!Array<!Object>} The options.
+   * Parses choices written as `"Yes"` or `"Yes | نعم"` per line.
+   * @param {string} text Raw choice lines.
+   * @return {!Array<!Object>} Choice option objects.
    */
   Q.readChoices = function (text) {
     return String(text || "")
       .split("\n")
-      .map(function (line) {
-        var parts = line.split("|").map(function (x) {
-          return x.trim();
-        });
-        if (!parts[0]) return null;
-        return {
-          value: parts[0],
-          label: { en: parts[0], ar: parts[1] || parts[0] },
-        };
+      .map((line) => {
+        var parts = line.split("|").map((x) => x.trim());
+        return parts[0]
+          ? { value: parts[0], label: { en: parts[0], ar: parts[1] || parts[0] } }
+          : null;
       })
       .filter(Boolean);
   };
 
   /**
-   * Writes the choices of a question back as lines, the way readChoices
-   * reads them.
-   *
-   * @param {?Array<!Object>} options The options.
-   * @return {string} The lines.
+   * Serializes choice options back into editable lines.
+   * @param {?Array<!Object>} options Choice options.
+   * @return {string} Joined lines.
    */
   Q.choicesText = function (options) {
     return (options || [])
-      .map(function (o) {
-        return o.label.ar && o.label.ar !== o.label.en
-          ? o.label.en + " | " + o.label.ar
-          : o.label.en;
-      })
+      .map((o) =>
+        o.label.ar && o.label.ar !== o.label.en ? o.label.en + " | " + o.label.ar : o.label.en,
+      )
       .join("\n");
   };
 
   /**
-   * Lists the questions of the Questions tab. The teammates of a booking
-   * have their own panel.
-   *
-   * @param {!Object} s The settings page: `f` and `isReservation`.
-   * @return {!Array<!Object>} The questions.
+   * Lists the questions displayed in the Questions tab.
+   * @param {!Object} s Settings page state (`f`, `isReservation`).
+   * @return {!Array<!Object>} Visible questions.
    */
-  Q.listed = function (s) {
-    return (s.f.fields || []).filter(function (fd) {
-      return !(s.isReservation && fd.role === "members");
-    });
-  };
+  Q.listed = (s) => (s.f.fields || []).filter((fd) => !(s.isReservation && fd.role === "members"));
 
   /**
-   * Gives the folded line of the Questions panel.
-   *
-   * @param {!Object} s The settings page.
-   * @return {string} How many questions are shown and hidden.
+   * Builds the collapsed summary text of the Questions panel.
+   * @param {!Object} s Settings page state.
+   * @return {string} Shown and hidden counts.
    */
   Q.summary = function (s) {
     var all = Q.listed(s);
-    var hidden = all.filter(function (fd) {
-      return fd.enabled === false;
-    }).length;
+    var hidden = all.filter((fd) => fd.enabled === false).length;
     return all.length - hidden + " shown" + (hidden ? ", " + hidden + " hidden" : "");
   };
 
   /**
-   * Tells whether a text is empty in both languages.
-   *
-   * @param {!Object} t The text: `en` and `ar`.
-   * @return {boolean} True when both are empty.
+   * Tells whether a bilingual text object is empty in both languages.
+   * @param {!Object} t Bilingual `{en, ar}` object.
+   * @return {boolean} True when both sides are blank.
    */
   function blank(t) {
     return !(t.en || "").trim() && !(t.ar || "").trim();
   }
 
   /**
-   * Gives the first thing in the questions that stops a save.
-   *
-   * @param {!Object} f The form.
-   * @return {string} The reason, or ''.
+   * Returns the first validation issue in questions that blocks saving.
+   * @param {!Object} f Form object.
+   * @return {string} Error message, or ''.
    */
   Q.problem = function (f) {
-    var untitled = (f.steps || []).some(function (st) {
-      return blank(st.title);
-    });
-    if (untitled) return "Give every page a title, or remove the page.";
-    var added = (f.fields || []).filter(function (fd) {
-      return fd.custom;
-    });
-    var unwritten = added.some(function (fd) {
-      return blank(fd.label);
-    });
-    if (unwritten) {
+    if ((f.steps || []).some((st) => blank(st.title))) {
+      return "Give every page a title, or remove the page.";
+    }
+    var added = (f.fields || []).filter((fd) => fd.custom);
+    if (added.some((fd) => blank(fd.label))) {
       return "Write the question for every question you added, or remove it.";
     }
-    var few = added.find(function (fd) {
-      return fd.type === "select" && (fd.options || []).length < 2;
-    });
-    if (few) {
-      return '"' + (few.label.en || few.label.ar) + '" needs at least two choices.';
-    }
-    return "";
+    var few = added.find((fd) => fd.type === "select" && (fd.options || []).length < 2);
+    return few ? '"' + (few.label.en || few.label.ar) + '" needs at least two choices.' : "";
   };
 })(window.App);

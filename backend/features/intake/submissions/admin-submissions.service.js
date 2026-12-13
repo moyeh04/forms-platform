@@ -5,22 +5,6 @@
 
 var AdminSubmissionsService = (function () {
   /**
-   * Gives what the admin sees of a submission: everything but its row and
-   * key, and whether its key can be shown.
-   *
-   * @param {!Object} r The submission.
-   * @return {!Object} The view.
-   */
-  function adminView_(r) {
-    var o = Object.assign({}, r);
-    o.keyKnown = !!(r.keyHash && r.keySeal);
-    delete o._row;
-    delete o.keyHash;
-    delete o.keySeal;
-    return o;
-  }
-
-  /**
    * Finds a submission among rows.
    *
    * @param {!Array<!Object>} rows The submissions.
@@ -37,9 +21,49 @@ var AdminSubmissionsService = (function () {
   }
 
   /**
+   * Copies live parent registration values onto a booking's admin view so
+   * handovers, title edits, and Drive link updates appear everywhere.
+   *
+   * @param {!Object} form The reservation form.
+   * @param {!Object} view The booking view, updated in place.
+   * @param {!Object} behind Resolved parent data from `bookingTeams`.
+   * @param {boolean} noMembers True when the reservation hides teammates.
+   */
+  function overlayBooking_(form, view, behind, noMembers) {
+    var data = Object.assign({}, view.data);
+    ["name", "code", "phone", "email", "title"].forEach(function (role) {
+      if (!behind[role]) return;
+      view[role] = behind[role];
+      var fd = Rules.fieldByRole(form, role);
+      if (fd) data[fd.id] = behind[role];
+    });
+    if (behind.level && data.level !== undefined) data.level = behind.level;
+    if (behind.section && data.section !== undefined) data.section = behind.section;
+    var linkField =
+      Rules.fieldByRole(form, "link") || (form.fields || []).find((f) => f.type === "drive_link");
+    if (linkField && (behind.parentRef || behind.link)) data[linkField.id] = behind.link;
+    view.link = behind.link;
+    if (behind.parentRef) view.parentRef = behind.parentRef;
+    view.teamMembers = behind.members;
+    view.marks = Rules.bookingMarksView(form, behind.team, view.mark);
+    if (noMembers) {
+      data.members = [];
+      view.members = "";
+    } else if (behind.parentRef) {
+      data.members = behind.teammates;
+      view.members = behind.teammates
+        .map(function (m) {
+          return m.name + " (" + m.code + ")";
+        })
+        .join("; ");
+    }
+    view.data = data;
+  }
+
+  /**
    * Lists the submissions of a form for the admin, with their team numbers.
    * A reservation form with its teammates turned off shows none. A booking
-   * carries the project link and the marks of the team behind it.
+   * carries the live parent registration fields, project link, and marks.
    *
    * @param {!Object} form The form.
    * @param {boolean} includeDeleted True to keep cancelled ones.
@@ -47,19 +71,12 @@ var AdminSubmissionsService = (function () {
    */
   function adminRows_(form, includeDeleted) {
     var booking = form.type === FormType.RESERVATION;
-    var noMembers = booking && Rules.fieldByRole(form, "members").enabled === false;
+    var membersField = booking ? Rules.fieldByRole(form, "members") : null;
+    var noMembers = booking && !(membersField && membersField.enabled !== false);
     var teamOf = booking ? KeyBookingService.bookingTeams(form) : null;
     return TeamNumbers.numberedResponses(form, includeDeleted).map(function (r) {
-      var view = adminView_(r);
-      if (teamOf) {
-        var behind = teamOf(r);
-        view.link = behind.link;
-        view.marks = Rules.bookingMarksView(form, behind.team, r.mark);
-      }
-      if (noMembers) {
-        view.data = Object.assign({}, view.data, { members: [] });
-        view.members = "";
-      }
+      var view = ResponsesService.adminView(r);
+      if (teamOf) overlayBooking_(form, view, teamOf(r), noMembers);
       return view;
     });
   }
@@ -110,9 +127,12 @@ var AdminSubmissionsService = (function () {
   function patchData_(vform, r, answers, live) {
     var v = Rules.validateSubmission(vform, answers);
     if (!v.ok) ApiError.fail("invalid", "Some answers need fixing.", v.errors);
-    ResponsesRules.checkLimits(vform, v.data, live, r.id);
+    if (r.data?._source) v.data._source = r.data._source;
+    if (r.data?._manual && !v.data._source) v.data._manual = true;
+    var keyBooking = !!(v.data._source?.ref || FormsBooking.keyBookingSource(vform));
+    ResponsesRules.checkLimits(vform, v.data, live, { selfId: r.id, keyBooking: keyBooking });
     r.data = v.data;
-    ResponsesRepository.applyDerived(vform, r);
+    ResponsesService.applyDerived(vform, r);
   }
 
   /**
@@ -135,6 +155,7 @@ var AdminSubmissionsService = (function () {
       if (patch.status !== undefined) patchStatus_(r, patch.status);
       if (patch.data) patchData_(vform, r, patch.data, live);
       ResponsesRepository.saveResponse(form, r);
+      if (patch.data) TransfersService.closeUnheldFrom(form, r);
       return !!patch.data;
     });
   }
@@ -187,7 +208,6 @@ var AdminSubmissionsService = (function () {
   }
 
   return {
-    adminView: adminView_,
     adminRows: adminRows_,
     patchSubmission: patchSubmission_,
     resetKey: resetKey_,

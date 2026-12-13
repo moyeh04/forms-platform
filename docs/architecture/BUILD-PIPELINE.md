@@ -303,7 +303,11 @@ and `scripts/build/bundle-page.js`) packages public files into `_site/`:
   `_site/assets/bundles/<page>.css` (and `<page>-print.css` where present).
 - Concatenates the page's local scripts (excluding `assets/js/config.js`) in
   document order, minifies as classic ES2020 JavaScript with `esbuild`, and
-  writes `_site/assets/bundles/<page>.js`.
+  writes `_site/assets/bundles/<page>.js`. Stylesheets and scripts tagged with
+  `data-chunk="<name>"` (such as the admin timetable editor) are extracted into
+  separate fingerprinted `<page>-<chunk>.{css,js}` bundles, omitted from the
+  initial HTML, and registered in `window.__FP_CHUNKS__` for on-demand loading
+  via `App.loadChunk`.
 - Computes a deterministic `siteVersion` from `API_URL`, the source pages, the
   copied images, and the minified bundles, then writes `_site/version.json`.
 - Rewrites each page into `_site/` with an inline `window.APP_CONFIG` script

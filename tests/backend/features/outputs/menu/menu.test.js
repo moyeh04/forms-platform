@@ -51,7 +51,7 @@ const slots = {
   capacity: 1,
 };
 
-test("Menu: print dialogs list the right forms and days and escape titles", () => {
+test("Menu: print dialogs list forms, escape HTML/JSON, and execute menuPrint", () => {
   const w = boot("reservation", { slots });
   w.admin({
     action: "admin.forms.create",
@@ -64,15 +64,14 @@ test("Menu: print dialogs list the right forms and days and escape titles", () =
   assert.deepEqual(JSON.parse(JSON.stringify(opts[0].days)), [
     { id: "week-11-sunday", label: "Week 11 - Sunday" },
   ]);
-  const teams = w.call("menuPrintOptions", "teams");
-  assert.equal(teams.length, 1);
+  assert.equal(w.call("menuPrintOptions", "teams").length, 1);
   const html = w.call("PrintDialog.printDialogHtml", "teams");
   assert.ok(html.includes("A &lt;b&gt;team&lt;/b&gt; form"));
   assert.equal(html.includes("<b>team</b>"), false);
-});
+  assert.equal(html.includes("innerHTML"), false, "dialog script builds DOM without innerHTML");
+  const injected = w.call("PrintDialog.printDialogHtml", "</script><img onerror=1>");
+  assert.equal(injected.includes("</script><img"), false, "kind JSON escapes <");
 
-test("Menu: menuPrint creates the tab from the dialog call", () => {
-  const w = boot("reservation", { slots });
   w.api({
     action: "submit",
     slug: w.form.slug,
@@ -81,8 +80,16 @@ test("Menu: menuPrint creates the tab from the dialog call", () => {
       slot: { day: "week-11-sunday", time: "12:30 - 12:50" },
     }),
   });
-  const r = w.call("menuPrint", "reservations", w.form.slug, "week-11-sunday", false);
-  assert.equal(r.count, 1);
+  assert.equal(w.call("menuPrint", "reservations", w.form.slug, "week-11-sunday", false).count, 1);
+
+  const markOpts = w.call("menuPrintOptions", "marks");
+  assert.equal(markOpts.length, 1);
+  assert.equal(markOpts[0].slug, w.form.slug);
+  const mr = w.call("menuPrint", "marks", w.form.slug, "", false);
+  assert.deepEqual([mr.sheetName, mr.count], ["Print - Marks", 1]);
+
+  w.admin({ action: "admin.forms.update", id: w.form.id, patch: { marks: { enabled: false } } });
+  assert.equal(w.call("menuPrintOptions", "marks").length, 0, "disabled marks form omitted");
 });
 
 test("Menu: menuRebuildViews marks all forms dirty and books continuation on budget expiry", () => {

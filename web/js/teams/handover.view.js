@@ -140,7 +140,14 @@
        * @return {string} The first reason, or '' when both are answered.
        */
       problem: function () {
-        var checked = input ? Rules.validateField(o.email, input.value) : { ok: true };
+        var checked = { ok: true };
+        if (input) {
+          checked = Rules.isEmpty(input.value)
+            ? o.email.required === false
+              ? { ok: true }
+              : { ok: false, error: "required" }
+            : Rules.validateEmail(input.value);
+        }
         var first = showError(who, state.chosen ? "" : o.words.choose);
         var reason = checked.ok ? "" : o.words.error(checked.error);
         var second = mail ? showError(mail.field, reason) : "";

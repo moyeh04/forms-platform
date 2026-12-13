@@ -38,13 +38,17 @@ function propertyOf(node) {
  *     string when the node is not a value of the property's enum.
  */
 function memberFor(node, property, rules) {
-  const name = rules.properties[property];
-  if (!name || node.type !== "Literal" || typeof node.value !== "string") {
+  const spec = rules.properties[property];
+  if (!spec || node.type !== "Literal" || typeof node.value !== "string") {
     return "";
   }
-  const members = rules.enums[name] || {};
-  const key = Object.keys(members).find((k) => members[k] === node.value);
-  return key ? `${name}.${key}` : "";
+  const names = Array.isArray(spec) ? spec : [spec];
+  for (const name of names) {
+    const members = rules.enums[name] || {};
+    const key = Object.keys(members).find((k) => members[k] === node.value);
+    if (key) return `${name}.${key}`;
+  }
+  return "";
 }
 
 /**

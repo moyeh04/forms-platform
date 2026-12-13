@@ -4,6 +4,32 @@ var FormsService = (function () {
   /** The number the second form with the same link name gets. */
   var FIRST_SUFFIX_ = 2;
 
+  /** Injected cross-feature hooks wired from the composition root (`routes.js`). */
+  var hooks_ = { onDeleted: null, slotAvailability: null, formStats: null };
+
+  /**
+   * Wires cross-feature lifecycle and read hooks from the composition root.
+   *
+   * @param {!Object} deps Optional `onDeleted`, `slotAvailability`, `formStats`.
+   */
+  function configure(deps) {
+    if (!deps) return;
+    if (deps.onDeleted) hooks_.onDeleted = deps.onDeleted;
+    if (deps.slotAvailability) hooks_.slotAvailability = deps.slotAvailability;
+    if (deps.formStats) hooks_.formStats = deps.formStats;
+  }
+
+  /**
+   * Returns a required composition-root hook or throws loudly if unwired.
+   *
+   * @param {string} name Hook name.
+   * @return {!Function} Configured callback.
+   */
+  function requireHook_(name) {
+    if (!hooks_[name]) throw new Error("FormsService." + name + " not configured");
+    return hooks_[name];
+  }
+
   /**
    * Finds a link name no form uses, adding -2, -3 and on when it is taken.
    *
@@ -11,7 +37,7 @@ var FormsService = (function () {
    * @return {string} The link name.
    */
   function uniqueSlug_(wanted) {
-    var taken = {};
+    var taken = Object.create(null);
     FormsRepository.readForms().forEach(function (f) {
       taken[f.slug] = true;
     });
@@ -28,16 +54,16 @@ var FormsService = (function () {
    * @param {!Object} form The form; its `sheetId` and `sheetUrl` are set.
    */
   function attachSheet_(form) {
-    var cols = ResponsesRepository.RESPONSE_COLS;
+    var cols = Constants.RESPONSE_COLS;
     var metadata = FormMetadata.sheet(form);
-    var ss = SpreadsheetApp.create(form.title + (metadata ? " - " + metadata : ""));
+    var ss = SheetStyle.createSpreadsheet(form.title + (metadata ? " - " + metadata : ""));
     var first = ss.getSheets()[0];
     first.setName("Responses");
     first.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight("bold");
     first.getRange(1, 1, first.getMaxRows(), cols.length).setNumberFormat("@");
     first.setFrozenRows(1);
     SheetStyle.styleDataTab(first, cols);
-    DriveApp.getFileById(ss.getId()).moveTo(RegistryRepository.rootFolder());
+    Drive.moveFileTo(ss.getId(), RegistryRepository.rootFolder());
     form.sheetId = ss.getId();
     form.sheetUrl = ss.getUrl();
   }
@@ -55,7 +81,7 @@ var FormsService = (function () {
    */
   function addForm_(form, wantedSlug, adjust) {
     form.id = Crypto.shortId("f_");
-    form.status = "draft";
+    form.status = FormStatus.DRAFT;
     form.createdAt = Time.nowIso();
     attachSheet_(form);
     return Lock.withLock(function () {
@@ -100,7 +126,7 @@ var FormsService = (function () {
    * @return {!Object} The saved copy.
    */
   function duplicateForm(id, o, adjust) {
-    var src = FormsRepository.requireForm(id);
+    var src = requireForm(id);
     var copy = Json.clone(src);
     copy.title = o?.title || src.title;
     var metadata = FormMetadata.duplicate(src, o || {});
@@ -120,7 +146,7 @@ var FormsService = (function () {
   function trashSheet_(form) {
     if (!form.sheetId) return false;
     try {
-      DriveApp.getFileById(form.sheetId).setTrashed(true);
+      Drive.trashFile(form.sheetId);
       return true;
     } catch (e) {
       Logger.log("Sheet not trashed: " + e.message);
@@ -136,20 +162,13 @@ var FormsService = (function () {
   function forgetForm_(form) {
     try {
       Properties.deleteProp(Constants.PROPS.DIRTY_PREFIX + form.id);
-    } catch (e) {
+    } catch (_e) {
       /* nothing to clean */
     }
     if (form.type === FormType.RESERVATION) {
       SheetCache.invalidate(Constants.CACHE.SC_SLOTS_PREFIX + form.id, Constants.PROPS.REV_SLOTS);
     }
-    ClientsRepository.readClients(true).forEach(function (c) {
-      if (c.forms.indexOf(form.id) === -1) return;
-      c.forms = c.forms.filter(function (s) {
-        return s !== form.id;
-      });
-      ClientsRepository.saveClient(c);
-    });
-    ClientsRepository.clearCache();
+    requireHook_("onDeleted")(form);
   }
 
   /**
@@ -190,12 +209,22 @@ var FormsService = (function () {
   }
 
   /**
+   * Normalizes a loaded form (ensuring legacy reservations have teammate metadata).
+   *
+   * @param {!Object} form The form.
+   * @return {!Object} The normalized form.
+   */
+  function normalizeForm_(form) {
+    return TemplateFields.normalizeReservationMembers(form);
+  }
+
+  /**
    * Reads every form.
    *
    * @return {!Array<!Object>} The forms.
    */
   function listForms() {
-    return FormsRepository.readForms();
+    return FormsRepository.readForms().map(normalizeForm_);
   }
 
   /**
@@ -206,7 +235,7 @@ var FormsService = (function () {
    * @throws {ApiError} `form_not_found` when there is no such form.
    */
   function requireForm(slugOrId) {
-    return FormsRepository.requireForm(slugOrId);
+    return normalizeForm_(FormsRepository.requireForm(slugOrId));
   }
 
   /**
@@ -219,7 +248,7 @@ var FormsService = (function () {
    * @return {!Object} The form and what its editor needs.
    */
   function adminForm(id) {
-    var form = FormsRepository.requireForm(id);
+    var form = requireForm(id);
     var out = {
       form: form,
       lists: ListsRepository.readLists(),
@@ -227,17 +256,18 @@ var FormsService = (function () {
     };
     var reservation = form.type === FormType.RESERVATION;
     if (reservation) {
-      out.taken = SlotsRules.slotAvailability(form);
+      out.taken = requireHook_("slotAvailability")(form);
       out.today = Time.todayIso();
       out.clockNow = Time.clockNow();
-      out.keySources = KeyBookingService.keyBookingSources(form).map(function (s) {
+      out.keySources = FormsBooking.keyBookingSources(form).map(function (s) {
         return { id: s.id, title: s.title, term: FormMetadata.slug(s) };
       });
     }
-    return Object.assign(out, ResponsesRules.formStats(form));
+    return Object.assign(out, requireHook_("formStats")(form));
   }
 
   return {
+    configure,
     createForm,
     duplicateForm,
     deleteForm,

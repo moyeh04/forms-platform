@@ -18,6 +18,56 @@ function boot() {
   return w;
 }
 
+test(
+  "Registry setup & lists: idempotent setup, list replacement propagates to " +
+    "questions, names stay unique",
+  () => {
+    const w = boot();
+    w.call("setup");
+    assert.deepEqual(
+      w.registry
+        .getSheets()
+        .map((s) => s.getName())
+        .toSorted(),
+      ["Clients", "Forms", "Lists"],
+    );
+    const lists = w.admin({ action: "admin.lists.get" }).lists;
+    assert.deepEqual(
+      [lists.levels.length, lists.sections.length, lists.wa_sections.length],
+      [5, 14, 33],
+    );
+    assert.equal(w.registry.getSheetByName("Lists").getLastRow(), 7);
+    assert.deepEqual(w.triggers, []);
+
+    w.admin({ action: "admin.lists.set", key: "sections", values: ["S1", "S2"] });
+    const f = w.make("T", "team_registration");
+    w.admin({ action: "admin.forms.update", id: f.id, patch: { status: "open" } });
+    const sec = w
+      .api({ action: "getForm", slug: f.slug })
+      .form.fields.find((x) => x.id === "section");
+    assert.deepEqual(
+      sec.options.map((o) => o.value),
+      ["S1", "S2"],
+    );
+
+    const one = w.admin({ action: "admin.lists.create", name: "Alpha", kind: "plain" });
+    const two = w.admin({ action: "admin.lists.create", name: "Beta", kind: "plain" });
+    assert.equal(
+      w.admin({ action: "admin.lists.rename", key: two.key, name: "alpha" }).error.code,
+      "list_name_taken",
+    );
+    assert.equal(
+      w.admin({ action: "admin.lists.rename", key: two.key, name: "Levels" }).error.code,
+      "list_name_taken",
+    );
+    assert.equal(w.admin({ action: "admin.lists.rename", key: two.key, name: "Beta" }).ok, true);
+    assert.equal(
+      w.admin({ action: "admin.lists.rename", key: one.key, name: "Gamma" }).info[one.key].name,
+      "Gamma",
+    );
+  },
+);
+
 test("Registry: every change to forms, lists and private links is written inside the lock", () => {
   const w = boot();
   w.watchLocks = true;
@@ -29,25 +79,13 @@ test("Registry: every change to forms, lists and private links is written inside
     patch: { title: "Alpha two", status: "open" },
   });
   w.admin({ action: "admin.forms.duplicate", id: a.id, title: "Alpha copy" });
-  w.admin({
-    action: "admin.bookings.next",
-    source: a.id,
-    title: "Discussion - Week 1",
-  });
+  w.admin({ action: "admin.bookings.next", source: a.id, title: "Discussion - Week 1" });
   w.admin({ action: "admin.bookings.next", source: a.id });
-  const made = w.admin({
-    action: "admin.lists.create",
-    name: "Labs",
-    kind: "plain",
-  });
+  const made = w.admin({ action: "admin.lists.create", name: "Labs", kind: "plain" });
   w.admin({ action: "admin.lists.set", key: made.key, values: ["L1", "L2"] });
   w.admin({ action: "admin.lists.rename", key: made.key, name: "Lab rooms" });
   w.admin({ action: "admin.lists.delete", key: made.key });
-  const c = w.admin({
-    action: "admin.clients.create",
-    name: "Dr. Example",
-    forms: [a.id],
-  }).client;
+  const c = w.admin({ action: "admin.clients.create", name: "Dr. Example", forms: [a.id] }).client;
   w.admin({
     action: "admin.clients.update",
     id: c.id,
@@ -58,15 +96,14 @@ test("Registry: every change to forms, lists and private links is written inside
   w.admin({ action: "admin.forms.delete", id: b.id, confirm: b.slug });
   w.admin({ action: "admin.clients.remove", id: c.id });
   assert.deepEqual(w.unlockedWrites, []);
-  assert.equal(w.lock.held, false, "the lock is released after each request");
+  assert.equal(w.lock.held, false);
 });
 
 test("Registry: a form saved while another is deleted keeps its own row", () => {
   const w = boot();
-  const a = w.make("Alpha"),
-    b = w.make("Beta"),
-    c = w.make("Gamma");
-  // Another window deletes the first form just as this one saves the second.
+  const a = w.make("Alpha");
+  const b = w.make("Beta");
+  const c = w.make("Gamma");
   w.beforeLock = () => w.admin({ action: "admin.forms.delete", id: a.id, confirm: a.slug });
   const saved = w.admin({
     action: "admin.forms.update",
@@ -81,31 +118,31 @@ test("Registry: a form saved while another is deleted keeps its own row", () => 
       [c.id, "Gamma"],
     ],
   );
-  assert.equal(
-    w.forms().find((f) => f.id === c.id).sheetId,
-    c.sheetId,
-    "the form below is untouched",
-  );
+  assert.equal(w.forms().find((f) => f.id === c.id).sheetId, c.sheetId);
 });
 
-test("Registry: a save based on an older copy is refused and changes nothing", () => {
+test("Registry: stale base and busy lock refuse updates without modifying stored data", () => {
   const w = boot();
   const f = w.make("Alpha");
   w.advanceDays(0.001);
-  const first = w.admin({
-    action: "admin.forms.update",
-    id: f.id,
-    base: f.updatedAt,
-    patch: { title: "Saved first" },
-  });
-  assert.equal(first.ok, true);
-  const late = w.admin({
-    action: "admin.forms.update",
-    id: f.id,
-    base: f.updatedAt,
-    patch: { status: "open" },
-  });
-  assert.equal(late.error.code, "stale");
+  assert.equal(
+    w.admin({
+      action: "admin.forms.update",
+      id: f.id,
+      base: f.updatedAt,
+      patch: { title: "Saved first" },
+    }).ok,
+    true,
+  );
+  assert.equal(
+    w.admin({
+      action: "admin.forms.update",
+      id: f.id,
+      base: f.updatedAt,
+      patch: { status: "open" },
+    }).error.code,
+    "stale",
+  );
   const now = w.forms()[0];
   assert.deepEqual([now.title, now.status], ["Saved first", "draft"]);
   assert.equal(
@@ -118,98 +155,36 @@ test("Registry: a save based on an older copy is refused and changes nothing", (
     "open",
   );
   assert.equal(
-    w.admin({
-      action: "admin.forms.update",
-      id: f.id,
-      patch: { status: "closed" },
-    }).form.status,
+    w.admin({ action: "admin.forms.update", id: f.id, patch: { status: "closed" } }).form.status,
     "closed",
-    "a call without a base is not checked",
   );
-});
-
-test("Registry: a busy lock refuses the change instead of writing", () => {
-  const w = boot();
-  const f = w.make("Alpha");
   w.lock.busy = true;
   assert.equal(
-    w.admin({
-      action: "admin.forms.update",
-      id: f.id,
-      patch: { title: "Never" },
-    }).error.code,
+    w.admin({ action: "admin.forms.update", id: f.id, patch: { title: "Never" } }).error.code,
     "busy",
   );
   w.lock.busy = false;
-  assert.equal(w.forms()[0].title, "Alpha");
+  assert.equal(w.forms()[0].title, "Saved first");
 });
 
-test("Private links: a link keeps its form when the form gets a new link name", () => {
+test("Private links: a link keeps its form across slug rename and cleans up on delete", () => {
   const w = boot();
   const f = w.make("Alpha");
-  w.admin({
-    action: "admin.forms.update",
-    id: f.id,
-    patch: { status: "open" },
-  });
+  w.admin({ action: "admin.forms.update", id: f.id, patch: { status: "open" } });
   const made = w.admin({
     action: "admin.clients.create",
     name: "Dr. Example",
     forms: [f.slug],
     withKey: false,
   });
-  assert.deepEqual(made.client.forms, [f.id], "the link stores the form id");
-  // A link saved before ids were stored names its form by link name.
+  assert.deepEqual(made.client.forms, [f.id]);
   const tab = w.registry.getSheetByName("Clients");
   tab.getRange(2, 4).setValue(JSON.stringify([f.slug]));
   const seen = () => w.api({ action: "viewer.me", token: made.token }).forms.map((x) => x.title);
   assert.deepEqual(seen(), ["Alpha"]);
-  w.admin({
-    action: "admin.forms.update",
-    id: f.id,
-    patch: { slug: "alpha-renamed" },
-  });
+  w.admin({ action: "admin.forms.update", id: f.id, patch: { slug: "alpha-renamed" } });
   assert.deepEqual(seen(), ["Alpha"]);
-  assert.equal(
-    String(tab.getRange(2, 4).getValue()),
-    JSON.stringify([f.id]),
-    "the old row now stores the id",
-  );
-  w.admin({
-    action: "admin.forms.delete",
-    id: f.id,
-    confirm: "alpha-renamed",
-  });
+  assert.equal(String(tab.getRange(2, 4).getValue()), JSON.stringify([f.id]));
+  w.admin({ action: "admin.forms.delete", id: f.id, confirm: "alpha-renamed" });
   assert.deepEqual(w.admin({ action: "admin.clients.list" }).clients[0].forms, []);
-});
-
-test("Lists: a list cannot take the name of another list", () => {
-  const w = boot();
-  const one = w.admin({
-    action: "admin.lists.create",
-    name: "Alpha",
-    kind: "plain",
-  });
-  const two = w.admin({
-    action: "admin.lists.create",
-    name: "Beta",
-    kind: "plain",
-  });
-  assert.equal(
-    w.admin({ action: "admin.lists.rename", key: two.key, name: "alpha" }).error.code,
-    "list_name_taken",
-  );
-  assert.equal(
-    w.admin({ action: "admin.lists.rename", key: two.key, name: "Levels" }).error.code,
-    "list_name_taken",
-  );
-  assert.equal(
-    w.admin({ action: "admin.lists.rename", key: two.key, name: "Beta" }).ok,
-    true,
-    "its own name is free",
-  );
-  assert.equal(
-    w.admin({ action: "admin.lists.rename", key: one.key, name: "Gamma" }).info[one.key].name,
-    "Gamma",
-  );
 });

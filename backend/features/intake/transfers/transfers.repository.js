@@ -19,25 +19,8 @@ var TransfersRepository = (function () {
   /** The name of the tab of the requests. */
   var TRANSFER_TAB_ = "Transfers";
 
-  /**
-   * Says whether a form lets a leader ask for a member of another team:
-   * transfers are on, a student may be in one team only, and the form has
-   * members.
-   *
-   * @param {!Object} form The form.
-   * @return {boolean} True when transfers can happen.
-   */
-  function transfersOn_(form) {
-    var rules = form.rules || {};
-    return !!(
-      form.type !== FormType.RESERVATION &&
-      form.type !== FormType.WHATSAPP_REGISTRATION &&
-      rules.transfers &&
-      rules.uniqueBy &&
-      rules.uniqueAcrossForm &&
-      Rules.fieldByRole(form, "members")
-    );
-  }
+  /** The per-request memo prefix for the Transfers tab. */
+  var MEMO_PREFIX_ = "transfers:";
 
   /**
    * Opens the Transfers tab of a form.
@@ -55,30 +38,32 @@ var TransfersRepository = (function () {
   }
 
   /**
-   * Reads every request of a form.
+   * Reads every request of a form, memoized per request.
    *
    * @param {!Object} form The form.
    * @return {!Array<!Object>} The requests, each with its `_row`; empty
    *     when the form never had one.
    */
   function readTransfers_(form) {
-    var sh = transfersSheet_(form, false);
-    if (!sh) return [];
-    return Table.readTable(sh, TRANSFER_COLS).map(function (r) {
-      return {
-        _row: r._row,
-        id: String(r.id),
-        created: String(r.created),
-        updated: String(r.updated),
-        status: String(r.status),
-        code: String(r.code),
-        member: Json.parseJson(r.member, {}),
-        fromId: String(r.fromId),
-        fromRef: String(r.fromRef),
-        toId: String(r.toId),
-        toRef: String(r.toRef),
-        decidedBy: String(r.decidedBy || ""),
-      };
+    return RequestMemo.getTable(MEMO_PREFIX_ + form.sheetId, function () {
+      var sh = transfersSheet_(form, false);
+      if (!sh) return [];
+      return Table.readTable(sh, TRANSFER_COLS).map(function (r) {
+        return {
+          _row: r._row,
+          id: String(r.id),
+          created: String(r.created),
+          updated: String(r.updated),
+          status: String(r.status),
+          code: String(r.code),
+          member: Json.parseJson(r.member, {}),
+          fromId: String(r.fromId),
+          fromRef: String(r.fromRef),
+          toId: String(r.toId),
+          toRef: String(r.toRef),
+          decidedBy: String(r.decidedBy || ""),
+        };
+      });
     });
   }
 
@@ -97,6 +82,7 @@ var TransfersRepository = (function () {
     o.member = JSON.stringify(t.member || {});
     if (t._row) Table.writeRow(sh, t._row, TRANSFER_COLS, o);
     else t._row = Table.appendPlain(sh, Table.rowValues(TRANSFER_COLS, o));
+    RequestMemo.clearTable(MEMO_PREFIX_ + form.sheetId);
     return t;
   }
 
@@ -105,6 +91,5 @@ var TransfersRepository = (function () {
     TRANSFER_COLS,
     readTransfers: readTransfers_,
     saveTransfer: saveTransfer_,
-    transfersOn: transfersOn_,
   };
 })();

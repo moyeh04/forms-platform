@@ -14,9 +14,6 @@ var Xml = (function () {
     rels: "http://schemas.openxmlformats.org/package/2006/relationships",
   });
 
-  /** The letters of Excel's column names. */
-  var LETTERS_ = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
-
   /** Control characters XML 1.0 forbids (everything under 0x20 except tab, LF, CR). */
   // oxlint-disable-next-line no-control-regex -- XML 1.0 forbids these control characters
   var DISALLOWED_XML_ = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g;
@@ -118,12 +115,7 @@ var Xml = (function () {
    * @return {string} "A", "B", ... "Z", "AA", ...
    */
   function xlsxColumn_(i) {
-    var s = "";
-    var n;
-    for (n = i + 1; n > 0; n = Math.floor((n - 1) / LETTERS_.length)) {
-      s = LETTERS_.charAt((n - 1) % LETTERS_.length) + s;
-    }
-    return s;
+    return SheetStyle.colLetter(i + 1);
   }
 
   /**

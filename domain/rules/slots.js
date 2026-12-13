@@ -48,15 +48,9 @@
     return overnight ? mins + MINUTES_PER_DAY : mins;
   }
 
-  /**
-   * Says whether a slot was stored as post-midnight (next calendar day).
-   * @param {?Object} day Day object with optional `overnightTimes`.
-   * @param {string} time Slot string.
-   * @return {boolean} True when explicitly marked overnight.
-   */
-  function isOvernightSlot(day, time) {
-    return !!day && Array.isArray(day.overnightTimes) && day.overnightTimes.indexOf(time) !== -1;
-  }
+  var isOvernightSlot = T.isOvernightSlot;
+  var effectiveSlotDate = T.effectiveSlotDate;
+  var formatSlotLabel = T.formatSlotLabel;
 
   /**
    * Gives each slot's start minute after day 00:00 (overnight >= 1440).
@@ -69,33 +63,6 @@
     return (times || []).map(function (time) {
       return parseSlotStart(time, list.indexOf(time) !== -1);
     });
-  }
-
-  /**
-   * Computes the calendar ISO date on which a slot actually occurs.
-   * @param {?Object} day Day object (`{date, overnightTimes}`) or viewer row.
-   * @param {string} time Slot string.
-   * @return {string} Effective ISO date, or ''.
-   */
-  function effectiveSlotDate(day, time) {
-    if (!day) return "";
-    if (day.overnight && day.effectiveDate) return String(day.effectiveDate);
-    if (!day.date) return "";
-    return isOvernightSlot(day, time) ? T.shiftDate(day.date, 1) : String(day.date);
-  }
-
-  /**
-   * Formats a slot in AM/PM and appends its calendar date when post-midnight.
-   * @param {?Object} day Day object or viewer row (`{effectiveDate, overnight}`).
-   * @param {string} time Stored 24-hour slot string.
-   * @param {?Object=} opts Optional `{display: '12h' | '24h'}`.
-   * @return {string} Formatted slot label.
-   */
-  function formatSlotLabel(day, time, opts) {
-    var text = T.formatSlot(time, opts);
-    var nextDate =
-      day && (day.overnight || isOvernightSlot(day, time)) ? effectiveSlotDate(day, time) : "";
-    return nextDate ? text + " (" + nextDate + ")" : text;
   }
 
   /**
@@ -146,8 +113,11 @@
    */
   function validateSlot(field, raw, ctx) {
     var pick = raw || {};
-    if (!pick.day || !pick.time)
-      return { ok: false, error: field.required === false ? "ok" : "required" };
+    if (!pick.day || !pick.time) {
+      return field.required === false
+        ? { ok: true, value: null }
+        : { ok: false, error: "required" };
+    }
     var ok = (ctx.form?.slots?.days || []).some(
       (d) => d.id === pick.day && (d.times || []).indexOf(pick.time) !== -1,
     );

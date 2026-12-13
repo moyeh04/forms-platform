@@ -12,10 +12,11 @@ var AdminSubmissionsController = (function () {
    */
   function submissions(req) {
     var form = FormsService.requireForm(req.slug || req.id);
+    var rows = AdminSubmissionsService.adminRows(form, !!req.includeDeleted);
     var out = {
       form: form,
-      submissions: AdminSubmissionsService.adminRows(form, !!req.includeDeleted),
-      transfers: TransfersView.adminTransfers(form),
+      submissions: rows,
+      transfers: TransfersView.adminTransfers(form, rows),
     };
     if (form.matching?.enabled) {
       var match = MatchingService.matchList(form);
@@ -39,6 +40,7 @@ var AdminSubmissionsController = (function () {
     var vform = patch.data ? FormsPublic.validationForm(form) : form;
     var changedData = AdminSubmissionsService.patchSubmission(form, vform, req.submissionId, patch);
     ResponsesNotify.afterChange(form);
+    if (changedData) ResponsesNotify.afterSourceChange(form);
     return { updated: true, dataChanged: changedData };
   }
 
@@ -50,9 +52,10 @@ var AdminSubmissionsController = (function () {
    */
   function remove(req) {
     var form = FormsService.requireForm(req.slug || req.id);
-    if (!SubmissionsService.cancelSubmission(form, req.submissionId))
-      ApiError.fail("submission_not_found", "That submission does not exist.");
+    var cancelled = SubmissionsService.cancelSubmission(form, req.submissionId);
+    if (!cancelled) ApiError.fail("submission_not_found", "That submission does not exist.");
     ResponsesNotify.afterChange(form);
+    cancelled.changedChildren.forEach(ResponsesNotify.afterChange);
     return { deleted: true };
   }
 

@@ -5,17 +5,33 @@
  */
 const fs = require("node:fs");
 const path = require("node:path");
+const vm = require("node:vm");
 const { JSDOM } = require("jsdom");
 const { sourceOf } = require("../../scripts/build/site-map.js");
 
 const root = path.resolve(__dirname, "..", "..");
+const pageCache = new Map();
 
 function scriptsOf(html) {
   return [...html.matchAll(/<script\b[^>]*\bsrc="([^"]+)"[^>]*><\/script>/g)].map((m) => m[1]);
 }
 
+function loadPageAssets(file) {
+  let cached = pageCache.get(file);
+  if (!cached) {
+    const html = fs.readFileSync(path.join(root, sourceOf(file)), "utf8");
+    const scripts = scriptsOf(html).map((src) => {
+      const source = fs.readFileSync(path.join(root, sourceOf(src)), "utf8");
+      return new vm.Script(source, { filename: src });
+    });
+    cached = { html, scripts };
+    pageCache.set(file, cached);
+  }
+  return cached;
+}
+
 async function openPage(file, world, { query = "", hash = "", lang } = {}) {
-  const html = fs.readFileSync(path.join(root, sourceOf(file)), "utf8");
+  const { html, scripts } = loadPageAssets(file);
   const dom = new JSDOM(html, {
     url: `http://localhost/${file}${query}${hash}`,
     runScripts: "outside-only",
@@ -54,16 +70,19 @@ async function openPage(file, world, { query = "", hash = "", lang } = {}) {
   };
   if (lang) window.localStorage.setItem("fp_lang", lang);
 
-  for (const src of scriptsOf(html)) {
-    window.eval(fs.readFileSync(path.join(root, sourceOf(src)), "utf8"));
-  }
+  const vmCtx = dom.getInternalVMContext();
+  for (const script of scripts) script.runInContext(vmCtx);
   window.APP_CONFIG.API_URL = "http://api.test/exec";
   return dom;
 }
 
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
+const nextTurn = () => new Promise((r) => setImmediate(r));
 async function settle(n = 6) {
-  for (let i = 0; i < n; i++) await tick(0);
+  const half = Math.floor(n / 2);
+  for (let i = 0; i < half; i++) await nextTurn();
+  await tick(0);
+  for (let i = half; i < n; i++) await nextTurn();
 }
 
 function helpers(window) {
