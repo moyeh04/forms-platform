@@ -147,6 +147,89 @@ var ClientsService = (function () {
   }
 
   /**
+   * Says whether a link names a form by its legacy slug rather than its id.
+   *
+   * @param {*} s A form reference stored on the link.
+   * @return {boolean} True for a legacy slug.
+   */
+  function named_(s) {
+    return s !== "*" && String(s).indexOf("_") === -1;
+  }
+
+  /**
+   * Resolves any legacy slug-named forms on client rows into form ids.
+   *
+   * @param {!Array<!Object>} clients Raw client rows.
+   * @return {!Array<!Object>} Client rows with form ids resolved.
+   */
+  function resolveClientForms_(clients) {
+    if (!clients.some((c) => c.forms.some(named_))) return clients;
+    var ids = Object.create(null);
+    FormsService.listForms().forEach((f) => {
+      ids[f.slug] = f.id;
+    });
+    return clients.map(function (c) {
+      if (!c.forms.some(named_)) return c;
+      var copy = Object.assign({}, c, { byName: true });
+      copy.forms = c.forms.map((s) => (named_(s) ? ids[s] : s)).filter(Boolean);
+      return copy;
+    });
+  }
+
+  /**
+   * Reads every link with any legacy form slugs resolved to form ids.
+   *
+   * @param {boolean=} fresh True to bypass `SheetCache` and read live rows.
+   * @return {!Array<!Object>} The links.
+   */
+  function readClients_(fresh) {
+    return resolveClientForms_(ClientsRepository.readClients(fresh));
+  }
+
+  /**
+   * Stores ids in every link that still names its forms by slug. Run before a
+   * form's slug changes, inside `Lock.withLock`.
+   */
+  function keepClientForms_() {
+    readClients_(true).forEach(function (c) {
+      if (c.byName) ClientsRepository.saveClient(c);
+    });
+  }
+
+  /**
+   * Removes a deleted form from every private link and clears the client cache.
+   * Run inside `Lock.withLock`.
+   *
+   * @param {!Object} form The deleted form.
+   */
+  function forgetForm_(form) {
+    readClients_(true).forEach(function (c) {
+      if (c.forms.indexOf(form.id) === -1) return;
+      c.forms = c.forms.filter((s) => s !== form.id);
+      ClientsRepository.saveClient(c);
+    });
+    ClientsRepository.clearCache();
+  }
+
+  /**
+   * Changes one link inside the lock, on a fresh copy of its row, and saves it.
+   *
+   * @param {string} id The id of the link.
+   * @param {function(!Object): *} change Changes the link in place.
+   * @return {*} What `change` returns.
+   * @throws {ApiError} `client_not_found` when there is no such link.
+   */
+  function changeClient_(id, change) {
+    return Lock.withLock(function () {
+      var c = readClients_(true).find((x) => x.id === id);
+      if (!c) ApiError.fail("client_not_found", "That client does not exist.");
+      var out = change(c);
+      ClientsRepository.saveClient(c);
+      return out;
+    });
+  }
+
+  /**
    * Turns the forms the admin chose into form ids.
    *
    * @param {*} list Slugs or ids, or `*` for every form.
@@ -158,7 +241,7 @@ var ClientsService = (function () {
     if (!list.length) return [];
     if (list.indexOf("*") !== -1) return ["*"];
     var byKey = Object.create(null);
-    FormsRepository.readForms().forEach(function (f) {
+    FormsService.listForms().forEach(function (f) {
       byKey[f.slug] = f.id;
       byKey[f.id] = f.id;
     });
@@ -171,6 +254,10 @@ var ClientsService = (function () {
 
   return {
     KEY_DIGITS,
+    readClients: readClients_,
+    changeClient: changeClient_,
+    keepClientForms: keepClientForms_,
+    forgetForm: forgetForm_,
     clientToken: clientToken_,
     clientExpired: clientExpired_,
     clientKeyHash: clientKeyHash_,

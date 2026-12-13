@@ -48,7 +48,7 @@ var ClientsAccess = (function () {
     var h = token ? ClientsService.clientToken(token) : "";
     if (!h) return null;
     return (
-      ClientsRepository.readClients().find(function (c) {
+      ClientsService.readClients().find(function (c) {
         return c.tokenHash === h;
       }) || null
     );

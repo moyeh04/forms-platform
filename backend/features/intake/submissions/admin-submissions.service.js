@@ -5,22 +5,6 @@
 
 var AdminSubmissionsService = (function () {
   /**
-   * Gives what the admin sees of a submission: everything but its row and
-   * key, and whether its key can be shown.
-   *
-   * @param {!Object} r The submission.
-   * @return {!Object} The view.
-   */
-  function adminView_(r) {
-    var o = Object.assign({}, r);
-    o.keyKnown = !!(r.keyHash && r.keySeal);
-    delete o._row;
-    delete o.keyHash;
-    delete o.keySeal;
-    return o;
-  }
-
-  /**
    * Finds a submission among rows.
    *
    * @param {!Array<!Object>} rows The submissions.
@@ -88,7 +72,7 @@ var AdminSubmissionsService = (function () {
     var noMembers = !!(booking && membersField && membersField.enabled === false);
     var teamOf = booking ? KeyBookingService.bookingTeams(form) : null;
     return TeamNumbers.numberedResponses(form, includeDeleted).map(function (r) {
-      var view = adminView_(r);
+      var view = ResponsesService.adminView(r);
       if (teamOf) overlayBooking_(form, view, teamOf(r), noMembers);
       return view;
     });
@@ -142,7 +126,7 @@ var AdminSubmissionsService = (function () {
     if (!v.ok) ApiError.fail("invalid", "Some answers need fixing.", v.errors);
     ResponsesRules.checkLimits(vform, v.data, live, r.id);
     r.data = v.data;
-    ResponsesRepository.applyDerived(vform, r);
+    ResponsesService.applyDerived(vform, r);
   }
 
   /**
@@ -217,7 +201,6 @@ var AdminSubmissionsService = (function () {
   }
 
   return {
-    adminView: adminView_,
     adminRows: adminRows_,
     patchSubmission: patchSubmission_,
     resetKey: resetKey_,

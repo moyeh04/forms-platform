@@ -5,21 +5,6 @@
 
 var SubmissionsService = (function () {
   /**
-   * Gives what a student sees of a submission.
-   * @param {!Object} r The submission.
-   * @return {!Object} Its ref, status, times and answers.
-   */
-  function publicSubmission_(r) {
-    return {
-      ref: r.ref,
-      status: r.status,
-      created: r.created,
-      updated: r.updated,
-      data: r.data,
-    };
-  }
-
-  /**
    * Says whether a task is locked. A task is handed in by its deadline: once
    * the form stops taking answers, a key still opens the task but can no
    * longer change or cancel it. Opening the form again lifts the lock.
@@ -52,12 +37,7 @@ var SubmissionsService = (function () {
    * @return {string} `all`, `slot`, or an empty string for nothing.
    */
   function editScope_(form) {
-    if (taskLocked_(form)) return "";
-    var edit = !!form.editKey.allowEdit;
-    if (form.type !== FormType.RESERVATION) return edit ? "all" : "";
-    var keyBooking = !!KeyBookingService.keyBookingSource(form);
-    if (edit && !keyBooking) return "all";
-    return edit || form.editKey.allowDelete ? "slot" : "";
+    return Rules.editScope(form, !!FormsBooking.keyBookingSource(form));
   }
 
   /**
@@ -129,11 +109,11 @@ var SubmissionsService = (function () {
    */
   function newResponse_(form, vform, data, k) {
     var id = Crypto.uuid();
-    return ResponsesRepository.applyDerived(vform, {
+    return ResponsesService.applyDerived(vform, {
       id: id,
-      ref: ResponsesRepository.nextRef(form),
+      ref: ResponsesService.nextRef(form),
       created: Time.nowIso(),
-      status: "new",
+      status: SubmissionStatus.NEW,
       review: ResponsesReview.defaultReview(form),
       data: data,
       keyHash: k.hash,
@@ -208,7 +188,7 @@ var SubmissionsService = (function () {
       });
       ResponsesRules.checkLimits(vform, data, live, current.id);
       current.data = data;
-      ResponsesRepository.applyDerived(vform, current);
+      ResponsesService.applyDerived(vform, current);
       ResponsesRepository.saveResponse(form, current);
       return TransfersService.recordTransfers(form, current, wants);
     });
@@ -281,7 +261,6 @@ var SubmissionsService = (function () {
   }
 
   return {
-    publicSubmission: publicSubmission_,
     taskLocked: taskLocked_,
     assertTaskOpen: assertTaskOpen_,
     editScope: editScope_,

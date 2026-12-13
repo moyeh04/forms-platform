@@ -1,6 +1,6 @@
 /**
- * The actions of the instructor page: who the link is, its data and its
- * reviews.
+ * The actions of the instructor page: who the link is, its data, reviews,
+ * progress marks, and booking marks.
  */
 
 var ViewerController = (function () {
@@ -14,37 +14,10 @@ var ViewerController = (function () {
   function me(_req, client) {
     return {
       client: { name: client.name, canReview: client.canReview },
-      forms: ViewerRules.viewerForms(client).map(function (f) {
+      forms: ViewerService.viewerForms(client).map(function (f) {
         return Object.assign(ViewerRules.viewFormMetadata(f), { icon: f.icon });
       }),
     };
-  }
-
-  /**
-   * Resolves the requested reservation mode, handling `"auto"` by picking
-   * `"today"` when today matches a scheduled day (including overnight spillover
-   * from yesterday) and `"all"` otherwise.
-   *
-   * @param {!Object} req The request body.
-   * @param {string} kind The view kind (`reservation`, `team` or `whatsapp`).
-   * @param {!Object} form The form.
-   * @param {string} today Today's date as `yyyy-MM-dd`.
-   * @return {string} One of `today`, `day` or `all`.
-   */
-  function resolveMode_(req, kind, form, today) {
-    if (req.mode === "today" || req.mode === "day") return req.mode;
-    if (req.mode === "auto" && kind === "reservation") {
-      var slots = form.slots || {};
-      var hasToday = (slots.days || []).some(function (d) {
-        if (d.date === today) return true;
-        if (!d.date || Rules.shiftDate(d.date, 1) !== today) return false;
-        return (d.times || []).some(function (tm) {
-          return Rules.isOvernightSlot(d, tm);
-        });
-      });
-      return hasToday ? "today" : "all";
-    }
-    return "all";
   }
 
   /**
@@ -59,7 +32,7 @@ var ViewerController = (function () {
     var kind = ViewerRules.viewKind(form);
     var days = form.slots?.days || [];
     var today = kind === "reservation" ? Time.todayIso() : "";
-    var mode = resolveMode_(req, kind, form, today);
+    var mode = ViewerRules.resolveMode(req, kind, form, today);
     var out = {
       form: ViewerRules.viewFormMetadata(form),
       kind: kind,
@@ -73,9 +46,7 @@ var ViewerController = (function () {
       out.today = today;
       out.slotFormat = "24h";
       out.markScale = Rules.marksScale(form);
-      out.days = days.map(function (d) {
-        return { id: d.id, label: d.label, date: d.date };
-      });
+      out.days = days.map((d) => ({ id: d.id, label: d.label, date: d.date }));
       out.rows = ViewerService.reservationRows(form, client, mode, String(req.dayId || ""));
     } else if (kind === "team") {
       out.groups = ViewerService.teamGroups(form, client);
@@ -120,9 +91,48 @@ var ViewerController = (function () {
     var form = ViewerService.requireClientForm(client, req.slug);
     if (!client.canReview) ApiError.fail("forbidden", "This link is read-only.");
     ViewerService.reviewSubmission(form, req.submissionId, String(req.stepId), String(req.status));
-    ResponsesNotify.afterChange(form);
     return { updated: true };
   }
 
-  return { me, open, data, review };
+  /**
+   * Answers the `viewer.progress.mark` action. Only a link that may mark
+   * does; it gets the marks back as a link sees them.
+   *
+   * @param {!Object} req The request body.
+   * @param {!Object} client The private link, checked by the router.
+   * @return {*} The answer, sent back as JSON.
+   */
+  function markProgress(req, client) {
+    var form = ViewerService.requireClientForm(client, req.slug);
+    if (client.progress !== ProgressAccess.MARK) {
+      ApiError.fail("forbidden", "This link cannot mark progress.");
+    }
+    return {
+      progress: ProgressService.mark(
+        form,
+        req,
+        "c:" + client.id,
+        Rules.linkProgress.bind(null, form),
+      ),
+    };
+  }
+
+  /**
+   * Answers the `viewer.marks.save` action. Only a link that may review and
+   * does not hide the Mark column changes marks.
+   *
+   * @param {!Object} req The request body.
+   * @param {!Object} client The private link, checked by the router.
+   * @return {*} The answer, sent back as JSON.
+   */
+  function saveMarks(req, client) {
+    var form = ViewerService.requireClientForm(client, req.slug);
+    if (!client.canReview || client.hiddenColumns.indexOf("mark") !== -1) {
+      ApiError.fail("forbidden", "This link cannot change marks.");
+    }
+    var view = BookingMarksService.save(form, req);
+    return { marks: BookingMarksService.linkView(view, client.hiddenColumns) };
+  }
+
+  return { me, open, data, review, markProgress, saveMarks };
 })();

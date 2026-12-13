@@ -67,44 +67,12 @@ var ClientsRepository = (function () {
   }
 
   /**
-   * Says whether a link names a form by its link name. A form id holds an
-   * underscore and a link name never does, so the two cannot be confused.
-   *
-   * @param {*} s A form of the link.
-   * @return {boolean} True for a link name.
-   */
-  function named(s) {
-    return s !== "*" && String(s).indexOf("_") === -1;
-  }
-
-  /**
-   * Loads every link from the Clients tab and resolves any legacy link names
-   * into form ids.
+   * Loads every link from the Clients tab.
    *
    * @return {!Array<!Object>} The links.
    */
   function loadClients_() {
-    var clients = Table.readTable(clientsSheet_(), CLIENT_COLS_).map(rowToClient_);
-    if (
-      !clients.some(function (c) {
-        return c.forms.some(named);
-      })
-    )
-      return clients;
-    var ids = {};
-    FormsRepository.readForms().forEach(function (f) {
-      ids[f.slug] = f.id;
-    });
-    clients.forEach(function (c) {
-      if (!c.forms.some(named)) return;
-      c.byName = true;
-      c.forms = c.forms
-        .map(function (s) {
-          return named(s) ? ids[s] : s;
-        })
-        .filter(Boolean);
-    });
-    return clients;
+    return Table.readTable(clientsSheet_(), CLIENT_COLS_).map(rowToClient_);
   }
 
   /** Drops the request memo and invalidates the revisioned Clients cache. */
@@ -114,9 +82,8 @@ var ClientsRepository = (function () {
   }
 
   /**
-   * Reads every link. Forms named by link name are read as ids, and the link
-   * is marked `byName` so its next save stores the ids. Pass `fresh` inside
-   * mutating write paths to bypass `SheetCache` and read live rows.
+   * Reads every link from the Clients tab. Pass `fresh` inside mutating write
+   * paths to bypass `SheetCache` and read live rows.
    *
    * @param {boolean=} fresh True to bypass `SheetCache` and read Sheets.
    * @return {!Array<!Object>} The links.
@@ -138,37 +105,6 @@ var ClientsRepository = (function () {
         clients,
       );
       return clients;
-    });
-  }
-
-  /**
-   * Stores ids in every link that still names its forms by link name. Run
-   * it before a link name changes.
-   */
-  function keepClientForms_() {
-    readClients_(true).forEach(function (c) {
-      if (c.byName) saveClient_(c);
-    });
-  }
-
-  /**
-   * Changes one link inside the lock, on a fresh copy of its row, and saves
-   * it.
-   *
-   * @param {string} id The id of the link.
-   * @param {function(!Object): *} change Changes the link in place.
-   * @return {*} What `change` returns.
-   * @throws {ApiError} `client_not_found` when there is no such link.
-   */
-  function changeClient_(id, change) {
-    return Lock.withLock(function () {
-      var c = readClients_(true).find(function (x) {
-        return x.id === id;
-      });
-      if (!c) ApiError.fail("client_not_found", "That client does not exist.");
-      var out = change(c);
-      saveClient_(c);
-      return out;
     });
   }
 
@@ -228,8 +164,6 @@ var ClientsRepository = (function () {
     deleteClient: deleteClient_,
     readClients: readClients_,
     saveClient: saveClient_,
-    changeClient: changeClient_,
-    keepClientForms: keepClientForms_,
     clearCache: clearCache_,
     progressAccess: progressAccess_,
   };

@@ -199,121 +199,19 @@ var TemplatesService = (function () {
   }
 
   /**
-   * Makes the fields about the student of a WhatsApp registration.
-   *
-   * @return {!Array<!Object>} Email, name, phone and code.
-   */
-  function whatsappPersonFields_() {
-    return [
-      TemplateFields.field(
-        "email",
-        "email",
-        { en: "Email", ar: "البريد الإلكتروني" },
-        { role: "email" },
-      ),
-      TemplateFields.field(
-        "name",
-        "arabic_name",
-        { en: "Full name", ar: "الاسم رباعي" },
-        {
-          role: "name",
-          minParts: TemplateFields.NAME_PARTS,
-          help: TemplateFields.nameHelp(),
-        },
-      ),
-      TemplateFields.field(
-        "phone",
-        "phone",
-        { en: "Phone number", ar: "رقم التليفون" },
-        { role: "phone" },
-      ),
-      TemplateFields.field(
-        "code",
-        "code",
-        { en: "Code in your timetable", ar: "الكود اللي في الجدول" },
-        { role: "code", length: TemplateFields.CODE_LENGTH },
-      ),
-    ];
-  }
-
-  /**
-   * Makes the fields about the study and timetable of a WhatsApp
-   * registration.
-   *
-   * @return {!Array<!Object>} Level, major, group, section and timetable.
-   */
-  function whatsappStudyFields_() {
-    return [
-      TemplateFields.field(
-        "level",
-        "select",
-        { en: "Level / year", ar: "المستوى / الفرقة" },
-        { list: "levels" },
-      ),
-      TemplateFields.field("major", "select", { en: "Major", ar: "التخصص" }, { list: "majors" }),
-      TemplateFields.field(
-        "group",
-        "select",
-        { en: "Group", ar: "الجروب" },
-        {
-          list: "groups",
-          help: {
-            en: "Pick A if your timetable includes Chemistry, B if it does not",
-            ar: "اختار A لو الجدول فيه كيمياء، و B لو مفيهوش",
-          },
-        },
-      ),
-      TemplateFields.field(
-        "section",
-        "select",
-        { en: "Section number", ar: "رقم السكشن" },
-        {
-          list: "wa_sections",
-          help: {
-            en: "The number next to TH in your timetable, for example 21 in 1B-TH21",
-            ar: "الرقم اللي جنب TH في جدولك",
-          },
-        },
-      ),
-      TemplateFields.field(
-        "schedule",
-        "drive_link",
-        { en: "Screenshot of your timetable", ar: "صورة الجدول بتاعك" },
-        {
-          role: "link",
-          kinds: ["file"],
-          help: {
-            en: "A Google Drive link showing your full name and code",
-            ar: "لينك Drive ظاهر فيه الاسم والكود",
-          },
-        },
-      ),
-    ];
-  }
-
-  /**
    * Makes a WhatsApp registration form, with its review steps and matching.
    *
    * @return {!Object} The form settings.
    */
   function whatsappTemplate_() {
     var cfg = commonConfig_("chat", "code");
-    cfg.fields = whatsappPersonFields_().concat(whatsappStudyFields_());
+    cfg.fields = TemplateWhatsapp.personFields().concat(TemplateWhatsapp.studyFields());
     cfg.steps = [
       step_("you", ["email", "name", "phone", "code"]),
       step_("study", ["level", "major", "group", "section"]),
       step_("schedule", ["schedule"]),
     ];
-    cfg.review = {
-      sequential: true,
-      steps: [
-        {
-          id: "schedule",
-          label: { en: "Timetable check", ar: "مراجعة الجدول" },
-        },
-        { id: "group", label: { en: "Group match", ar: "مطابقة الجروب" } },
-      ],
-    };
+    cfg.review = TemplateWhatsapp.reviewConfig();
     cfg.matching = { enabled: true, field: "phone" };
     return cfg;
   }

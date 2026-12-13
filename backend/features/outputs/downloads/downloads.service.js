@@ -47,7 +47,7 @@ var DownloadsService = (function () {
    * @throws {ApiError} `wrong_type` or `nothing_to_download`.
    */
   function start(form) {
-    if (!TeamsService.isTeamForm(form)) {
+    if (!Rules.isTeamForm(form)) {
       ApiError.fail("wrong_type", "Only team and task forms can be downloaded.");
     }
     var teams = TeamsService.teamBlocks(form);

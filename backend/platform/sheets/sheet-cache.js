@@ -1,9 +1,6 @@
 /**
- * Chunked, versioned JSON read-through cache over Apps Script's script cache.
- * Values over `MAX_CHUNK_BYTES_` UTF-8 bytes split across `key:0..n-1` with a
- * manifest `{ __sc: 1, v, chunks }` and `v + ":"` chunk prefixes so concurrent
- * writes never splice generations. Revision helpers pair entries with a
- * monotonic script property so unlocked reads never resurrect stale rows.
+ * Chunked, revision-guarded JSON read-through cache over Apps Script's script
+ * cache. Large values split across `key:0..n-1` with a versioned manifest.
  */
 
 var SheetCache = (function () {
@@ -255,8 +252,14 @@ var SheetCache = (function () {
   }
 
   /**
-   * Bumps every registry and derived revision, then clears registry cache keys.
+   * Says whether unlocked read-through caching is safe right now.
+   * @return {boolean} True outside `Lock.withLock`.
    */
+  function canCache() {
+    return !Lock.isLocked();
+  }
+
+  /** Bumps every registry revision, then clears registry cache keys. */
   function invalidateRegistry() {
     var P = Constants.PROPS;
     var C = Constants.CACHE;
@@ -278,6 +281,7 @@ var SheetCache = (function () {
     LONG_TTL_S: LONG_TTL_S_,
     MAX_CHUNK_BYTES: MAX_CHUNK_BYTES_,
     MAX_CHUNKS: MAX_CHUNKS_,
+    canCache,
     getJson,
     putJson,
     remove,

@@ -149,7 +149,7 @@ var MenuService = (function () {
    * @return {!Object} The links of the printed sheet and PDF.
    */
   function menuPrint(kind, slug, dayId, includeEmpty) {
-    var form = FormsRepository.requireForm(slug);
+    var form = FormsService.requireForm(slug);
     var printed =
       kind === "reservations"
         ? PrintService.printReservations(form, dayId, includeEmpty)

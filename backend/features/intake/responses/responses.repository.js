@@ -2,29 +2,28 @@
 
 var ResponsesRepository = (function () {
   /** The columns of the Responses tab, in sheet order. */
-  var RESPONSE_COLS = (
-    "id,ref,created,updated,status,review,email,name,code,phone,title," +
-    "link,slot,members,data,keyHash,keyExpires,deleted,keySeal,number,progress,mark"
-  ).split(",");
+  var RESPONSE_COLS = Constants.RESPONSE_COLS;
 
   /** The statuses a submission can have. */
-  var SUBMISSION_STATUSES = ["new", "in_review", "approved", "rejected", "done"];
+  var SUBMISSION_STATUSES = Object.values(SubmissionStatus);
 
-  /** How many digits the count at the end of a reference has. */
-  var REF_DIGITS_ = 4;
-
-  /** The letters a reference starts with, by form type. */
-  var REF_PREFIX_ = {
-    team_registration: "TR",
-    task_submission: "TK",
-    reservation: "RS",
-    whatsapp_registration: "WA",
-  };
-  var STR_COLS_ = (
-    "id,ref,created,updated,email,name,code,phone,title," +
-    "link,slot,members,keyHash,keyExpires,mark"
-  ).split(",");
-  var DERIVED_ROLES_ = ["email", "name", "code", "phone", "title", "link"];
+  var STR_COLS_ = [
+    "id",
+    "ref",
+    "created",
+    "updated",
+    "email",
+    "name",
+    "code",
+    "phone",
+    "title",
+    "link",
+    "slot",
+    "members",
+    "keyHash",
+    "keyExpires",
+    "mark",
+  ];
   var MEMO_ = {
     raw: "resp_raw:",
     parsed: "resp:",
@@ -41,8 +40,7 @@ var ResponsesRepository = (function () {
    * @return {?SpreadsheetApp.Sheet} The tab.
    */
   function responsesSheet(form) {
-    var ss = RequestMemo.openById(form.sheetId);
-    return ss.getSheetByName("Responses");
+    return RequestMemo.openById(form.sheetId).getSheetByName("Responses");
   }
 
   /**
@@ -72,7 +70,7 @@ var ResponsesRepository = (function () {
   function rowToResponse_(r) {
     var out = {
       _row: r._row,
-      status: String(r.status || "new"),
+      status: String(r.status || SubmissionStatus.NEW),
       review: Json.parseJson(r.review, {}),
       data: Json.parseJson(r.data, {}),
       deleted: Cell.readFlag(r.deleted, false),
@@ -119,17 +117,14 @@ var ResponsesRepository = (function () {
    */
   function readSlotCounts_(form) {
     return RequestMemo.getTable(MEMO_.slots + form.sheetId, function () {
-      var cacheable = !Lock.isLocked() && form.type === FormType.RESERVATION && !!form.id;
+      var cacheable = SheetCache.canCache() && form.type === FormType.RESERVATION && !!form.id;
       var key = cacheable ? Constants.CACHE.SC_SLOTS_PREFIX + form.id : "";
       var rev = cacheable ? SheetCache.readRevision(Constants.PROPS.REV_SLOTS) : "";
-      if (cacheable) {
-        var cached = SheetCache.getVersioned(key, rev);
-        if (cached) return cached;
-      }
+      var cached = cacheable ? SheetCache.getVersioned(key, rev) : null;
+      if (cached) return cached;
       var taken = {};
       rawRows_(form).forEach((r) => {
-        if (Cell.readFlag(r.deleted, false)) return;
-        var slot = String(r.slot || "");
+        var slot = !Cell.readFlag(r.deleted, false) && String(r.slot || "");
         if (slot) taken[slot] = (taken[slot] || 0) + 1;
       });
       if (cacheable) SheetCache.putVersioned(key, Constants.PROPS.REV_SLOTS, rev, taken);
@@ -138,17 +133,33 @@ var ResponsesRepository = (function () {
   }
 
   /**
-   * Finds the live response matching a hashed edit key, parsing JSON only
-   * for the matched row.
+   * Reads live rows that hold an edit key using scalar columns only.
+   * @param {!Object} form The form.
+   * @return {!Array<!Object>} Scalar keyed rows with `_row`.
+   */
+  function readKeyedRows_(form) {
+    return rawRows_(form)
+      .filter((r) => !Cell.readFlag(r.deleted, false) && !!r.keyHash)
+      .map((r) => ({
+        _row: r._row,
+        id: String(r.id),
+        ref: String(r.ref),
+        name: String(r.name || ""),
+        title: String(r.title || ""),
+        keyHash: String(r.keyHash),
+        keyExpires: String(r.keyExpires || ""),
+      }));
+  }
+
+  /**
+   * Finds the live response matching a hashed edit key.
    * @param {!Object} form The form.
    * @param {string} hash The hashed edit key.
    * @return {?Object} The matched response, or null.
    */
   function findByKeyHash_(form, hash) {
-    if (!hash) return null;
-    var hit = rawRows_(form).find(
-      (r) => !Cell.readFlag(r.deleted, false) && String(r.keyHash) === hash,
-    );
+    var hit =
+      hash && rawRows_(form).find((r) => !Cell.readFlag(r.deleted, false) && r.keyHash === hash);
     return hit ? rowToResponse_(hit) : null;
   }
 
@@ -177,6 +188,19 @@ var ResponsesRepository = (function () {
   }
 
   /**
+   * Invalidates derived stats (and slot counts for reservations) after writes.
+   * @param {!Object} form The form.
+   * @param {boolean} withSlots True to also invalidate slot counts.
+   */
+  function invalidateDerived_(form, withSlots) {
+    if (!form.id) return;
+    SheetCache.invalidate(Constants.CACHE.SC_STATS_PREFIX + form.id, Constants.PROPS.REV_STATS);
+    if (withSlots && form.type === FormType.RESERVATION) {
+      SheetCache.invalidate(Constants.CACHE.SC_SLOTS_PREFIX + form.id, Constants.PROPS.REV_SLOTS);
+    }
+  }
+
+  /**
    * Saves a response to its row, or adds a row for a new one.
    * @param {!Object} form The form.
    * @param {!Object} r The response; its time of change and `_row` are set.
@@ -189,31 +213,25 @@ var ResponsesRepository = (function () {
     if (r._row) Table.writeRow(sh, r._row, RESPONSE_COLS, responseToRow_(r));
     else r._row = Table.appendPlain(sh, Table.rowValues(RESPONSE_COLS, responseToRow_(r)));
     clearCache_(form);
-    if (form.id) {
-      SheetCache.invalidate(Constants.CACHE.SC_STATS_PREFIX + form.id, Constants.PROPS.REV_STATS);
-      if (form.type === FormType.RESERVATION) {
-        SheetCache.invalidate(Constants.CACHE.SC_SLOTS_PREFIX + form.id, Constants.PROPS.REV_SLOTS);
-      }
-    }
+    invalidateDerived_(form, true);
     return r;
   }
 
   /**
    * Updates `keyExpires` and `updated` for target rows in two column writes.
-   * Call it inside Lock.withLock.
    * @param {!Object} form The form.
    * @param {!Array<{_row: number, keyExpires: string}>} updates Target rows.
    */
   function updateKeyExpiry_(form, updates) {
     if (!updates.length) return;
     var byRow = Object.create(null);
-    var minRow = updates[0]._row;
-    var maxRow = minRow;
+    var rowNums = [];
     updates.forEach(function (u) {
       byRow[u._row] = u.keyExpires;
-      if (u._row < minRow) minRow = u._row;
-      if (u._row > maxRow) maxRow = u._row;
+      rowNums.push(u._row);
     });
+    var minRow = Math.min.apply(null, rowNums);
+    var maxRow = Math.max.apply(null, rowNums);
     var existing = Object.create(null);
     rawRows_(form).forEach((r) => (existing[r._row] = r));
     var now = Time.nowIso();
@@ -242,48 +260,26 @@ var ResponsesRepository = (function () {
     Table.ensureHeaders(sh, RESPONSE_COLS);
     sh.getRange(r._row, RESPONSE_COLS.indexOf("progress") + 1).setValue(progressCell_(r.progress));
     clearCache_(form);
-    if (form.id) {
-      SheetCache.invalidate(Constants.CACHE.SC_STATS_PREFIX + form.id, Constants.PROPS.REV_STATS);
-    }
+    invalidateDerived_(form, false);
   }
 
   /**
-   * Fills the readable columns from the validated data.
-   *
+   * Returns how many response rows exist on the sheet, using the request memo
+   * when already loaded.
    * @param {!Object} form The form.
-   * @param {!Object} r The response, changed in place.
-   * @return {!Object} The same response.
+   * @return {number} Total stored rows (excluding header).
    */
-  function applyDerived_(form, r) {
-    var d = r.data;
-    var slotField = Rules.fieldByRole(form, "slot");
-    DERIVED_ROLES_.forEach((role) => (r[role] = Rules.valueByRole(form, d, role) || ""));
-    r.slot =
-      slotField && d[slotField.id] ? Rules.slotKey(d[slotField.id].day, d[slotField.id].time) : "";
-    r.members = Rules.membersOf(form, d)
-      .filter((m) => !m.leader)
-      .map((m) => m.name + " (" + m.code + ")")
-      .join("; ");
-    return r;
-  }
-
-  /**
-   * Makes the reference of the next response, such as `TR-2026-0007`.
-   *
-   * @param {!Object} form The form.
-   * @return {string} The reference.
-   */
-  function nextRef_(form) {
+  function rowCount_(form) {
     var cached = RequestMemo.tableLength(MEMO_.raw + form.sheetId);
-    var count = cached >= 0 ? cached : Math.max(0, responsesSheet(form).getLastRow() - 1);
-    var pad = ("0".repeat(REF_DIGITS_ - 1) + (count + 1)).slice(-REF_DIGITS_);
-    return (REF_PREFIX_[form.type] || "FM") + "-" + new Date().getUTCFullYear() + "-" + pad;
+    return cached >= 0 ? cached : Math.max(0, responsesSheet(form).getLastRow() - 1);
   }
 
   return {
     RESPONSE_COLS,
     STATS_MEMO_PREFIX: MEMO_.stats,
     readResponses,
+    readKeyedRows: readKeyedRows_,
+    rowCount: rowCount_,
     maxTeamNumber: maxTeamNumber_,
     readSlotCounts: readSlotCounts_,
     findByKeyHash: findByKeyHash_,
@@ -292,8 +288,6 @@ var ResponsesRepository = (function () {
     updateKeyExpiry: updateKeyExpiry_,
     writeProgress: writeProgress_,
     SUBMISSION_STATUSES,
-    applyDerived: applyDerived_,
-    nextRef: nextRef_,
     responsesSheet,
   };
 })();

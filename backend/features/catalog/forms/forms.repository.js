@@ -92,13 +92,13 @@ var FormsRepository = (function () {
   function readForms() {
     return RequestMemo.getTable(FORMS_CACHE_KEY_, function () {
       var rev = SheetCache.readRevision(Constants.PROPS.REV_FORMS);
-      if (!Lock.isLocked()) {
+      if (SheetCache.canCache()) {
         var cached = SheetCache.getVersioned(Constants.CACHE.SC_FORMS, rev);
         if (cached) return cached;
       }
       var sh = formsSheet();
       var forms = sh ? Table.readTable(sh, FORM_COLS).map(rowToForm_) : [];
-      if (sh && !Lock.isLocked()) {
+      if (sh && SheetCache.canCache()) {
         SheetCache.putLongVersioned(
           Constants.CACHE.SC_FORMS,
           Constants.PROPS.REV_FORMS,

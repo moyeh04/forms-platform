@@ -228,16 +228,6 @@ var SlotsRules = (function () {
   }
 
   /**
-   * Counts the bookings of each slot. No personal data.
-   *
-   * @param {!Object} form The form.
-   * @return {!Object<string, number>} The count by `day|time` key.
-   */
-  function slotAvailability_(form) {
-    return ResponsesRepository.readSlotCounts(form);
-  }
-
-  /**
    * Splits a slot key into its day and time.
    *
    * @param {!Object} form The form.
@@ -259,7 +249,6 @@ var SlotsRules = (function () {
 
   return {
     slotParts: slotParts_,
-    slotAvailability: slotAvailability_,
     normalizeSlots: normalizeSlots_,
   };
 })();

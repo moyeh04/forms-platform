@@ -10,7 +10,7 @@ var ClientsLinks = (function () {
    * @return {!Array<!Object>} The links.
    */
   function listLinks_() {
-    return ClientsRepository.readClients().map(ClientsService.publicClient);
+    return ClientsService.readClients().map(ClientsService.publicClient);
   }
 
   /**
@@ -88,7 +88,7 @@ var ClientsLinks = (function () {
    * @return {{client: !Object}} The changed link.
    */
   function updateLink_(id, patch) {
-    return ClientsRepository.changeClient(id, function (c) {
+    return ClientsService.changeClient(id, function (c) {
       applyPatch_(c, patch);
       return { client: ClientsService.publicClient(c) };
     });
@@ -102,7 +102,7 @@ var ClientsLinks = (function () {
    */
   function renewLink_(id) {
     var token = ClientsService.newToken();
-    return ClientsRepository.changeClient(id, function (c) {
+    return ClientsService.changeClient(id, function (c) {
       c.tokenHash = ClientsService.clientToken(token);
       c.active = true;
       return { client: ClientsService.publicClient(c), token: token };
@@ -119,7 +119,7 @@ var ClientsLinks = (function () {
    */
   function setLinkKey_(id, on) {
     var key = on ? ClientsService.newClientKey() : "";
-    return ClientsRepository.changeClient(id, function (c) {
+    return ClientsService.changeClient(id, function (c) {
       ClientsService.setClientKey(c, key);
       RateLimit.clear(Constants.CACHE.CLIENT_KEY_PREFIX + c.id);
       return { client: ClientsService.publicClient(c), accessKey: key };
@@ -135,7 +135,7 @@ var ClientsLinks = (function () {
    * @throws {ApiError} `client_not_found` when there is none.
    */
   function requireLink_(id, fresh) {
-    var c = ClientsRepository.readClients(fresh).find(function (x) {
+    var c = ClientsService.readClients(fresh).find(function (x) {
       return x.id === id;
     });
     if (!c) ApiError.fail("client_not_found", "That client does not exist.");

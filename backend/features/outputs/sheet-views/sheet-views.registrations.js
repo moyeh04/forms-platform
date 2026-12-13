@@ -44,7 +44,7 @@ var SheetViewsRegistrations = (function () {
     if (ga !== gb) return ga < gb ? -1 : 1;
     var sa = parseInt(a.data.section, DECIMAL_) || 0;
     var sb = parseInt(b.data.section, DECIMAL_) || 0;
-    return sa - sb || SheetViewsBuilder.byCreated(a, b);
+    return sa - sb || Time.byCreated(a, b);
   }
 
   /**

@@ -4,6 +4,21 @@ var FormsService = (function () {
   /** The number the second form with the same link name gets. */
   var FIRST_SUFFIX_ = 2;
 
+  /** Injected cross-feature hooks wired from the composition root (`routes.js`). */
+  var hooks_ = { onDeleted: null, slotAvailability: null, formStats: null };
+
+  /**
+   * Wires cross-feature lifecycle and read hooks from the composition root.
+   *
+   * @param {!Object} deps Optional `onDeleted`, `slotAvailability`, `formStats`.
+   */
+  function configure(deps) {
+    if (!deps) return;
+    if (deps.onDeleted) hooks_.onDeleted = deps.onDeleted;
+    if (deps.slotAvailability) hooks_.slotAvailability = deps.slotAvailability;
+    if (deps.formStats) hooks_.formStats = deps.formStats;
+  }
+
   /**
    * Finds a link name no form uses, adding -2, -3 and on when it is taken.
    *
@@ -28,7 +43,7 @@ var FormsService = (function () {
    * @param {!Object} form The form; its `sheetId` and `sheetUrl` are set.
    */
   function attachSheet_(form) {
-    var cols = ResponsesRepository.RESPONSE_COLS;
+    var cols = Constants.RESPONSE_COLS;
     var metadata = FormMetadata.sheet(form);
     var ss = SheetStyle.createSpreadsheet(form.title + (metadata ? " - " + metadata : ""));
     var first = ss.getSheets()[0];
@@ -55,7 +70,7 @@ var FormsService = (function () {
    */
   function addForm_(form, wantedSlug, adjust) {
     form.id = Crypto.shortId("f_");
-    form.status = "draft";
+    form.status = FormStatus.DRAFT;
     form.createdAt = Time.nowIso();
     attachSheet_(form);
     return Lock.withLock(function () {
@@ -136,20 +151,13 @@ var FormsService = (function () {
   function forgetForm_(form) {
     try {
       Properties.deleteProp(Constants.PROPS.DIRTY_PREFIX + form.id);
-    } catch (e) {
+    } catch (_e) {
       /* nothing to clean */
     }
     if (form.type === FormType.RESERVATION) {
       SheetCache.invalidate(Constants.CACHE.SC_SLOTS_PREFIX + form.id, Constants.PROPS.REV_SLOTS);
     }
-    ClientsRepository.readClients(true).forEach(function (c) {
-      if (c.forms.indexOf(form.id) === -1) return;
-      c.forms = c.forms.filter(function (s) {
-        return s !== form.id;
-      });
-      ClientsRepository.saveClient(c);
-    });
-    ClientsRepository.clearCache();
+    if (hooks_.onDeleted) hooks_.onDeleted(form);
   }
 
   /**
@@ -227,17 +235,18 @@ var FormsService = (function () {
     };
     var reservation = form.type === FormType.RESERVATION;
     if (reservation) {
-      out.taken = SlotsRules.slotAvailability(form);
+      out.taken = hooks_.slotAvailability ? hooks_.slotAvailability(form) : {};
       out.today = Time.todayIso();
       out.clockNow = Time.clockNow();
-      out.keySources = KeyBookingService.keyBookingSources(form).map(function (s) {
+      out.keySources = FormsBooking.keyBookingSources(form).map(function (s) {
         return { id: s.id, title: s.title, term: FormMetadata.slug(s) };
       });
     }
-    return Object.assign(out, ResponsesRules.formStats(form));
+    return Object.assign(out, hooks_.formStats ? hooks_.formStats(form) : {});
   }
 
   return {
+    configure,
     createForm,
     duplicateForm,
     deleteForm,

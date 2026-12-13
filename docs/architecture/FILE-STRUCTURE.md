@@ -383,7 +383,7 @@ the file name says the role:
 | `backend/platform/sheets/sheet-style.js`  | The palette every painted tab shares, the look of a data tab, column widths, A1 column letters, border styles, and spreadsheet/UI dialog ports.              |
 | `backend/platform/security/crypto.js`     | Ids, random digits, SHA-256 and the sealing of short digit strings.                                                                                          |
 | `backend/platform/security/properties.js` | Script properties, including batched writes, fresh reads, and the secret pepper of every hash.                                                               |
-| `backend/platform/security/rate-limit.js` | Cache-backed lockout counters (`count                                                                                                                        | untilMs`) with remaining-seconds and ISO expiry helpers for PIN, key, and token throttling. |
+| `backend/platform/security/rate-limit.js` | Cache-backed lockout counters (`count` and `untilMs`) with remaining-seconds and ISO expiry helpers for PIN, key, and token throttling.                      |
 | `backend/platform/mail/mailer.js`         | Mail port wrapping `MailApp.sendEmail` for confirmation and transfer emails.                                                                                 |
 | `backend/platform/drive/drive.js`         | Google Drive port wrapping `DriveApp` file/folder lookups, creation, moves, and trashing.                                                                    |
 | `backend/platform/http/fetch.js`          | Authorized HTTP fetch port wrapping `UrlFetchApp.fetch` with the script's OAuth bearer token.                                                                |
@@ -404,8 +404,9 @@ the file name says the role:
 | File                                                       | What it does                                                                                                      |
 | ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
 | `backend/features/catalog/registry/registry.repository.js` | The registry spreadsheet and the Drive folder that holds every form.                                              |
-| `backend/features/catalog/registry/registry.setup.js`      | Creating the registry tabs and folder the first time, and the look of the registry tabs.                          |
 | `backend/features/catalog/forms/forms.repository.js`       | The Forms tab: reading, finding and saving form rows.                                                             |
+| `backend/features/catalog/forms/forms.booking.js`          | Key-booking catalog queries and settings validation for reservation forms.                                        |
+| `backend/features/catalog/forms/slots.rules.js`            | Pure reservation timetable normalization and slot key parsing.                                                    |
 | `backend/features/catalog/forms/forms.service.js`          | Creating, reading, copying and deleting forms with their sheets, and the form the admin editor opens.             |
 | `backend/features/catalog/forms/forms.patch.js`            | Changing a form: the settings a patch may change, how each is cleaned, and refusing a change made on an old copy. |
 | `backend/features/catalog/forms/forms.rules.js`            | The submission rules and the small-team notice of a form, cleaned to what is allowed.                             |
@@ -417,6 +418,7 @@ the file name says the role:
 | `backend/features/catalog/lists/lists.service.js`          | The lists of the registry: read, fill, make, rename and delete them, with the checks on keys and names.           |
 | `backend/features/catalog/lists/lists.controller.js`       | The list actions of the admin: read, fill, make, rename and delete lists.                                         |
 | `backend/features/catalog/templates/template-fields.js`    | The fields every form template is built from: people, study, team size and members.                               |
+| `backend/features/catalog/templates/template-whatsapp.js`  | The student, study, and review-step definitions for the WhatsApp registration template.                           |
 | `backend/features/catalog/templates/templates.service.js`  | The starting definition of each form type.                                                                        |
 
 ### Intake: what students send and what happens to it
@@ -424,6 +426,7 @@ the file name says the role:
 | File                                                                  | What it does                                                                                                                                                |
 | --------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `backend/features/intake/responses/responses.repository.js`           | The Responses tab of a form: reading and saving submissions.                                                                                                |
+| `backend/features/intake/responses/responses.service.js`              | Shared response queries and projections: slot availability, cached form summary stats, and public/admin submission views.                                   |
 | `backend/features/intake/responses/responses.review.js`               | The review steps of a submission and its review status.                                                                                                     |
 | `backend/features/intake/responses/responses.rules.js`                | Whether a form takes submissions, and the limits on how many and how big.                                                                                   |
 | `backend/features/intake/responses/drive-links.js`                    | Checking the Drive links a submission names: shared, and named as the form asks.                                                                            |
@@ -445,7 +448,6 @@ the file name says the role:
 | `backend/features/intake/transfers/transfers.view.js`                 | What the leaders and the dashboard see of the requests, with who can lead next and the other leader's phone.                                                |
 | `backend/features/intake/transfers/transfers.mail.js`                 | The emails of a transfer request and of its answer.                                                                                                         |
 | `backend/features/intake/transfers/transfers.controller.js`           | The transfer actions of the team leader and of the admin.                                                                                                   |
-| `backend/features/intake/reservations/slots.rules.js`                 | The slots of a reservation form: cleaned, labelled and counted.                                                                                             |
 | `backend/features/intake/reservations/key-booking.service.js`         | Booking a slot with the key of a registration.                                                                                                              |
 | `backend/features/intake/reservations/key-booking.series.js`          | The weekly series of bookings of a registration form: the bookings so far, and the title and timetable of the next one.                                     |
 | `backend/features/intake/reservations/key-booking.controller.js`      | The booking actions: the team behind a key, and the next week of bookings.                                                                                  |
@@ -475,6 +477,7 @@ the file name says the role:
 
 | File                                                                | What it does                                                                                                                                                                                                                                                 |
 | ------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `backend/features/outputs/setup/registry.setup.js`                  | Creating the registry tabs and folder the first time, and styling the registry tabs.                                                                                                                                                                         |
 | `backend/features/outputs/sheet-views/sheet-views.layout.js`        | The look of the sheet views: headers, frames, merged labels and links; and the look of a form's data tabs.                                                                                                                                                   |
 | `backend/features/outputs/sheet-views/sheet-views.builder.js`       | Which view each type of form gets, and the order by creation the views share.                                                                                                                                                                                |
 | `backend/features/outputs/sheet-views/sheet-views.team-list.js`     | The Team Members List view: each team a tinted block with its task merged down the side.                                                                                                                                                                     |

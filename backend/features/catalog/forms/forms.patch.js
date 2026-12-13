@@ -4,6 +4,18 @@
  */
 
 var FormsPatch = (function () {
+  /** Injected lifecycle hooks wired from the composition root (`routes.js`). */
+  var hooks_ = { onSlugChanging: null };
+
+  /**
+   * Wires cross-feature lifecycle hooks from the composition root.
+   *
+   * @param {{onSlugChanging: (function()|undefined)}} deps Hook map.
+   */
+  function configure(deps) {
+    if (deps && deps.onSlugChanging) hooks_.onSlugChanging = deps.onSlugChanging;
+  }
+
   /** The settings a patch may change. */
   var PATCHABLE_ = [
     "title",
@@ -52,7 +64,7 @@ var FormsPatch = (function () {
     if (clash && clash.id !== form.id) {
       ApiError.fail("slug_taken", "Another form already uses that link name.");
     }
-    if (wanted !== form.slug) ClientsRepository.keepClientForms();
+    if (wanted !== form.slug && hooks_.onSlugChanging) hooks_.onSlugChanging();
     form.slug = wanted;
   }
 
@@ -70,7 +82,7 @@ var FormsPatch = (function () {
     } else if (k === "slots") {
       form.slots = SlotsRules.normalizeSlots(patch.slots, form.slots);
     } else if (k === "keyBooking") {
-      form.keyBooking = KeyBookingService.normalizeKeyBooking(form, patch.keyBooking);
+      form.keyBooking = FormsBooking.normalizeKeyBooking(form, patch.keyBooking);
     } else if (k === "marks") {
       form.marks = FormsRules.normalizeMarks(form, patch.marks);
     } else if (k === "progress") {
@@ -131,5 +143,5 @@ var FormsPatch = (function () {
     });
   }
 
-  return { updateForm };
+  return { configure, updateForm };
 })();

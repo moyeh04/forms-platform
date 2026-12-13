@@ -10,20 +10,16 @@ var TransfersController = (function () {
   function transferDecide(req) {
     var form = FormsService.requireForm(String(req.slug || ""));
     var found = KeysService.findByKey(form, req.key);
-    var out = Lock.withLock(function () {
-      return TransferDecision.decide(form, req.id, {
-        approve: !!req.approve,
-        by: "leader",
-        fromId: found.id,
-        keyHash: found.keyHash,
-        next: req.handover,
-      });
+    var out = TransfersDecision.decideLocked(form, req.id, {
+      approve: !!req.approve,
+      by: "leader",
+      fromId: found.id,
+      keyHash: found.keyHash,
+      next: req.handover,
     });
-    ResponsesNotify.afterChange(form);
-    TransfersMail.mailDecision(form, out);
     var fresh = TransfersService.findTeam(form, found.id);
     return {
-      submission: SubmissionsService.publicSubmission(fresh),
+      submission: ResponsesService.publicSubmission(fresh),
       transfers: TransfersView.teamTransfers(form, fresh),
       underMin: out.underMin,
     };
@@ -38,9 +34,7 @@ var TransfersController = (function () {
   function cancel(req) {
     var form = FormsService.requireForm(String(req.slug || ""));
     var found = KeysService.findByKey(form, req.key);
-    Lock.withLock(function () {
-      TransfersService.cancelTransfer(form, req.id, found.id, found.keyHash);
-    });
+    TransfersService.cancelTransfer(form, req.id, found.id, found.keyHash);
     return { transfers: TransfersView.teamTransfers(form, found) };
   }
 
@@ -52,17 +46,13 @@ var TransfersController = (function () {
    */
   function adminTransferDecide(req) {
     var form = FormsService.requireForm(req.slug || req.id);
-    var out = Lock.withLock(function () {
-      return TransferDecision.decide(form, req.transfer, {
-        approve: !!req.approve,
-        by: "admin",
-        fromId: "",
-        next: req.handover,
-        cancelEmpty: !!req.cancelEmpty,
-      });
+    var out = TransfersDecision.decideLocked(form, req.transfer, {
+      approve: !!req.approve,
+      by: "admin",
+      fromId: "",
+      next: req.handover,
+      cancelEmpty: !!req.cancelEmpty,
     });
-    ResponsesNotify.afterChange(form);
-    TransfersMail.mailDecision(form, out);
     return {
       transfers: TransfersView.adminTransfers(form),
       underMin: out.underMin,

@@ -56,8 +56,10 @@ var PrintDialog = (function () {
    */
   function menuPrintOptions(kind) {
     var types =
-      kind === "reservations" ? ["reservation"] : ["team_registration", "task_submission"];
-    return FormsRepository.readForms()
+      kind === "reservations"
+        ? [FormType.RESERVATION]
+        : [FormType.TEAM_REGISTRATION, FormType.TASK_SUBMISSION];
+    return FormsService.listForms()
       .filter(function (f) {
         return types.indexOf(f.type) !== -1;
       })
