@@ -265,6 +265,8 @@ test(
     const files = fs.readdirSync(bundlesDir).toSorted();
     assert.deepEqual(files, [
       "admin-print.css",
+      "admin-timetable.css",
+      "admin-timetable.js",
       "admin.css",
       "admin.js",
       "index-print.css",
@@ -567,5 +569,71 @@ test(
         assert.equal(started, 1, `${page} inline DOMContentLoaded startup runs cleanly`);
       }
     }
+  },
+);
+
+test(
+  "Deployment: admin.html extracts data-chunk=timetable into fingerprinted " +
+    "lazy bundles and registers __FP_CHUNKS__.timetable",
+  async (t) => {
+    const output = buildSite(env, path.join(temp(t), "site"));
+    const adminHtml = fs.readFileSync(path.join(output, "admin.html"), "utf8");
+    assert.equal(
+      adminHtml.includes("admin-timetable"),
+      false,
+      "initial admin.html does not eagerly load timetable chunk",
+    );
+
+    const ttCss = path.join(output, "assets/bundles/admin-timetable.css");
+    const ttJs = path.join(output, "assets/bundles/admin-timetable.js");
+    const adminJs = fs.readFileSync(path.join(output, "assets/bundles/admin.js"), "utf8");
+    const dom = new JSDOM(adminHtml, {
+      url: "http://localhost/admin.html#/",
+      runScripts: "outside-only",
+    });
+    t.after(() => dom.window.close());
+    const { window } = dom;
+    window.__PAGE_NO_AUTOSTART__ = true;
+    window.matchMedia = () => ({ matches: false, addEventListener() {} });
+    window.fetch = async () => ({ ok: true, json: async () => ({ ok: true }) });
+    window.eval(inlineConfigOf(adminHtml));
+    window.eval(adminJs);
+
+    const ttChunk = window.__FP_CHUNKS__?.timetable;
+    assert.deepEqual(
+      { ...ttChunk },
+      {
+        css: `assets/bundles/admin-timetable.css?v=${sha12(ttCss)}`,
+        js: `assets/bundles/admin-timetable.js?v=${sha12(ttJs)}`,
+      },
+    );
+    assert.equal(
+      window.App.admin.timetable,
+      undefined,
+      "timetable code absent from initial bundle",
+    );
+
+    // App.loadChunk injects the fingerprinted stylesheet + script once and caches its Promise.
+    const appended = [];
+    const origAppend = window.document.head.appendChild.bind(window.document.head);
+    window.document.head.appendChild = (el) => {
+      appended.push(el);
+      origAppend(el);
+      if (el.tagName === "SCRIPT") window.eval(fs.readFileSync(ttJs, "utf8"));
+      el.dispatchEvent(new window.Event("load"));
+      return el;
+    };
+    const p1 = window.App.loadChunk("timetable");
+    const p2 = window.App.loadChunk("timetable");
+    assert.equal(p1, p2, "concurrent calls share one cached chunk promise");
+    await p1;
+    assert.equal(appended.length, 2, "injects stylesheet and script once");
+    assert.equal(appended[0].getAttribute("href"), ttChunk.css);
+    assert.equal(appended[1].getAttribute("src"), ttChunk.js);
+    assert.equal(
+      typeof window.App.admin.timetable,
+      "function",
+      "chunk defines App.admin.timetable",
+    );
   },
 );
