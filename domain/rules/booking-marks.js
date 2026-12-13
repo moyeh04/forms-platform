@@ -1,90 +1,57 @@
 /**
- * The marks of a booking: one team mark for the whole team and one
- * individual mark for each member, each out of the maximum the form sets in
- * `form.marks` (`{team, individual}`). A member's total is the team mark
- * plus their own mark.
- *
- * The marks of a booking are one object, `{team, members}`: `team` is a
- * number or null, `members` the individual marks by student code.
+ * Booking mark storage (V1/V2), keyed updates with optimistic concurrency,
+ * views, and pre-save usage statistics.
  */
 (function (root) {
   "use strict";
 
   var node = typeof module === "object" && module.exports;
-  var enums = node ? require("../enums.js") : root;
-  var FormType = enums.FormType;
+  var MarkScope = (node ? require("../enums.js") : root).MarkScope;
   var membersOf = (node ? require("./form.js") : root.RulesForm).membersOf;
-
-  /** The maximum of each mark on a form that has not set one. */
-  var MARK_MAX_DEFAULT = 10;
+  var MC = node ? require("./marks-config.js") : root.RulesMarksConfig;
+  var [hasKey, num, round] = [MC.hasSafeMarkKey, MC.markNumber, MC.roundMark];
+  var MARKS_VERSION = 2;
 
   /**
-   * Whether a form takes booking marks: only a reservation does.
-   *
-   * @param {?Object} form The form.
-   * @return {boolean} True when it does.
+   * Tells whether a value is a non-null plain object (not an array).
+   * @param {*} v Value to test.
+   * @return {boolean} True for plain objects.
    */
-  function marksOn(form) {
-    return !!form && form.type === FormType.RESERVATION;
+  function isObj(v) {
+    return !!v && typeof v === "object" && !Array.isArray(v);
   }
 
   /**
-   * Gives the maximum of the team mark and of an individual mark.
-   *
-   * @param {?Object} form The form.
-   * @return {{team: number, individual: number}} The maximums.
+   * Copies finite numeric entries from a raw score map.
+   * @param {*} src Raw score map.
+   * @return {!Object<string, number>} Cleaned score map.
    */
-  function marksScale(form) {
-    var m = form?.marks || {};
-    return {
-      team: Number(m.team) > 0 ? Number(m.team) : MARK_MAX_DEFAULT,
-      individual: Number(m.individual) > 0 ? Number(m.individual) : MARK_MAX_DEFAULT,
-    };
-  }
-
-  /**
-   * Says why the maximums a form sets are refused.
-   *
-   * @param {*} scale The maximums as sent.
-   * @return {string} `bad_scale`, or '' when both are numbers above 0.
-   */
-  function marksScaleProblem(scale) {
-    var s = scale || {};
-    var ok = [s.team, s.individual].every(function (v) {
-      return v !== "" && v !== null && Number.isFinite(Number(v)) && Number(v) > 0;
+  function readScoreMap(src) {
+    var out = {};
+    if (!isObj(src)) return out;
+    Object.keys(src).forEach((k) => {
+      if (!hasKey(src, k)) return;
+      var n = num(src[k]);
+      if (n !== null && Number.isFinite(n)) out[k] = n;
     });
-    return ok ? "" : "bad_scale";
+    return out;
   }
 
   /**
-   * Reads a mark as typed: empty is no mark.
-   *
-   * @param {*} v The mark.
-   * @return {?number} The mark, or null for none.
+   * Normalizes a member's marks entry from V1 scalar or V2 map.
+   * @param {*} entry Stored member entry.
+   * @return {!Object<string, number>} Cleaned per-criterion score map.
    */
-  function markNumber(v) {
-    if (v === null || v === undefined || String(v).trim() === "") return null;
-    return Number(v);
+  function readMemberEntry(entry) {
+    if (isObj(entry)) return readScoreMap(entry);
+    var n = num(entry);
+    return n !== null && Number.isFinite(n) ? { individual: n } : {};
   }
 
   /**
-   * Says why a mark is refused.
-   *
-   * @param {*} v The mark as typed.
-   * @param {number} max Its maximum.
-   * @return {string} `bad_mark`, or '' when it is empty or 0 to max.
-   */
-  function markValueProblem(v, max) {
-    var n = markNumber(v);
-    if (n === null) return "";
-    return Number.isFinite(n) && n >= 0 && n <= max ? "" : "bad_mark";
-  }
-
-  /**
-   * Reads the marks of a booking as the sheet keeps them.
-   *
-   * @param {*} cell The mark cell: JSON, an object, or empty.
-   * @return {{team: ?number, members: !Object<string, number>}} The marks.
+   * Reads a booking's stored mark cell (V1 or V2) into canonical V2 shape.
+   * @param {*} cell JSON string, object, or empty.
+   * @return {!Object} Canonical V2 marks `{v, updatedAt, team, members}`.
    */
   function readBookingMarks(cell) {
     var v = cell;
@@ -95,109 +62,233 @@
         v = {};
       }
     }
-    var members = v && typeof v.members === "object" && v.members ? v.members : {};
-    return { team: markNumber(v?.team), members: Object.assign({}, members) };
+    if (!isObj(v)) v = {};
+    var out = { v: MARKS_VERSION, updatedAt: "", team: {}, members: {} };
+    if (v.v === MARKS_VERSION || isObj(v.team) || v.updatedAt !== undefined) {
+      out.updatedAt = typeof v.updatedAt === "string" ? v.updatedAt : "";
+      out.team = readScoreMap(v.team);
+    } else {
+      var legacyTeam = num(v.team);
+      if (legacyTeam !== null && Number.isFinite(legacyTeam)) out.team.team = legacyTeam;
+    }
+    if (isObj(v.members)) {
+      Object.keys(v.members).forEach((code) => {
+        if (!hasKey(v.members, code)) return;
+        var rec = readMemberEntry(v.members[code]);
+        if (Object.keys(rec).length) out.members[code] = rec;
+      });
+    }
+    return out;
   }
 
   /**
-   * Gives the marks of a booking with its team: each member with their own
-   * mark and total, in the order the team lists them.
-   *
-   * @param {!Object} form The booking form, which sets the maximums.
-   * @param {{form: !Object, data: ?Object}} team The form and answers that
-   *     list the team: the registration the booking comes from, or the
-   *     booking itself.
-   * @param {*} marks The marks of the booking.
-   * @return {!Object} `team`, the maximums and `members`, each with `name`,
-   *     `code`, `leader`, `mark` and `total` (null until both marks are in).
+   * Sums active criteria values from `scoreMap` for `criteria`.
+   * @param {!Array<!Object>} criteria Criteria list.
+   * @param {!Object} scoreMap Stored `{critId: number}` map.
+   * @return {{values: !Object<string, ?number>, filled: number, sum: number}} Tally.
+   */
+  function tallyCriteria(criteria, scoreMap) {
+    var [values, filled, sum] = [{}, 0, 0];
+    criteria.forEach((c) => {
+      var val = hasKey(scoreMap, c.id) ? num(scoreMap[c.id]) : null;
+      values[c.id] = val;
+      if (val !== null) {
+        filled += 1;
+        sum += val;
+      }
+    });
+    return { values, filled, sum };
+  }
+
+  /**
+   * Builds the full mark view for one booking and its team members.
+   * @param {!Object} form The booking form.
+   * @param {{form: !Object, data: ?Object}} team Form and answers listing the team.
+   * @param {*} marks Stored mark cell or object.
+   * @return {!Object} Marks view.
    */
   function bookingMarksView(form, team, marks) {
+    var cfg = MC.marksConfig(form);
     var m = readBookingMarks(marks);
-    var scale = marksScale(form);
+    var teamC = cfg.criteria.filter((c) => c.scope === MarkScope.TEAM);
+    var indC = cfg.criteria.filter((c) => c.scope === MarkScope.INDIVIDUAL);
+    var scale = MC.marksScale(form);
+    var teamTally = tallyCriteria(teamC, m.team);
+    var expected = cfg.criteria.length;
+    var members = membersOf(team.form, team.data).map((p) => {
+      var rec = hasKey(m.members, p.code) ? m.members[p.code] : {};
+      var indTally = tallyCriteria(indC, rec);
+      var filled = teamTally.filled + indTally.filled;
+      var indSub = indC.length && indTally.filled === indC.length ? round(indTally.sum) : null;
+      var total = expected > 0 && filled === expected ? round(teamTally.sum + indTally.sum) : null;
+      return {
+        name: p.name,
+        code: p.code,
+        leader: p.leader,
+        values: indTally.values,
+        individualSubtotal: indSub,
+        total,
+        filled,
+        expected,
+      };
+    });
+    var teamSub = teamC.length && teamTally.filled === teamC.length ? round(teamTally.sum) : null;
     return {
-      team: m.team,
+      enabled: cfg.enabled && cfg.criteria.length > 0,
+      updatedAt: m.updatedAt,
+      criteria: cfg.criteria,
       teamMax: scale.team,
       individualMax: scale.individual,
-      members: membersOf(team.form, team.data).map(function (p) {
-        var own = markNumber(m.members[p.code]);
-        return {
-          name: p.name,
-          code: p.code,
-          leader: p.leader,
-          mark: own,
-          total: m.team !== null && own !== null ? m.team + own : null,
-        };
-      }),
+      grandMax: round(scale.team + scale.individual),
+      team: teamTally.values,
+      teamSubtotal: teamSub,
+      members,
     };
   }
 
   /**
-   * Applies a change to the marks of a booking.
-   *
-   * @param {!Object} form The booking form, which sets the maximums.
-   * @param {{form: !Object, data: ?Object}} team The form and answers that
-   *     list the team, as `bookingMarksView` takes them.
-   * @param {*} marks The marks now.
-   * @param {!Object} change `team`, and `members`: the individual marks in
-   *     the order the team lists its members. Each is optional.
-   * @return {{marks: ?Object, problem: string}} The new marks, or the
-   *     reason they are refused (`bad_mark`).
+   * Validates and merges a keyed score patch into `target` against `allowed`.
+   * @param {!Object} target Stored criterion map mutated on success.
+   * @param {*} patch Incoming `{critId: value}` patch.
+   * @param {!Object<string, !Object>} allowed Active criteria by id.
+   * @return {boolean} True when every key and value is valid.
+   */
+  function applyScorePatch(target, patch, allowed) {
+    if (!isObj(patch)) return false;
+    var keys = Object.keys(patch);
+    for (var i = 0; i < keys.length; i++) {
+      var id = keys[i];
+      if (!hasKey(patch, id) || !allowed[id] || MC.markValueProblem(patch[id], allowed[id].max)) {
+        return false;
+      }
+    }
+    keys.forEach((key) => {
+      var n = num(patch[key]);
+      if (n === null) delete target[key];
+      else target[key] = n;
+    });
+    return true;
+  }
+
+  /**
+   * Merges keyed individual member patches into `out.members`.
+   * @param {!Object} out Canonical marks being updated.
+   * @param {*} memberPatch Incoming `{studentCode: {critId: value}}` map.
+   * @param {!Array<!Object>} people Active team members.
+   * @param {!Object<string, !Object>} indById Active individual criteria by id.
+   * @return {boolean} True when valid.
+   */
+  function applyMemberPatches(out, memberPatch, people, indById) {
+    if (!isObj(memberPatch)) return false;
+    var validCodes = Object.create(null);
+    people.forEach((p) => (p.code ? (validCodes[p.code] = true) : null));
+    var codes = Object.keys(memberPatch);
+    for (var i = 0; i < codes.length; i++) {
+      var code = codes[i];
+      if (!hasKey(memberPatch, code) || !validCodes[code]) continue;
+      var cur = hasKey(out.members, code) ? Object.assign({}, out.members[code]) : {};
+      if (!applyScorePatch(cur, memberPatch[code], indById)) return false;
+      if (Object.keys(cur).length) out.members[code] = cur;
+      else delete out.members[code];
+    }
+    return true;
+  }
+
+  /**
+   * Applies a keyed marks change with optimistic concurrency (`baseAt`).
+   * Preserves hidden/removed criteria values already stored in the cell.
+   * @param {!Object} form The booking form.
+   * @param {{form: !Object, data: ?Object}} team Form and answers listing the team.
+   * @param {*} marks Current stored marks.
+   * @param {!Object} change `{baseAt, nowIso, team: {cid: val}, members: {code: {cid: val}}}`.
+   * @return {{marks: ?Object, problem: string}} Updated marks, or refusal problem code.
    */
   function applyBookingMarks(form, team, marks, change) {
-    var scale = marksScale(form);
+    var cfg = MC.marksConfig(form);
+    if (!cfg.enabled || !cfg.criteria.length) return { marks: null, problem: "wrong_type" };
     var out = readBookingMarks(marks);
-    var people = membersOf(team.form, team.data);
-    var sent = Array.isArray(change.members) ? change.members : [];
-    if (change.team !== undefined && markValueProblem(change.team, scale.team)) {
-      return { marks: null, problem: "bad_mark" };
+    if (change.baseAt !== undefined && String(change.baseAt) !== String(out.updatedAt || "")) {
+      return { marks: null, problem: "marks_changed" };
     }
-    var bad = sent.some(function (v) {
-      return markValueProblem(v, scale.individual) !== "";
-    });
-    if (bad) return { marks: null, problem: "bad_mark" };
-    if (change.team !== undefined) out.team = markNumber(change.team);
-    sent.forEach(function (v, i) {
-      var p = people[i];
-      if (!p?.code) return;
-      var n = markNumber(v);
-      if (n === null) delete out.members[p.code];
-      else out.members[p.code] = n;
-    });
+    var teamById = Object.create(null);
+    var indById = Object.create(null);
+    cfg.criteria.forEach((c) => ((c.scope === MarkScope.TEAM ? teamById : indById)[c.id] = c));
+    var people = membersOf(team.form, team.data);
+    var badTeam = change.team !== undefined && !applyScorePatch(out.team, change.team, teamById);
+    var badMem =
+      change.members !== undefined && !applyMemberPatches(out, change.members, people, indById);
+    if (badTeam || badMem) return { marks: null, problem: "bad_mark" };
+    if (change.nowIso) out.updatedAt = String(change.nowIso);
     return { marks: out, problem: "" };
   }
 
   /**
-   * Whether a booking has no mark at all.
-   *
-   * @param {*} marks The marks.
-   * @return {boolean} True when it has none.
+   * Finds the highest recorded value for one criterion inside a canonical marks object.
+   * @param {!Object} m Canonical marks from `readBookingMarks`.
+   * @param {!Object} c Criterion definition.
+   * @return {number} Highest recorded value, or -1 when absent.
    */
-  function noBookingMarks(marks) {
-    var m = readBookingMarks(marks);
-    return m.team === null && !Object.keys(m.members).length;
+  function maxInBooking(m, c) {
+    if (c.scope === MarkScope.TEAM) return hasKey(m.team, c.id) ? m.team[c.id] : -1;
+    var hi = -1;
+    Object.keys(m.members).forEach((code) => {
+      if (hasKey(m.members[code], c.id)) hi = Math.max(hi, m.members[code][c.id]);
+    });
+    return hi;
   }
 
   /**
-   * Gives the marks of a booking as its mark cell keeps them.
-   *
-   * @param {*} marks The marks.
-   * @return {string} JSON, or "" when there is none.
+   * Computes non-PII grading usage across bookings for pre-save Setup warnings.
+   * @param {!Object} form The booking form.
+   * @param {!Array<*>} rows Booking rows (or raw mark cells).
+   * @return {!Object} `{gradedBookings, byCriterion}` counts and recorded highs.
+   */
+  function marksUsage(form, rows) {
+    var cfg = MC.marksConfig(form);
+    var byCriterion = {};
+    var gradedBookings = 0;
+    (rows || []).forEach((row) => {
+      var m = readBookingMarks(typeof row === "string" ? row : row?.mark);
+      var any = false;
+      cfg.criteria.forEach((c) => {
+        var hi = maxInBooking(m, c);
+        if (hi < 0) return;
+        any = true;
+        var slot = byCriterion[c.id] || (byCriterion[c.id] = { bookings: 0, maxRecorded: 0 });
+        slot.bookings += 1;
+        slot.maxRecorded = Math.max(slot.maxRecorded, hi);
+      });
+      if (any) gradedBookings += 1;
+    });
+    return { gradedBookings, byCriterion };
+  }
+
+  /**
+   * Whether a booking has no stored marks at all.
+   * @param {*} marks Stored marks.
+   * @return {boolean} True when empty.
+   */
+  function noBookingMarks(marks) {
+    var m = readBookingMarks(marks);
+    return !Object.keys(m.team).length && !Object.keys(m.members).length;
+  }
+
+  /**
+   * Serializes booking marks for the `mark` sheet cell, or '' when empty.
+   * @param {*} marks Booking marks.
+   * @return {string} JSON string, or ''.
    */
   function bookingMarksCell(marks) {
     return noBookingMarks(marks) ? "" : JSON.stringify(readBookingMarks(marks));
   }
 
   var api = {
-    MARK_MAX_DEFAULT: MARK_MAX_DEFAULT,
-    marksOn: marksOn,
-    marksScale: marksScale,
-    marksScaleProblem: marksScaleProblem,
-    markValueProblem: markValueProblem,
-    readBookingMarks: readBookingMarks,
-    bookingMarksView: bookingMarksView,
-    applyBookingMarks: applyBookingMarks,
-    noBookingMarks: noBookingMarks,
-    bookingMarksCell: bookingMarksCell,
+    readBookingMarks,
+    bookingMarksView,
+    applyBookingMarks,
+    marksUsage,
+    noBookingMarks,
+    bookingMarksCell,
   };
   if (node) module.exports = api;
   root.RulesBookingMarks = api;

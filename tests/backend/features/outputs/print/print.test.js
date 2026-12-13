@@ -175,9 +175,19 @@ test("Print reservations: rejects unknown days and wrong form types", () => {
     "wrong_type",
   );
   assert.equal(
-    w.admin({ action: "admin.print.teamList", slug: w.form.slug }).sheetName,
+    w.admin({ action: "admin.print.teamList", slug: w.form.slug }).error.code,
+    "wrong_type",
+    "teamList belongs to team and task forms only",
+  );
+  assert.equal(
+    w.admin({ action: "admin.print.marks", slug: w.form.slug }).sheetName,
     "Print - Marks",
-    "a booking form prints its teams with their marks",
+    "a booking form prints its marks through admin.print.marks",
+  );
+  assert.equal(
+    t.admin({ action: "admin.print.marks", slug: t.form.slug }).error.code,
+    "wrong_type",
+    "non-reservation forms reject admin.print.marks",
   );
 });
 
@@ -475,7 +485,7 @@ test(
       "'=SUM(A1:A9)",
       "PrintReservations neutralizes leading =",
     );
-    const marksRes = resW.admin({ action: "admin.print.teamList", slug: resW.form.slug });
+    const marksRes = resW.admin({ action: "admin.print.marks", slug: resW.form.slug });
     assert.equal(
       resW.view(marksRes.sheetName).rows()[3][6],
       "'=SUM(A1:A9)",
@@ -493,6 +503,69 @@ test(
       teamW.view(listRes.sheetName).rows()[3][3],
       "'+cmd|' /C calc'!A0",
       "PrintTeamList neutralizes leading +",
+    );
+  },
+);
+
+test(
+  "Print marks: dynamic custom criteria neutralize formula names, switch to " +
+    "landscape at 4+ criteria, and reject disabled marks",
+  () => {
+    const w = boot("reservation", {
+      slots,
+      marks: {
+        enabled: true,
+        criteria: [
+          { id: "c1", name: "=Demo", scope: "team", max: 5 },
+          { id: "c2", name: "Design", scope: "team", max: 5 },
+          { id: "c3", name: "Code", scope: "individual", max: 5 },
+          { id: "c4", name: "Q&A", scope: "individual", max: 5 },
+        ],
+      },
+    });
+    w.api({
+      action: "submit",
+      slug: w.form.slug,
+      data: person({ title: "Solar", slot: { day: "week-11-sunday", time: "12:30 - 12:50" } }),
+    });
+    const subId = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions[0].id;
+    w.admin({
+      action: "admin.marks.save",
+      slug: w.form.slug,
+      submissionId: subId,
+      team: { c1: 4, c2: 5 },
+      members: { 4230001: { c3: 5, c4: 4.5 } },
+    });
+    let pdfUrl = "";
+    w.fetch = (u) => {
+      pdfUrl = u;
+      return {
+        getResponseCode: () => 200,
+        getBlob: () => new w.MockBlob("%PDF", "application/pdf", "m.pdf"),
+      };
+    };
+    const printed = w.admin({ action: "admin.print.marks", slug: w.form.slug });
+    assert.equal(printed.count, 1);
+    assert.ok(pdfUrl.includes("portrait=false"), "4+ criteria switches PDF export to landscape");
+    const rows = w.view(printed.sheetName).rows();
+    assert.deepEqual(rows[2], [
+      "Time",
+      "Team member name",
+      "Code",
+      "'=Demo / 5",
+      "Design / 5",
+      "Code / 5",
+      "Q&A / 5",
+      "Total / 20",
+      "Project",
+    ]);
+    assert.deepEqual(rows[3].slice(3, 8), [4, 5, 5, 4.5, 18.5]);
+
+    w.admin({ action: "admin.forms.update", id: w.form.id, patch: { marks: { enabled: false } } });
+    assert.equal(
+      w.admin({ action: "admin.print.marks", slug: w.form.slug }).error.code,
+      "wrong_type",
+      "disabled marks rejects admin.print.marks",
     );
   },
 );

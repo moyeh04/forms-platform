@@ -181,9 +181,18 @@ function menuPrintTeamList() {
 }
 
 /**
+ * Menu item: opens the dialog that prints a booking marks sheet.
+ */
+function menuPrintMarks() {
+  RequestMemo.withScope(function () {
+    MenuService.menuPrintMarks();
+  });
+}
+
+/**
  * Called by the print dialog: prints one form.
  *
- * @param {string} kind What to print: reservations or teams.
+ * @param {string} kind What to print: reservations, teams, or marks.
  * @param {string} slug The link name of the form.
  * @param {string} dayId The day to print, for reservations.
  * @param {boolean} includeEmpty True to print empty slots too.

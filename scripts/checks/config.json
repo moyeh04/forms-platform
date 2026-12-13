@@ -90,7 +90,8 @@
       "status": ["FormStatus", "SubmissionStatus"],
       "review": "ReviewStatus",
       "kind": "ListKind",
-      "progress": "ProgressAccess"
+      "progress": "ProgressAccess",
+      "scope": "MarkScope"
     }
   },
   "layers": {

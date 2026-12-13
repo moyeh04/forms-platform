@@ -55,7 +55,7 @@ var PrintDialog = (function () {
   /**
    * Lists the forms, and their days, a print dialog can offer.
    *
-   * @param {string} kind `reservations` or `teams`.
+   * @param {string} kind `reservations`, `teams`, or `marks`.
    * @return {!Array<{slug: string, label: string, days: !Array<!Object>}>}
    *     The forms of that kind.
    */
@@ -66,7 +66,7 @@ var PrintDialog = (function () {
         : [FormType.TEAM_REGISTRATION, FormType.TASK_SUBMISSION];
     return FormsService.listForms()
       .filter(function (f) {
-        return types.indexOf(f.type) !== -1;
+        return kind === "marks" ? Rules.marksOn(f) : types.indexOf(f.type) !== -1;
       })
       .map(function (f) {
         var caption = FormMetadata.caption(f);

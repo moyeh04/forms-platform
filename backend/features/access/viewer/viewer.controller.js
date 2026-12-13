@@ -46,6 +46,7 @@ var ViewerController = (function () {
       out.today = today;
       out.slotFormat = "24h";
       out.markScale = Rules.marksScale(form);
+      out.marks = Rules.marksConfig(form);
       out.days = days.map((d) => ({ id: d.id, label: d.label, date: d.date }));
       out.rows = ViewerService.reservationRows(form, client, mode, String(req.dayId || ""));
     } else if (kind === "team") {
@@ -130,8 +131,7 @@ var ViewerController = (function () {
     if (!client.canReview || client.hiddenColumns.indexOf("mark") !== -1) {
       ApiError.fail("forbidden", "This link cannot change marks.");
     }
-    var view = BookingMarksService.save(form, req);
-    return { marks: BookingMarksService.linkView(view, client.hiddenColumns) };
+    return { marks: BookingMarksService.save(form, req, client.hiddenColumns) };
   }
 
   return { me, open, data, review, markProgress, saveMarks };

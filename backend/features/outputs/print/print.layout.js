@@ -100,15 +100,16 @@ var PrintLayout = (function () {
    *
    * @param {!SpreadsheetApp.Sheet} sh The tab.
    * @param {number} count How many bookings or teams it shows.
+   * @param {boolean=} landscape True when the PDF should print in landscape.
    * @return {{sheetName: string, gid: number, count: number,
    *     landscape: boolean}} The tab.
    */
-  function printed(sh, count) {
+  function printed(sh, count, landscape) {
     return {
       sheetName: sh.getName(),
       gid: sh.getSheetId(),
       count: count,
-      landscape: false,
+      landscape: !!landscape,
     };
   }
 

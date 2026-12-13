@@ -95,22 +95,23 @@ var ViewerService = (function () {
   function finalizeBookingRow_(form, client, it, opts) {
     var row = it.row;
     var behind = opts.teamOf(it.r);
-    var marks = Rules.bookingMarksView(form, behind.team, it.r.mark);
     var hidden = client.hiddenColumns;
-    ["name", "code", "phone", "email", "title", "level", "section"].forEach(function (k) {
+    ["name", "code", "phone", "email", "title", "level", "section"].forEach((k) => {
       row[k] = opts.canReadParent || fieldEnabled_(form, k) ? behind[k] : "";
     });
     row.titleLink =
       opts.canReadParent || fieldEnabled_(form, "title") || fieldEnabled_(form, "link")
         ? behind.link
         : "";
-    if (opts.includeMembers) {
+    if (opts.includeMembers)
       row.members = behind.teammates
         .map((m) => m.name)
         .filter(Boolean)
         .join(", ");
+    if (Rules.marksOn(form)) {
+      var view = Rules.bookingMarksView(form, behind.team, it.r.mark);
+      row.mark = BookingMarksService.linkView(view, hidden, form);
     }
-    row.mark = BookingMarksService.linkView(marks, hidden);
     delete row._order;
     if (hidden.indexOf("title") !== -1 || hidden.indexOf("link") !== -1) delete row.titleLink;
     return ViewerRules.stripHidden(row, hidden);
@@ -198,20 +199,13 @@ var ViewerService = (function () {
         var hidden = client.hiddenColumns;
         if (hidden.indexOf("title") !== -1) delete g.title;
         if (hidden.indexOf("link") !== -1) delete g.link;
-        g.members = g.members.map(function (m) {
-          return ViewerRules.stripHidden(
-            {
-              name: m.name,
-              section: m.section,
-              code: m.code,
-              phone: m.phone,
-              leader: m.leader,
-            },
-            ["name", "section", "code", "phone"].filter(function (k) {
-              return hidden.indexOf(k) !== -1;
-            }),
-          );
-        });
+        var hideCols = ["name", "section", "code", "phone"].filter((k) => hidden.indexOf(k) !== -1);
+        g.members = g.members.map((m) =>
+          ViewerRules.stripHidden(
+            { name: m.name, section: m.section, code: m.code, phone: m.phone, leader: m.leader },
+            hideCols,
+          ),
+        );
         return g;
       });
   }

@@ -20,6 +20,9 @@ var SheetViewsBookings = (function () {
   /** The width of the teammates column, in pixels. */
   var TEAMMATES_PX_ = 240;
 
+  /** The width of the marks summary column, in pixels. */
+  var MARKS_PX_ = 160;
+
   /** The height of a booking row, in pixels. */
   var ROW_PX_ = 32;
 
@@ -70,16 +73,17 @@ var SheetViewsBookings = (function () {
   }
 
   /**
-   * Makes the row of one booking using live parent registration fields and
-   * Drive link when available, returning plain cell values and any link formula.
+   * Makes the row of one booking using live parent registration fields,
+   * Drive link, and marks summary when available.
    *
+   * @param {!Object} form The reservation form.
    * @param {!Object} p The slot of the booking, from `SlotsRules.slotParts`.
    * @param {!Object} r The booking.
-   * @param {{withMembers: boolean, teamOf: function(!Object): !Object}} opts
-   *     Teammate toggle and parent-team resolver.
+   * @param {{withMembers: boolean, withMarks: boolean, teamOf: function(!Object): !Object}} opts
+   *     Column flags and parent-team resolver.
    * @return {{vals: !Array<*>, link: ?string}} Plain values and link formula.
    */
-  function bookingRow_(p, r, opts) {
+  function bookingRow_(form, p, r, opts) {
     var behind = opts.teamOf(r);
     var timeLabel = Rules.formatSlotLabel(p.day, p.time);
     var title = behind.title || r.title || "";
@@ -95,6 +99,9 @@ var SheetViewsBookings = (function () {
           .join(", "),
       );
     }
+    if (opts.withMarks) {
+      row.push(Rules.bookingMarksSummary(Rules.bookingMarksView(form, behind.team, r.mark)));
+    }
     return { vals: row, link: formula || (title ? null : "") };
   }
 
@@ -103,8 +110,8 @@ var SheetViewsBookings = (function () {
    *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} rows The bookings in order.
-   * @param {{withMembers: boolean, teamOf: function(!Object): !Object}} opts
-   *     Teammate toggle and parent-team resolver.
+   * @param {{withMembers: boolean, withMarks: boolean, cols: number,
+   *     teamOf: function(!Object): !Object}} opts Column flags and resolver.
    * @return {{values: !Array<!Array<*>>, links: !Array<?string>,
    *     shades: !Array<!Array<string>>, blocks: !Array<!Object>}} Rows & links.
    */
@@ -126,11 +133,11 @@ var SheetViewsBookings = (function () {
       var tint = current.style.shades[current.length % 2];
       var dayLabel = current.length === 0 ? current.label : "";
       current.length++;
-      var built = bookingRow_(p, r, opts);
+      var built = bookingRow_(form, p, r, opts);
       built.vals[0] = dayLabel;
       out.values.push(built.vals);
       out.links.push(built.link);
-      var row = Array.from({ length: WIDTHS_.length + (opts.withMembers ? 1 : 0) }, () => tint);
+      var row = Array.from({ length: opts.cols }, () => tint);
       row[0] = current.style.solid;
       out.shades.push(row);
     });
@@ -144,8 +151,9 @@ var SheetViewsBookings = (function () {
    * @param {{values: !Array<!Array<*>>, links: !Array<?string>,
    *     shades: !Array<!Array<string>>, blocks: !Array<!Object>}} rows Data.
    * @param {number} cols Total number of columns in the view.
+   * @param {boolean} withMarks True when the trailing Marks column is shown.
    */
-  function writeDays_(sh, rows, cols) {
+  function writeDays_(sh, rows, cols, withMarks) {
     var first = SheetViewsLayout.FIRST_ROW;
     var n = rows.values.length;
     SheetViewsLayout.writeRows(sh, rows.values, rows.shades);
@@ -153,6 +161,7 @@ var SheetViewsBookings = (function () {
     sh.getRange(first, LEADER_COL_, n, 1).setFontWeight("bold");
     sh.getRange(first, 2, n, 1).setHorizontalAlignment("center");
     sh.getRange(first, CODE_COL_, n, 2).setHorizontalAlignment("center");
+    if (withMarks) sh.getRange(first, cols, n, 1).setHorizontalAlignment("center");
     SheetViewsLayout.styleLabelColumn(sh, { row: first, col: 1, rows: n });
     sh.setRowHeights(first, n, ROW_PX_);
     SheetViewsLayout.mergeBlocks(sh, 1, rows.blocks);
@@ -169,17 +178,31 @@ var SheetViewsBookings = (function () {
     var sh = SheetViewsLayout.freshView(ss, "Bookings");
     var membersField = Rules.fieldByRole(form, "members");
     var withMembers = !!(membersField && membersField.enabled !== false);
+    var withMarks = Rules.marksOn(form);
     var headers = ["Day", "Time", "Team leader", "Code", "Phone", "Project"];
-    if (withMembers) headers.push("Teammates");
+    var widths = WIDTHS_.slice();
+    if (withMembers) {
+      headers.push("Teammates");
+      widths.push(TEAMMATES_PX_);
+    }
+    if (withMarks) {
+      headers.push("Marks");
+      widths.push(MARKS_PX_);
+    }
     SheetViewsLayout.paintHeader(sh, headers);
-    SheetStyle.setWidths(sh, WIDTHS_.concat(withMembers ? [TEAMMATES_PX_] : []));
+    SheetStyle.setWidths(sh, widths);
     var rows = bookings_(form);
     if (!rows.length) {
       SheetViewsLayout.emptyView(sh, headers.length, "No bookings yet.");
       return;
     }
-    var opts = { withMembers: withMembers, teamOf: KeyBookingService.bookingTeams(form) };
-    writeDays_(sh, dayRows_(form, rows, opts), headers.length);
+    var opts = {
+      withMembers,
+      withMarks,
+      cols: headers.length,
+      teamOf: KeyBookingService.bookingTeams(form),
+    };
+    writeDays_(sh, dayRows_(form, rows, opts), headers.length, withMarks);
   }
 
   return { build };

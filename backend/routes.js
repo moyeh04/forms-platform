@@ -117,6 +117,7 @@ var Routes = Router.create(
       handler: PrintController.reservations,
     },
     { action: "admin.print.teamList", access: Access.ADMIN, handler: PrintController.teamList },
+    { action: "admin.print.marks", access: Access.ADMIN, handler: PrintController.marks },
   ],
   {
     requireAdmin: AuthService.requireAdmin,

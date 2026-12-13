@@ -14,9 +14,13 @@ var ResponsesRepository = (function () {
     slots: "resp_slots:",
     stats: "resp_stats:",
   };
-  var UPDATED_COL_ = RESPONSE_COLS.indexOf("updated") + 1;
-  var KEY_EXPIRES_COL_ = RESPONSE_COLS.indexOf("keyExpires") + 1;
-  var NUMBER_COL_ = RESPONSE_COLS.indexOf("number") + 1;
+  var COL_ = {
+    updated: RESPONSE_COLS.indexOf("updated") + 1,
+    keyExpires: RESPONSE_COLS.indexOf("keyExpires") + 1,
+    number: RESPONSE_COLS.indexOf("number") + 1,
+    progress: RESPONSE_COLS.indexOf("progress") + 1,
+    mark: RESPONSE_COLS.indexOf("mark") + 1,
+  };
 
   /**
    * Opens the Responses tab of a form.
@@ -148,15 +152,6 @@ var ResponsesRepository = (function () {
   }
 
   /**
-   * Gives the marks of a team as its progress cell keeps them.
-   * @param {?Object} progress The marks, by milestone id.
-   * @return {string} JSON, or '' when there is none.
-   */
-  function progressCell_(progress) {
-    return Object.keys(progress || {}).length ? JSON.stringify(progress) : "";
-  }
-
-  /**
    * Turns a response into the values of its row.
    * @param {!Object} r The response.
    * @return {!Object} The row, by column name.
@@ -167,21 +162,8 @@ var ResponsesRepository = (function () {
     o.data = JSON.stringify(r.data || {});
     o.deleted = Cell.writeFlag(r.deleted, "");
     o.number = r.number ? String(r.number) : "";
-    o.progress = progressCell_(r.progress);
+    o.progress = Object.keys(r.progress || {}).length ? JSON.stringify(r.progress) : "";
     return o;
-  }
-
-  /**
-   * Invalidates derived stats (and slot counts for reservations) after writes.
-   * @param {!Object} form The form.
-   * @param {boolean} withSlots True to also invalidate slot counts.
-   */
-  function invalidateDerived_(form, withSlots) {
-    if (!form.id) return;
-    SheetCache.invalidate(Constants.CACHE.SC_STATS_PREFIX + form.id, Constants.PROPS.REV_STATS);
-    if (withSlots && form.type === FormType.RESERVATION) {
-      SheetCache.invalidate(Constants.CACHE.SC_SLOTS_PREFIX + form.id, Constants.PROPS.REV_SLOTS);
-    }
   }
 
   /**
@@ -197,7 +179,12 @@ var ResponsesRepository = (function () {
     if (r._row) Table.writeRow(sh, r._row, RESPONSE_COLS, responseToRow_(r));
     else r._row = Table.appendPlain(sh, Table.rowValues(RESPONSE_COLS, responseToRow_(r)));
     clearCache_(form);
-    invalidateDerived_(form, true);
+    if (form.id) {
+      SheetCache.invalidate(Constants.CACHE.SC_STATS_PREFIX + form.id, Constants.PROPS.REV_STATS);
+      if (form.type === FormType.RESERVATION) {
+        SheetCache.invalidate(Constants.CACHE.SC_SLOTS_PREFIX + form.id, Constants.PROPS.REV_SLOTS);
+      }
+    }
     return r;
   }
 
@@ -209,11 +196,7 @@ var ResponsesRepository = (function () {
   function updateKeyExpiry_(form, updates) {
     if (!updates.length) return;
     var byRow = Object.create(null);
-    var rowNums = [];
-    updates.forEach(function (u) {
-      byRow[u._row] = u.keyExpires;
-      rowNums.push(u._row);
-    });
+    var rowNums = updates.map((u) => ((byRow[u._row] = u.keyExpires), u._row));
     var minRow = Math.min.apply(null, rowNums);
     var maxRow = Math.max.apply(null, rowNums);
     var existing = Object.create(null);
@@ -229,22 +212,45 @@ var ResponsesRepository = (function () {
     }
     var sh = responsesSheet(form);
     Table.ensureHeaders(sh, RESPONSE_COLS);
-    sh.getRange(minRow, UPDATED_COL_, updatedCol.length, 1).setValues(updatedCol);
-    sh.getRange(minRow, KEY_EXPIRES_COL_, expiresCol.length, 1).setValues(expiresCol);
+    sh.getRange(minRow, COL_.updated, updatedCol.length, 1).setValues(updatedCol);
+    sh.getRange(minRow, COL_.keyExpires, expiresCol.length, 1).setValues(expiresCol);
     clearCache_(form);
   }
 
   /**
-   * Saves only the progress cell of a response without touching `updated`.
+   * Updates one cell on a response row without touching `updated` or slot caches.
    * @param {!Object} form The form.
-   * @param {!Object} r The response, with its `_row` and `progress`.
+   * @param {number} row 1-based sheet row.
+   * @param {number} col 1-based sheet column.
+   * @param {string} value Cell value.
    */
-  function writeProgress_(form, r) {
+  function writeCell_(form, row, col, value) {
     var sh = responsesSheet(form);
     Table.ensureHeaders(sh, RESPONSE_COLS);
-    sh.getRange(r._row, RESPONSE_COLS.indexOf("progress") + 1).setValue(progressCell_(r.progress));
+    sh.getRange(row, col).setValue(Table.safeCell(value));
     clearCache_(form);
-    invalidateDerived_(form, false);
+    if (form.id) {
+      SheetCache.invalidate(Constants.CACHE.SC_STATS_PREFIX + form.id, Constants.PROPS.REV_STATS);
+    }
+  }
+
+  /**
+   * Saves only the progress cell without touching `updated` or `REV_SLOTS`.
+   * @param {!Object} form The form.
+   * @param {!Object} r The response, with `_row` and `progress`.
+   */
+  function writeProgress_(form, r) {
+    var val = Object.keys(r.progress || {}).length ? JSON.stringify(r.progress) : "";
+    writeCell_(form, r._row, COL_.progress, val);
+  }
+
+  /**
+   * Saves only the mark cell without touching `updated` or `REV_SLOTS`.
+   * @param {!Object} form The form.
+   * @param {!Object} r The response, with `_row` and `mark`.
+   */
+  function writeMark_(form, r) {
+    writeCell_(form, r._row, COL_.mark, String(r.mark || ""));
   }
 
   /**
@@ -256,7 +262,7 @@ var ResponsesRepository = (function () {
     if (!stored.length) return;
     var sh = responsesSheet(form);
     Table.ensureHeaders(sh, RESPONSE_COLS);
-    var col = sh.getRange(2, NUMBER_COL_, sh.getLastRow() - 1, 1);
+    var col = sh.getRange(2, COL_.number, sh.getLastRow() - 1, 1);
     var values = col.getValues();
     stored.forEach((r) => (values[r._row - 2][0] = String(r.number)));
     col.setNumberFormat("@").setValues(values);
@@ -286,6 +292,7 @@ var ResponsesRepository = (function () {
     saveResponse: saveResponse_,
     updateKeyExpiry: updateKeyExpiry_,
     writeProgress: writeProgress_,
+    writeMark: writeMark_,
     writeTeamNumbers: writeTeamNumbers_,
     SUBMISSION_STATUSES,
     responsesSheet,

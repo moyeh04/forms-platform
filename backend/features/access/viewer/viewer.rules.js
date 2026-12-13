@@ -73,9 +73,11 @@ var ViewerRules = (function () {
     var mf = Rules.fieldByRole(form, "members");
     var hasEnabledMembers = !!mf && mf.enabled !== false;
     var hideMembers = hidden.indexOf("members") !== -1 || hidden.indexOf("name") !== -1;
+    var showMarks = Rules.marksOn(form);
     return VIEW_COLUMNS_[viewKind_(form)]
       .filter(function (c) {
         if (c[0] === "members") return hasEnabledMembers && !hideMembers;
+        if (c[0] === "mark") return showMarks && hidden.indexOf("mark") === -1;
         return hidden.indexOf(c[0]) === -1;
       })
       .map(function (c) {

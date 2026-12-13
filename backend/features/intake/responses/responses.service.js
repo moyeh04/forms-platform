@@ -94,27 +94,26 @@ var ResponsesService = (function () {
 
   /**
    * Computes non-PII admin summary counters (`teamSizes`, `teammateCounts`,
-   * `progressMarks`) in a single pass over live responses.
+   * `progressMarks`, `marksUsage`) in a single pass over live responses.
    *
    * @param {!Object} form The form.
-   * @param {?Object} sizeField The `team_size` field, or null.
-   * @param {?Object} membersField The reservation `members` field, or null.
-   * @param {boolean} trackProgress True for team registration forms.
+   * @param {{sizeField: ?Object, membersField: ?Object, trackProgress: boolean,
+   *     trackMarks: boolean}} opts Counters to collect.
    * @return {!Object} Non-PII integer bucket maps for the form editor.
    */
-  function countFormStats_(form, sizeField, membersField, trackProgress) {
+  function countFormStats_(form, opts) {
     var rows = ResponsesRepository.readResponses(form);
     var out = {};
-    var sizes = sizeField ? {} : null;
-    var mates = membersField ? {} : null;
-    var marks = trackProgress ? [] : null;
+    var sizes = opts.sizeField ? {} : null;
+    var mates = opts.membersField ? {} : null;
+    var marks = opts.trackProgress ? [] : null;
     rows.forEach(function (r) {
       if (sizes) {
-        var n = parseInt(r.data[sizeField.id], 10) || 0;
+        var n = parseInt(r.data[opts.sizeField.id], 10) || 0;
         sizes[n] = (sizes[n] || 0) + 1;
       }
       if (mates) {
-        var list = r.data[membersField.id];
+        var list = r.data[opts.membersField.id];
         var m = Array.isArray(list) ? list.length : 0;
         mates[m] = (mates[m] || 0) + 1;
       }
@@ -123,6 +122,7 @@ var ResponsesService = (function () {
     if (sizes) out.teamSizes = sizes;
     if (mates) out.teammateCounts = mates;
     if (marks) out.progressMarks = Rules.markCounts(marks);
+    if (opts.trackMarks) out.marksUsage = Rules.marksUsage(form, rows);
     return out;
   }
 
@@ -132,21 +132,24 @@ var ResponsesService = (function () {
    *
    * @param {!Object} form The form.
    * @return {!Object} Zero or more of `teamSizes`, `teammateCounts`,
-   *     and `progressMarks`.
+   *     `progressMarks`, and `marksUsage`.
    */
   function formStats_(form) {
-    var sizeField = Rules.fieldByRole(form, "team_size");
-    var membersField =
-      form.type === FormType.RESERVATION ? Rules.fieldByRole(form, "members") : null;
-    var trackProgress = form.type === FormType.TEAM_REGISTRATION;
-    if (!sizeField && !membersField && !trackProgress) return {};
+    var reservation = form.type === FormType.RESERVATION;
+    var opts = {
+      sizeField: Rules.fieldByRole(form, "team_size"),
+      membersField: reservation ? Rules.fieldByRole(form, "members") : null,
+      trackProgress: form.type === FormType.TEAM_REGISTRATION,
+      trackMarks: reservation,
+    };
+    if (!opts.sizeField && !opts.membersField && !opts.trackProgress && !opts.trackMarks) return {};
     return RequestMemo.getTable(ResponsesRepository.STATS_MEMO_PREFIX + form.sheetId, function () {
       var cacheable = SheetCache.canCache() && !!form.id;
       var key = cacheable ? Constants.CACHE.SC_STATS_PREFIX + form.id : "";
       var rev = cacheable ? SheetCache.readRevision(Constants.PROPS.REV_STATS) : "";
       var cached = cacheable ? SheetCache.getVersioned(key, rev) : null;
       if (cached) return cached;
-      var stats = countFormStats_(form, sizeField, membersField, trackProgress);
+      var stats = countFormStats_(form, opts);
       if (cacheable) SheetCache.putVersioned(key, Constants.PROPS.REV_STATS, rev, stats);
       return stats;
     });

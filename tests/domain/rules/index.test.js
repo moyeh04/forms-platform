@@ -20,6 +20,7 @@ const ALL_DOMAIN_FILES = [
   "domain/rules/team-size.js",
   "domain/rules/progress.js",
   "domain/rules/progress-marks.js",
+  "domain/rules/marks-config.js",
   "domain/rules/booking-marks.js",
   "domain/rules/submission.js",
   "domain/rules/index.js",

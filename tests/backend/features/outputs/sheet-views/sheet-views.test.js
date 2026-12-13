@@ -152,7 +152,7 @@ test(
     book("4230004", "week-11-sunday", "00:30 - 01:00", "Night");
     book("4230001", "week-11-sunday", "12:30 - 12:50", "First");
     const rows = w.view("Bookings").rows();
-    assert.deepEqual(rows[0], ["Day", "Time", "Team leader", "Code", "Phone", "Project"]);
+    assert.deepEqual(rows[0], ["Day", "Time", "Team leader", "Code", "Phone", "Project", "Marks"]);
     assert.deepEqual(
       rows.slice(1).map((r) => r[5]),
       ["First", "Second", "Night", "Third"],
@@ -204,6 +204,7 @@ test("Bookings: teammate names appear in the sheet view only when collection is 
     "Phone",
     "Project",
     "Teammates",
+    "Marks",
   ]);
   assert.equal(rows[1][6], name);
 });
@@ -256,6 +257,7 @@ test(
       "Code",
       "Phone",
       "Project",
+      "Marks",
     ]);
     const printed = w.admin({
       action: "admin.print.reservations",
@@ -629,3 +631,46 @@ test(
     );
   },
 );
+
+test("Bookings: Marks column shows grading summary when enabled and hides when disabled", () => {
+  const w = boot("reservation", {
+    slots: {
+      days: [{ label: "Sunday", date: "2027-11-14", times: ["12:30 - 12:50"] }],
+      capacity: 1,
+    },
+    marks: {
+      enabled: true,
+      criteria: [
+        { id: "demo", name: "Demo", scope: "team", max: 10 },
+        { id: "qa", name: "Q&A", scope: "individual", max: 10 },
+      ],
+    },
+  });
+  w.api({
+    action: "submit",
+    slug: w.form.slug,
+    data: person({ title: "Demo App", slot: { day: "sunday", time: "12:30 - 12:50" } }),
+  });
+  const subId = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions[0].id;
+  w.admin({
+    action: "admin.marks.save",
+    slug: w.form.slug,
+    submissionId: subId,
+    team: { demo: 8 },
+    members: { 4230001: { qa: 9.5 } },
+  });
+  const rows = w.view("Bookings").rows();
+  assert.equal(rows[0][6], "Marks");
+  assert.equal(rows[1][6], "17.5/20");
+
+  w.admin({ action: "admin.forms.update", id: w.form.id, patch: { marks: { enabled: false } } });
+  w.admin({ action: "admin.views.rebuild", slug: w.form.slug });
+  assert.deepEqual(w.view("Bookings").rows()[0], [
+    "Day",
+    "Time",
+    "Team leader",
+    "Code",
+    "Phone",
+    "Project",
+  ]);
+});

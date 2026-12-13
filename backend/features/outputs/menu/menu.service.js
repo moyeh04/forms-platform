@@ -16,6 +16,7 @@ var MenuService = (function () {
       .addSeparator()
       .addItem("Print reservations for a day...", "menuPrintReservations")
       .addItem("Print team list...", "menuPrintTeamList")
+      .addItem("Print marks...", "menuPrintMarks")
       .addItem("Rebuild all views", "menuRebuildViews")
       .addSeparator()
       .addItem("Unlock the admin page", "menuUnlockAdmin")
@@ -139,10 +140,15 @@ var MenuService = (function () {
     PrintDialog.showPrintDialog("teams", "Print team list");
   }
 
+  /** Opens the dialog that prints a booking marks sheet. */
+  function menuPrintMarks() {
+    PrintDialog.showPrintDialog("marks", "Print marks");
+  }
+
   /**
    * Prints a form, as the print dialog asks.
    *
-   * @param {string} kind `reservations` or `teams`.
+   * @param {string} kind `reservations`, `teams`, or `marks`.
    * @param {string} slug The slug of the form.
    * @param {string} dayId The day to print, for reservations.
    * @param {boolean} includeEmpty True to list the free slots too.
@@ -150,10 +156,15 @@ var MenuService = (function () {
    */
   function menuPrint(kind, slug, dayId, includeEmpty) {
     var form = FormsService.requireForm(slug);
+    if (kind === "marks" && !Rules.marksOn(form)) {
+      ApiError.fail("wrong_type", "Marks are not enabled on this form.");
+    }
     var printed =
       kind === "reservations"
         ? PrintService.printReservations(form, dayId, includeEmpty)
-        : PrintService.printTeamList(form);
+        : kind === "marks"
+          ? PrintService.printMarks(form)
+          : PrintService.printTeamList(form);
     return PrintService.printResult(form, printed);
   }
 
@@ -183,6 +194,7 @@ var MenuService = (function () {
     menuSetLockMessage,
     menuPrintReservations,
     menuPrintTeamList,
+    menuPrintMarks,
     menuRebuildViews,
     menuPrint,
   };

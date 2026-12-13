@@ -223,6 +223,13 @@
   "form_not_found",
   "bad_pin"
  ],
+ "admin.print.marks": [
+  "bad_pin",
+  "bad_pin",
+  "bad_pin",
+  "form_not_found",
+  "bad_pin"
+ ],
  "admin.print.reservations": [
   "bad_pin",
   "bad_pin",
