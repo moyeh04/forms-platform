@@ -264,6 +264,8 @@ test(
     const bundlesDir = path.join(output, "assets/bundles");
     const files = fs.readdirSync(bundlesDir).toSorted();
     assert.deepEqual(files, [
+      "admin-marks.css",
+      "admin-marks.js",
       "admin-print.css",
       "admin-timetable.css",
       "admin-timetable.js",
@@ -272,6 +274,8 @@ test(
       "index-print.css",
       "index.css",
       "index.js",
+      "viewer-marks.css",
+      "viewer-marks.js",
       "viewer-print.css",
       "viewer.css",
       "viewer.js",

@@ -31,6 +31,19 @@
   }
 
   /**
+   * Builds the marks dialog subtitle (`Day · Time · N members` or `Solo`).
+   *
+   * @param {!Object} r The booking row.
+   * @return {string} Subtitle text.
+   */
+  function markSubtitle(r) {
+    var timeLabel = r.time ? Rules.formatSlotLabel(r, r.time) : "";
+    var count = (r.mark?.members || []).length;
+    var teamText = count === 1 ? "Solo" : count > 1 ? count + " members" : "";
+    return [r.dayLabel || "", timeLabel, teamText].filter(Boolean).join(" · ");
+  }
+
+  /**
    * Draws the Mark cell of a booking, which opens its marks; a link that
    * may review changes them.
    *
@@ -40,7 +53,8 @@
    */
   function markCell(d, r) {
     var td = App.marks.cell({
-      title: "Marks · " + (r.title || r.name || ""),
+      title: "Marks · " + (r.title || r.name || "Booking"),
+      subtitle: markSubtitle(r),
       view: r.mark,
       canEdit: !!d.canReview,
       save: function (change) {
@@ -49,6 +63,7 @@
           Object.assign({ slug: S.slug, submissionId: r.id }, change),
         ).then(function (out) {
           r.mark = out.marks;
+          V.reindex(r);
           V.resetPrint?.();
           return out.marks;
         });

@@ -159,6 +159,69 @@
     return s;
   }
 
+  var chunkPromises = Object.create(null);
+  var assetPromises = Object.create(null);
+
+  /**
+   * Appends a lazy `<link rel="stylesheet">` or `<script>` element once per URL,
+   * caching succeeded assets so retries only re-fetch a failed sibling.
+   *
+   * @param {string} tag Either `'link'` or `'script'`.
+   * @param {string} url Fingerprinted bundle URL.
+   * @return {!Promise} Settles when the asset loads.
+   */
+  function loadChunkAsset(tag, url) {
+    var key = tag + ":" + url;
+    if (assetPromises[key]) return assetPromises[key];
+    var el = document.createElement(tag);
+    if (tag === "link") {
+      el.rel = "stylesheet";
+      el.href = url;
+    } else {
+      el.src = url;
+      el.async = false;
+    }
+    var p = new Promise(function (resolve, reject) {
+      el.addEventListener("load", resolve, { once: true });
+      el.addEventListener(
+        "error",
+        function () {
+          el.remove();
+          reject(new Error("Could not load " + url));
+        },
+        { once: true },
+      );
+    }).catch(function (err) {
+      delete assetPromises[key];
+      throw err;
+    });
+    assetPromises[key] = p;
+    document.head.appendChild(el);
+    return p;
+  }
+
+  /**
+   * Lazily loads a named build chunk (`css` and `js`) once per page session.
+   * Resolves immediately in unbundled dev/test mode or when already loaded.
+   *
+   * @param {string} name Chunk name registered on `window.__FP_CHUNKS__`.
+   * @return {!Promise} Settles once the chunk is ready.
+   */
+  App.loadChunk = function (name) {
+    var entry = window.__FP_CHUNKS__?.[name];
+    if (!entry) return Promise.resolve();
+    if (!chunkPromises[name]) {
+      var jobs = [];
+      if (entry.css) jobs.push(loadChunkAsset("link", entry.css));
+      if (entry.js) jobs.push(loadChunkAsset("script", entry.js));
+      chunkPromises[name] = Promise.all(jobs).catch(function (err) {
+        delete chunkPromises[name];
+        throw err;
+      });
+    }
+    return chunkPromises[name];
+  };
+
   App.ui = App.ui || {};
   App.ui.h = h;
   App.ui.clear = clear;
