@@ -821,6 +821,8 @@ test(
     const looked = w.api({ action: "lookup", slug: w.form.slug, key: reg.key }).submission;
     assert.equal(looked.data.title, "Live Renamed Title");
     assert.equal(looked.data.project_link, newLink);
+    assert.equal("_source" in looked.data, false, "lookup strips internal _source");
+    assert.equal("_manual" in looked.data, false, "lookup strips internal _manual");
     assert.deepEqual(
       looked.data.members.map((m) => m.code),
       ["4230510"],
@@ -855,17 +857,19 @@ test(
     assert.equal(u.number, 2);
     assert.equal(u.members.length, 2);
 
-    // Refuses missing parent, duplicate team, and full slot.
+    // Refuses empty/missing parent, duplicate team, and full slot.
     const parentA = w.admin({ action: "admin.submissions", slug: w.teams.slug }).submissions[0];
-    assert.equal(
-      w.admin({
-        action: "admin.bookings.bookForTeam",
-        slug: w.form.slug,
-        parentRef: "NOPE-999",
-        slot: slot(1),
-      }).error.code,
-      "parent_not_found",
-    );
+    for (const badRef of ["", "   ", "NOPE-999"]) {
+      assert.equal(
+        w.admin({
+          action: "admin.bookings.bookForTeam",
+          slug: w.form.slug,
+          parentRef: badRef,
+          slot: slot(1),
+        }).error.code,
+        "parent_not_found",
+      );
+    }
     assert.equal(
       w.admin({
         action: "admin.bookings.bookForTeam",

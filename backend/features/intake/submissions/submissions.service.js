@@ -181,17 +181,19 @@ var SubmissionsService = (function () {
       var cd = current.data;
       if (cd && cd._source && !data._source) data._source = cd._source;
       if (cd && cd._manual && !data._source) data._manual = true;
+      var wants = ts.takeOutTransfers(vform, data, live, {
+        selfId: current.id,
+        asked: change.transfer,
+      });
       if (
         cd &&
         cd._sizeAccepted &&
         R.membersOf(vform, data).length >= R.membersOf(vform, cd).length
       ) {
         data._sizeAccepted = cd._sizeAccepted;
+      } else {
+        delete data._sizeAccepted;
       }
-      var wants = ts.takeOutTransfers(vform, data, live, {
-        selfId: current.id,
-        asked: change.transfer,
-      });
       var keyBooking = !!(
         (data._source && data._source.ref) ||
         FormsBooking.keyBookingSource(form)

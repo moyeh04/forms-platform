@@ -134,33 +134,47 @@
   }
 
   /**
-   * Finds an enabled field on `form` matching a predicate.
+   * Finds an enabled field in a list matching a predicate.
    *
-   * @param {?Object} form The form.
+   * @param {?Array<!Object>} fields Field definitions.
    * @param {function(!Object): boolean} test Predicate on field definitions.
    * @return {?Object} The matching enabled field, or null.
    */
-  function enabledField(form, test) {
+  function enabledIn(fields, test) {
     return (
-      (form?.fields || []).find(function (f) {
+      (fields || []).find(function (f) {
         return f.enabled !== false && test(f);
       }) || null
     );
   }
 
   /**
-   * Applies Bylaw 2018 cross-field checks onto `errors` when `curriculum` is
-   * `"2018"`: requires a `-T#` section (when `-T#` options exist) and a
-   * `418`/`419`/`420` 7-digit leader code.
+   * Records a nested member validation error when that subfield has none yet.
+   *
+   * @param {!Object} errors Submission errors map, mutated in place.
+   * @param {string} fieldId Members field id.
+   * @param {string} key Nested error key (`<i>.<subId>`).
+   * @param {string} code Error code.
+   */
+  function setNestedError(errors, fieldId, key, code) {
+    var e = errors[fieldId] || { error: "members_invalid", nested: {} };
+    e.nested = e.nested || {};
+    if (!e.nested[key]) e.nested[key] = { error: code };
+    errors[fieldId] = e;
+  }
+
+  /**
+   * Applies Bylaw 2018 checks on top-level leader fields.
    *
    * @param {?Object} form The form.
    * @param {!Object} out Cleaned answers so far.
    * @param {!Object} errors Field errors map, mutated in place.
    */
-  function applyBylaw2018(form, out, errors) {
-    var curr = enabledField(form, (f) => f.id === "curriculum");
+  function applyLeaderBylaw2018(form, out, errors) {
+    var fields = form?.fields;
+    var curr = enabledIn(fields, (f) => f.id === "curriculum");
     if (!curr || !isBylaw2018(out[curr.id])) return;
-    var sec = enabledField(form, (f) => f.id === "section");
+    var sec = enabledIn(fields, (f) => f.id === "section");
     if (
       sec &&
       !errors[sec.id] &&
@@ -170,7 +184,7 @@
     ) {
       errors[sec.id] = { error: "bylaw_2018_section" };
     }
-    var code = enabledField(form, (f) => f.role === "code");
+    var code = enabledIn(fields, (f) => f.role === "code");
     if (
       code &&
       !errors[code.id] &&
@@ -180,6 +194,47 @@
     ) {
       errors[code.id] = { error: "bylaw_2018_code" };
     }
+  }
+
+  /**
+   * Applies Bylaw 2018 checks on each teammate entry in the enabled members field.
+   *
+   * @param {?Object} form The form.
+   * @param {!Object} out Cleaned answers so far.
+   * @param {!Object} errors Field errors map, mutated in place.
+   */
+  function applyMembersBylaw2018(form, out, errors) {
+    var mf = enabledIn(form?.fields, (f) => f.role === "members");
+    if (!mf || !Array.isArray(out[mf.id])) return;
+    var currSub = enabledIn(mf.fields, (sf) => sf.id === "curriculum");
+    if (!currSub) return;
+    var secSub = enabledIn(mf.fields, (sf) => sf.id === "section");
+    var hasT = !!(secSub && bylaw2018Sections(secSub.options).length);
+    var codeSub = enabledIn(mf.fields, (sf) => sf.role === "code");
+    var sevenDigit = !!(codeSub && codeLength(codeSub) === CODE_LENGTH);
+    out[mf.id].forEach(function (m, i) {
+      if (!m || !isBylaw2018(m[currSub.id])) return;
+      if (hasT && m[secSub.id] && !isBylaw2018Section(m[secSub.id])) {
+        setNestedError(errors, mf.id, i + "." + secSub.id, "bylaw_2018_section");
+      }
+      if (sevenDigit && m[codeSub.id] && !isBylaw2018Code(m[codeSub.id])) {
+        setNestedError(errors, mf.id, i + "." + codeSub.id, "bylaw_2018_code");
+      }
+    });
+  }
+
+  /**
+   * Applies Bylaw 2018 cross-field checks onto `errors` for both leader fields
+   * and teammates when `curriculum` is `"2018"`: requires a `-T#` section (when
+   * `-T#` options exist) and a `418`/`419`/`420` 7-digit student code.
+   *
+   * @param {?Object} form The form.
+   * @param {!Object} out Cleaned answers so far.
+   * @param {!Object} errors Field errors map, mutated in place.
+   */
+  function applyBylaw2018(form, out, errors) {
+    applyLeaderBylaw2018(form, out, errors);
+    applyMembersBylaw2018(form, out, errors);
   }
 
   var api = {

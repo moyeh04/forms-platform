@@ -310,6 +310,12 @@ test("XLSX security: neutralizes formulas, escapes XML, and allows HTTP(S) links
     "HTTPS hyperlink target XML-escaped",
   );
   assert.equal(rels.includes("javascript:"), false, "unsafe URL absent from rels");
+
+  // Control chars before formula prefixes, XML noncharacters, and lone surrogates are stripped.
+  assert.equal(App.xlsxStyles.safeText("\x01=CMD()"), "'=CMD()");
+  assert.equal(App.xlsxStyles.safeText("\x00\x7f+1+1"), "'+1+1");
+  assert.equal(App.xlsxStyles.xmlEsc("A\uFFFEB\uFFFFC\uD800D\uDC00E"), "ABCDE");
+  assert.equal(App.xlsxStyles.xmlEsc("Ok \uD83D\uDE00"), "Ok \uD83D\uDE00");
 });
 
 test("XLSX team list & flat sheets: merges team blocks and honors selectedColumns", () => {

@@ -8,8 +8,7 @@
   var node = typeof module === "object" && module.exports;
   var enums = node ? require("../../enums.js") : root;
   var RES_TYPE = enums.FormType.RESERVATION;
-  var TEAM = enums.MarkScope.TEAM;
-  var IND = enums.MarkScope.INDIVIDUAL;
+  var { TEAM, INDIVIDUAL: IND } = enums.MarkScope;
 
   /** Default maximum for a criterion when none is configured. */
   var MARK_MAX_DEFAULT = 10;
@@ -23,6 +22,19 @@
   var MARK_PRECISION = 100;
   /** Allowed criterion id format: lowercase slug up to 32 characters. */
   var CRIT_ID_RE = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+  // oxlint-disable-next-line no-control-regex -- strips control chars from criterion names
+  var CTRL_RE = /[\x00-\x1F\x7F]/g;
+
+  /**
+   * Strips ASCII control characters and trims a criterion display name.
+   * @param {*} v Raw criterion name.
+   * @return {string} Cleaned name.
+   */
+  function cleanMarkName(v) {
+    return String(v || "")
+      .replace(CTRL_RE, "")
+      .trim();
+  }
 
   /**
    * Checks whether `k` is a forbidden or inherited prototype property name.
@@ -71,10 +83,8 @@
    * @return {?number} The mark, or null for none.
    */
   function markNumber(v) {
-    if (v === null || v === undefined) return null;
-    if (typeof v !== "number" && typeof v !== "string") return NaN;
-    if (typeof v === "string" && v.trim() === "") return null;
-    return Number(v);
+    if (v == null || (typeof v === "string" && !v.trim())) return null;
+    return typeof v === "number" || typeof v === "string" ? Number(v) : NaN;
   }
 
   /**
@@ -103,7 +113,7 @@
    */
   function normalizeCriterion(c) {
     if (!c || typeof c !== "object") return null;
-    var [id, name] = [String(c.id || "").trim(), String(c.name || "").trim()];
+    var [id, name] = [String(c.id || "").trim(), cleanMarkName(c.name)];
     if (!id || !name || isBadKey(id) || !CRIT_ID_RE.test(id)) return null;
     var scope = c.scope === TEAM ? TEAM : IND;
     return { id, name: name.slice(0, MARK_NAME_MAX), scope, max: cleanMax(c.max) };
@@ -121,17 +131,15 @@
     if (!raw || typeof raw !== "object") return { enabled: true, criteria: defaultCriteria() };
     if (Array.isArray(raw.criteria) || raw.enabled !== undefined) {
       var enabled = raw.enabled !== false;
-      var list = Array.isArray(raw.criteria)
-        ? raw.criteria.map(normalizeCriterion).filter(Boolean)
-        : enabled
-          ? defaultCriteria()
-          : [];
-      return { enabled, criteria: list };
+      var fb = enabled ? defaultCriteria() : [];
+      var c = raw.criteria;
+      return {
+        enabled,
+        criteria: Array.isArray(c) ? c.map(normalizeCriterion).filter(Boolean) : fb,
+      };
     }
-    return {
-      enabled: true,
-      criteria: defaultCriteria(cleanMax(raw.team), cleanMax(raw.individual)),
-    };
+    var [t, i] = [cleanMax(raw.team), cleanMax(raw.individual)];
+    return { enabled: true, criteria: defaultCriteria(t, i) };
   }
 
   /**
@@ -154,7 +162,7 @@
    */
   function criterionProblem(c, seenIds, seenNames, allowBlankId) {
     if (!c || typeof c !== "object") return "bad_scale";
-    var [id, name] = [String(c.id || "").trim(), String(c.name || "").trim()];
+    var [id, name] = [String(c.id || "").trim(), cleanMarkName(c.name)];
     if (!allowBlankId || id !== "") {
       if (!id || isBadKey(id) || !CRIT_ID_RE.test(id)) return "bad_id";
       if (seenIds[id]) return "duplicate_id";
@@ -176,11 +184,8 @@
    */
   function marksConfigProblem(next, opts) {
     if (!next || typeof next !== "object") return "bad_scale";
-    if (
-      next.enabled === undefined &&
-      next.criteria === undefined &&
-      (next.team !== undefined || next.individual !== undefined)
-    ) {
+    var legacy = next.enabled === undefined && next.criteria === undefined;
+    if (legacy && (next.team !== undefined || next.individual !== undefined)) {
       return validMax(next.team) && validMax(next.individual) ? "" : "bad_max";
     }
     if (next.enabled === false) {
@@ -203,12 +208,11 @@
    * @return {{team: number, individual: number}} Team and individual maximum sums.
    */
   function marksScale(form) {
-    var [team, individual] = [0, 0];
+    var out = { team: 0, individual: 0 };
     marksConfig(form).criteria.forEach((c) => {
-      if (c.scope === TEAM) team = roundMark(team + c.max);
-      else individual = roundMark(individual + c.max);
+      out[c.scope] = roundMark(out[c.scope] + c.max);
     });
-    return { team, individual };
+    return out;
   }
 
   /**
@@ -229,13 +233,11 @@
    * @return {string} Formatted `total/grandMax`, or '' when scores vary or are incomplete.
    */
   function uniformTotalText(view, hasInd) {
-    var members = view.members || [];
-    if (!members.length) {
-      return !hasInd && view.teamSubtotal !== null ? view.teamSubtotal + "/" + view.grandMax : "";
-    }
-    var same =
-      !hasInd || members.length === 1 || members.every((m) => m.total === members[0].total);
-    return same && members[0].total !== null ? members[0].total + "/" + view.grandMax : "";
+    var list = view.members || [];
+    var t = view.teamSubtotal;
+    if (!list.length) return !hasInd && t !== null ? t + "/" + view.grandMax : "";
+    var same = !hasInd || list.length === 1 || list.every((m) => m.total === list[0].total);
+    return same && list[0].total !== null ? list[0].total + "/" + view.grandMax : "";
   }
 
   /**
@@ -244,7 +246,7 @@
    * @return {string} Short summary such as `18/20`, `Team 8/10 · 2/3`, or ''.
    */
   function bookingMarksSummary(view) {
-    if (!view || view.enabled === false || !view.criteria || !view.criteria.length) return "";
+    if (!view || view.enabled === false || !view.criteria?.length) return "";
     var teamC = view.criteria.filter((c) => c.scope === TEAM);
     var indC = view.criteria.filter((c) => c.scope === IND);
     var members = view.members || [];
@@ -261,18 +263,12 @@
     var done =
       teamFilled === teamC.length &&
       (!indC.length || (members.length > 0 && graded === members.length));
-    if (done) {
-      var single = uniformTotalText(view, indC.length > 0);
-      if (single) return single;
-    }
+    var single = done ? uniformTotalText(view, indC.length > 0) : "";
+    if (single) return single;
     if (teamC.length && indC.length) {
       var sub = view.teamSubtotal;
-      var head =
-        sub !== null
-          ? sub + "/" + view.teamMax
-          : teamFilled
-            ? teamFilled + "/" + teamC.length + " crit"
-            : "—/" + view.teamMax;
+      var head = sub !== null ? sub + "/" + view.teamMax : "—/" + view.teamMax;
+      if (sub === null && teamFilled) head = teamFilled + "/" + teamC.length + " crit";
       return "Team " + head + " · " + graded + "/" + members.length;
     }
     return indC.length
@@ -284,6 +280,7 @@
     MARKS_MAX_CRITERIA,
     MARK_MAX_VALUE,
     MARK_NAME_MAX,
+    cleanMarkName,
     roundMark,
     markNumber,
     hasSafeMarkKey,

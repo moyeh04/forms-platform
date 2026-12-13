@@ -40,7 +40,9 @@
    */
   function phone(raw, fallback) {
     var text = raw == null ? "" : String(raw).trim();
-    return text ? h("a", { href: "tel:" + text }, text) : fallback || "";
+    if (!text) return fallback || "";
+    var dial = text.replace(/[^\d+]/g, "");
+    return dial ? h("a", { href: "tel:" + dial }, text) : text;
   }
 
   /**

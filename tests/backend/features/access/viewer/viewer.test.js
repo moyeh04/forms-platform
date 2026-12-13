@@ -683,7 +683,26 @@ test(
     assert.equal(view.canConfigureMarks, true);
     assert.ok(view.marksBase && view.marksConfig && view.marksUsage);
 
-    // Stale base is refused; non-mark fields are ignored and enabled stays true even if sent false.
+    // Omitted or blank base is refused with stale; stale base is refused.
+    assert.equal(
+      w.api({
+        action: "viewer.marks.config",
+        token: cfg.token,
+        slug: w.res.slug,
+        marks: { enabled: true, criteria: baseCriteria },
+      }).error.code,
+      "stale",
+    );
+    assert.equal(
+      w.api({
+        action: "viewer.marks.config",
+        token: cfg.token,
+        slug: w.res.slug,
+        base: "   ",
+        marks: { enabled: true, criteria: baseCriteria },
+      }).error.code,
+      "stale",
+    );
     assert.equal(
       w.api({
         action: "viewer.marks.config",
@@ -710,13 +729,48 @@ test(
     const after = w.admin({ action: "admin.forms.get", id: w.res.id }).form;
     assert.deepEqual([after.title, after.status, after.marks.enabled], ["Seminar", "open", true]);
 
-    // Refuses when admin disables marks on the reservation form.
-    w.admin({ action: "admin.forms.update", id: w.res.id, patch: { marks: { enabled: false } } });
+    // In-lock TOCTOU guard refuses when admin archives or disables marks before lock entry.
+    w.beforeLock = () =>
+      w.admin({ action: "admin.forms.update", id: w.res.id, patch: { status: "archived" } });
     assert.equal(
       w.api({
         action: "viewer.marks.config",
         token: cfg.token,
         slug: w.res.slug,
+        base: saved.updatedAt,
+        marks: { enabled: true, criteria: baseCriteria },
+      }).error.code,
+      "forbidden",
+    );
+    const reopened = w.admin({
+      action: "admin.forms.update",
+      id: w.res.id,
+      patch: { status: "open" },
+    }).form;
+    w.beforeLock = () =>
+      w.admin({
+        action: "admin.forms.update",
+        id: w.res.id,
+        patch: { marks: { enabled: false } },
+      });
+    assert.equal(
+      w.api({
+        action: "viewer.marks.config",
+        token: cfg.token,
+        slug: w.res.slug,
+        base: reopened.updatedAt,
+        marks: { enabled: true, criteria: baseCriteria },
+      }).error.code,
+      "wrong_type",
+    );
+
+    // Refuses when admin disables marks on the reservation form.
+    assert.equal(
+      w.api({
+        action: "viewer.marks.config",
+        token: cfg.token,
+        slug: w.res.slug,
+        base: reopened.updatedAt,
         marks: { enabled: true, criteria: baseCriteria },
       }).error.code,
       "wrong_type",
@@ -830,5 +884,161 @@ test("Small-team acceptance: admin and authorized client accept/undo and survive
       accepted: false,
     }).sizeAccepted,
     null,
+  );
+
+  // Security invariants: non-small teams cannot be accepted, shrinkage via transfer/update/admin
+  // clears acceptance, and student lookup strips internal _-prefixed keys.
+  const trForm = w.admin({
+    action: "admin.forms.create",
+    type: "team_registration",
+    title: "Size Invariants",
+    term: "Fall 2027",
+  }).form;
+  w.admin({
+    action: "admin.forms.update",
+    id: trForm.id,
+    patch: {
+      status: "open",
+      rules: {
+        uniqueBy: "leader_code",
+        uniqueAcrossForm: true,
+        transfers: true,
+        teamSize: { min: 1, max: 5 },
+        sizeAlerts: { critical: { on: true, below: 2 }, warning: { on: true, below: 4 } },
+      },
+    },
+  });
+  const mkMember = (code) => ({
+    name: "سارة خالد حسن علي",
+    phone: "01112345678",
+    code,
+    level: "صفر / الأولى",
+    curriculum: "2020",
+    section: "4C-TH1",
+  });
+  const mkTeam = (leaderCode, members) => ({
+    email: "t@example.com",
+    leader_name: "أحمد محمد محمود أحمد",
+    leader_code: leaderCode,
+    phone: "01012345678",
+    major: "حاسبات",
+    level: "صفر / الأولى",
+    section: "4C-TH1",
+    curriculum: "2020",
+    team_size: String(members.length + 1),
+    title: "Team " + leaderCode,
+    members,
+  });
+  const big = w.api({
+    action: "submit",
+    slug: trForm.slug,
+    data: mkTeam("4231001", [mkMember("4231002"), mkMember("4231003"), mkMember("4231004")]),
+  });
+  assert.equal(big.ok, true);
+  assert.equal(
+    w.admin({
+      action: "admin.submission.acceptSize",
+      slug: trForm.slug,
+      submissionId: big.id,
+      accepted: true,
+    }).error.code,
+    "invalid",
+    "non-small team cannot be accepted",
+  );
+
+  // Accepted 2-person team: lookup strips _sizeAccepted, update+transfer shrinkage clears it.
+  const tA = w.api({
+    action: "submit",
+    slug: trForm.slug,
+    data: mkTeam("4231101", [mkMember("4231102")]),
+  });
+  const tB = w.api({
+    action: "submit",
+    slug: trForm.slug,
+    data: mkTeam("4231201", [mkMember("4231202")]),
+  });
+  assert.equal(
+    w.admin({
+      action: "admin.submission.acceptSize",
+      slug: trForm.slug,
+      submissionId: tA.id,
+      accepted: true,
+    }).ok,
+    true,
+  );
+  const looked = w.api({ action: "lookup", slug: trForm.slug, key: tA.key });
+  assert.equal(looked.ok, true);
+  assert.equal("_sizeAccepted" in looked.submission.data, false, "lookup strips _sizeAccepted");
+
+  // Update replaces teammate with a member held by tB via transfer -> tA shrinks to 1 -> cleared.
+  const shrunk = w.api({
+    action: "update",
+    slug: trForm.slug,
+    key: tA.key,
+    data: mkTeam("4231101", [mkMember("4231202")]),
+    transfer: ["4231202"],
+  });
+  assert.equal(shrunk.ok, true);
+  const rowsAfterUpdate = w.admin({ action: "admin.submissions", slug: trForm.slug }).submissions;
+  assert.equal(
+    rowsAfterUpdate.find((x) => x.id === tA.id).sizeAccepted,
+    null,
+    "update+transfer shrinkage clears _sizeAccepted",
+  );
+
+  // Accept tB (2 people), approve incoming transfer out of tB -> tB shrinks to 1 -> cleared.
+  assert.equal(
+    w.admin({
+      action: "admin.submission.acceptSize",
+      slug: trForm.slug,
+      submissionId: tB.id,
+      accepted: true,
+    }).ok,
+    true,
+  );
+  const reqId = w.api({ action: "lookup", slug: trForm.slug, key: tB.key }).transfers.incoming[0]
+    .id;
+  assert.equal(
+    w.api({
+      action: "transfer.decide",
+      slug: trForm.slug,
+      key: tB.key,
+      id: reqId,
+      approve: true,
+    }).ok,
+    true,
+  );
+  const rowsAfterTransfer = w.admin({ action: "admin.submissions", slug: trForm.slug }).submissions;
+  assert.equal(
+    rowsAfterTransfer.find((x) => x.id === tB.id).sizeAccepted,
+    null,
+    "transfer.decide shrinkage clears source _sizeAccepted",
+  );
+
+  // Admin edit shrinking an accepted team also clears _sizeAccepted.
+  assert.equal(
+    w.admin({
+      action: "admin.submission.acceptSize",
+      slug: trForm.slug,
+      submissionId: tA.id,
+      accepted: true,
+    }).ok,
+    true,
+  );
+  assert.equal(
+    w.admin({
+      action: "admin.submission.update",
+      slug: trForm.slug,
+      submissionId: tA.id,
+      patch: { data: mkTeam("4231101", []) },
+    }).ok,
+    true,
+  );
+  assert.equal(
+    w
+      .admin({ action: "admin.submissions", slug: trForm.slug })
+      .submissions.find((x) => x.id === tA.id).sizeAccepted,
+    null,
+    "admin shrinkage clears _sizeAccepted",
   );
 });

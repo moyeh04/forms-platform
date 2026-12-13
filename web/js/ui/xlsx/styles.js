@@ -15,8 +15,9 @@
   var ALPHABET = 26;
   var CHAR_A = 65;
   var SIDES = ["left", "right", "top", "bottom"];
-  // oxlint-disable-next-line no-control-regex -- XML 1.0 forbids these control chars
-  var BAD_XML_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g;
+  // oxlint-disable-next-line no-control-regex -- XML 1.0 forbids these control/nonchar code points
+  var BAD_XML_RE = /[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F\uFFFE\uFFFF]/g;
+  var SURROGATE_RE = /([\uD800-\uDBFF][\uDC00-\uDFFF])|[\uD800-\uDFFF]/g;
   var XML_ESC_RE = /[&<>"']/g;
   var XML_MAP = { "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&apos;" };
   var FORMULA_RE = /^\s*[=+\-@]|^[\t\r]/;
@@ -113,23 +114,34 @@
   };
 
   /**
-   * Escapes XML text and strips forbidden XML 1.0 control characters.
+   * Strips forbidden XML 1.0 control characters, noncharacters, and unpaired
+   * UTF-16 surrogates while preserving valid surrogate pairs.
+   * @param {*} v Raw text.
+   * @return {string} XML 1.0 safe text.
+   */
+  function stripBadXml(v) {
+    return String(v == null ? "" : v)
+      .replace(BAD_XML_RE, "")
+      .replace(SURROGATE_RE, (_, pair) => pair || "");
+  }
+
+  /**
+   * Escapes XML text and strips forbidden XML 1.0 characters.
    * @param {*} v Raw text.
    * @return {string} Safe XML text.
    */
   function xmlEsc(v) {
-    return String(v == null ? "" : v)
-      .replace(BAD_XML_RE, "")
-      .replace(XML_ESC_RE, (ch) => XML_MAP[ch]);
+    return stripBadXml(v).replace(XML_ESC_RE, (ch) => XML_MAP[ch]);
   }
 
   /**
-   * Neutralizes leading spreadsheet formula characters in string values.
+   * Neutralizes leading spreadsheet formula characters after stripping control
+   * characters that could otherwise hide a formula prefix.
    * @param {*} v Raw text.
    * @return {string} Formula-safe string.
    */
   function safeText(v) {
-    var s = String(v == null ? "" : v);
+    var s = stripBadXml(v);
     return FORMULA_RE.test(s) ? "'" + s : s;
   }
 
@@ -253,5 +265,16 @@
     return XML_DECL + el("styleSheet", { xmlns: NS_MAIN }, parts.join(""));
   }
 
-  App.xlsxStyles = { XML_DECL, PALETTE, STYLES, STY, xmlEsc, safeText, colLetter, el, write };
+  App.xlsxStyles = {
+    XML_DECL,
+    PALETTE,
+    STYLES,
+    STY,
+    stripBadXml,
+    xmlEsc,
+    safeText,
+    colLetter,
+    el,
+    write,
+  };
 })(window.App);

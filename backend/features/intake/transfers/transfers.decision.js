@@ -171,6 +171,7 @@ var TransfersDecision = (function () {
     } else {
       from.data[mf.id] = (from.data[mf.id] || []).filter((m) => String(m[codeId]) !== t.code);
     }
+    delete from.data._sizeAccepted;
     out.underMin = from.data[mf.id].length + 1 < min;
     saveTeam_(form, from);
     return out;

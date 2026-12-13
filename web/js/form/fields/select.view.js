@@ -14,9 +14,27 @@
   var MAX_CHIPS = 4;
 
   /**
-   * Lists the options a choice field currently offers, narrowing the top-level
-   * `section` field to `-T#` options when Bylaw 2018 is picked and `-T#`
-   * sections exist on the form.
+   * Resolves the sibling field scope for a top-level or member answer path.
+   *
+   * @param {string} path Answer path (`section` or `members.0.section`).
+   * @return {{prefix: string, leaf: string, fields: !Array<!Object>}} Scope info.
+   */
+  function pathScope(path) {
+    var dot = path.lastIndexOf(".");
+    if (dot === -1) return { prefix: "", leaf: path, fields: S.form?.fields || [] };
+    var parentId = path.split(".")[0];
+    var parent = (S.form?.fields || []).find((f) => f.id === parentId);
+    return {
+      prefix: path.slice(0, dot + 1),
+      leaf: path.slice(dot + 1),
+      fields: parent?.fields || [],
+    };
+  }
+
+  /**
+   * Lists the options a choice field currently offers, narrowing a `section`
+   * field (top-level or per-member) to `-T#` options when its sibling
+   * `curriculum` is Bylaw 2018 and `-T#` sections exist.
    *
    * @param {!Object} field The question.
    * @param {string} path The path of its answer.
@@ -24,14 +42,17 @@
    */
   function effectiveOptions(field, path) {
     var all = field.options || [];
-    if (path !== "section" || !Rules.isBylaw2018(P.getVal("curriculum"))) return all;
+    var scope = pathScope(path);
+    if (scope.leaf !== "section" || !Rules.isBylaw2018(P.getVal(scope.prefix + "curriculum"))) {
+      return all;
+    }
     var narrow = Rules.bylaw2018Sections(all);
     return narrow.length ? narrow : all;
   }
 
   /**
-   * Fills in the only possible answer of a required question, such as a
-   * form limited to one specialization.
+   * Fills in the only possible answer of a required question on a new form,
+   * without mutating existing answers during edit-mode rendering.
    *
    * @param {!Object} field The question.
    * @param {string} path The path of its answer.
@@ -41,7 +62,7 @@
   function onlyChoice(field, path, opts) {
     var cur = P.getVal(path) || "";
     var only = opts.length === 1 && field.required !== false;
-    if (only && String(cur) !== String(opts[0].value)) {
+    if (only && S.mode !== "edit" && String(cur) !== String(opts[0].value)) {
       cur = opts[0].value;
       P.setVal(path, cur);
     }
@@ -49,66 +70,76 @@
   }
 
   /**
-   * Clears stale Bylaw 2018 inline errors when curriculum or section changes.
+   * Clears stale Bylaw 2018 inline errors in `scope` when curriculum changes.
    *
+   * @param {{prefix: string, leaf: string, fields: !Array<!Object>}} scope Sibling scope.
    * @param {boolean} cleared True when an incompatible section was cleared.
    */
-  function clearBylawErrors(cleared) {
-    if (!Rules.isBylaw2018(P.getVal("curriculum"))) {
-      var codeField = Rules.fieldByRole(S.form, "code");
-      if (codeField && S.errors[codeField.id]?.error === "bylaw_2018_code") {
-        delete S.errors[codeField.id];
-        P.paintError(codeField.id);
+  function clearBylawErrors(scope, cleared) {
+    var secPath = scope.prefix + "section";
+    if (!Rules.isBylaw2018(P.getVal(scope.prefix + "curriculum"))) {
+      var codeField = scope.fields.find((f) => f.enabled !== false && f.role === "code");
+      var codePath = codeField ? scope.prefix + codeField.id : "";
+      if (codePath && S.errors[codePath]?.error === "bylaw_2018_code") {
+        delete S.errors[codePath];
+        P.paintError(codePath);
       }
     }
-    if (cleared || S.errors.section?.error === "bylaw_2018_section") {
-      delete S.errors.section;
-      P.paintError("section");
+    if (cleared || S.errors[secPath]?.error === "bylaw_2018_section") {
+      delete S.errors[secPath];
+      P.paintError(secPath);
     }
   }
 
   /**
-   * Repaints the mounted `section` select or chip group with active options.
+   * Repaints a mounted `section` select or chip group with active options.
    *
-   * @param {!Element} wrap The `.field[data-path="section"]` wrapper.
+   * @param {!Element} wrap The `.field[data-path]` wrapper.
    * @param {!Object} sec The section field definition.
-   * @param {!Array<!Object>} opts Active option objects.
-   * @param {boolean} cleared True when an incompatible section was cleared.
+   * @param {{path: string, opts: !Array<!Object>, cleared: boolean}} info Repaint info.
    */
-  function repaintSectionControl(wrap, sec, opts, cleared) {
-    var sel = wrap.querySelector('select[name="section"]');
+  function repaintSectionControl(wrap, sec, info) {
+    var sel = wrap.querySelector("select");
     if (sel) {
-      var cur = String(P.getVal("section") || "");
+      var cur = String(P.getVal(info.path) || "");
       App.ui.clear(sel);
       sel.appendChild(h("option", { value: "" }, t("choose")));
-      opts.forEach((o) =>
+      info.opts.forEach((o) =>
         sel.appendChild(h("option", { value: o.value, selected: cur === o.value }, L(o.label))),
       );
       sel.value = cur;
-      if (cleared) P.hint(sel, t("bylaw2018SectionHint"));
+      if (info.cleared) P.hint(sel, t("bylaw2018SectionHint"));
       return;
     }
     var curCtrl = wrap.querySelector(".chips");
     if (!curCtrl) return;
-    var fresh = selectControl(sec, "section", curCtrl.id);
+    var fresh = selectControl(sec, info.path, curCtrl.id);
     curCtrl.replaceWith(fresh);
-    if (cleared) P.hint(fresh, t("bylaw2018SectionHint"));
+    if (info.cleared) P.hint(fresh, t("bylaw2018SectionHint"));
   }
 
   /**
-   * Rebuilds the mounted `section` options in place when Bylaw changes to or
-   * from `"2018"`, clearing a non-`-T#` choice with an inline hint.
+   * Rebuilds the mounted `section` options in place within `scope` when Bylaw
+   * changes to or from `"2018"`, clearing a non-`-T#` choice with a hint.
+   *
+   * @param {{prefix: string, leaf: string, fields: !Array<!Object>}} scope Sibling scope.
    */
-  function syncBylawSection() {
-    var sec = (S.form?.fields || []).find((f) => f.enabled !== false && f.id === "section");
-    if (!sec || !Rules.bylaw2018Sections(sec.options).length) return;
-    var opts = effectiveOptions(sec, "section");
-    var cur = String(P.getVal("section") || "");
+  function syncBylawSection(scope) {
+    var secPath = scope.prefix + "section";
+    var sec = scope.fields.find((f) => f.enabled !== false && f.id === "section");
+    if (!sec || !Rules.bylaw2018Sections(sec.options).length) {
+      clearBylawErrors(scope, false);
+      return;
+    }
+    var opts = effectiveOptions(sec, secPath);
+    var cur = String(P.getVal(secPath) || "");
     var cleared = !!(cur && !opts.some((o) => String(o.value) === cur));
-    if (cleared) P.setVal("section", "");
-    clearBylawErrors(cleared);
-    var wrap = P.root.querySelector('.field[data-path="section"]');
-    if (wrap) repaintSectionControl(wrap, sec, opts, cleared);
+    if (cleared) P.setVal(secPath, "");
+    clearBylawErrors(scope, cleared);
+    var wrap = Array.from(P.root.querySelectorAll(".field[data-path]")).find(
+      (el) => el.dataset.path === secPath,
+    );
+    if (wrap) repaintSectionControl(wrap, sec, { path: secPath, opts, cleared });
   }
 
   /**
@@ -123,7 +154,8 @@
       delete S.errors[path];
       P.paintError(path);
     }
-    if (path === "curriculum") syncBylawSection();
+    var scope = pathScope(path);
+    if (scope.leaf === "curriculum") syncBylawSection(scope);
     P.saveDraft();
   }
 

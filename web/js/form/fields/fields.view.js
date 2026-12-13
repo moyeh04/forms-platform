@@ -195,7 +195,8 @@
   }
 
   /**
-   * Checks Bylaw 2018 cross-field constraints for one blurred top-level field.
+   * Checks Bylaw 2018 cross-field constraints for one blurred top-level or
+   * teammate field against its sibling `curriculum` answer.
    *
    * @param {!Object} field The question.
    * @param {string} path The path of the answer.
@@ -203,7 +204,12 @@
    * @return {string} Error code, or '' when allowed.
    */
   function bylawFieldError(field, path, value) {
-    if (!value || path !== field.id || !Rules.isBylaw2018(S.data.curriculum)) return "";
+    var dot = path.lastIndexOf(".");
+    var prefix = dot === -1 ? "" : path.slice(0, dot + 1);
+    var leaf = dot === -1 ? path : path.slice(dot + 1);
+    if (!value || leaf !== field.id || !Rules.isBylaw2018(P.getVal(prefix + "curriculum"))) {
+      return "";
+    }
     if (
       field.role === "code" &&
       Rules.codeLength(field) === Rules.codeLength({}) &&

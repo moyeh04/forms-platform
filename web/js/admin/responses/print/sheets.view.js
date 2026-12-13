@@ -14,6 +14,9 @@
   var REVOKE_AFTER_MS = 2000;
   /** Leading spreadsheet formula triggers (including leading whitespace or tab/CR). */
   var CSV_FORMULA = /^\s*[=+\-@]|^[\t\r]/;
+  /** Control characters stripped before CSV formula checks (keeps TAB, LF, CR). */
+  // oxlint-disable-next-line no-control-regex -- strips control chars before formula check
+  var CSV_CTRL = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
 
   /**
    * Draws a safe external link styled as a button, or null if URL is unsafe.
@@ -139,7 +142,7 @@
    * @return {string} Quoted, neutralized CSV cell.
    */
   function csvCell(v) {
-    var s = String(v ?? "");
+    var s = String(v ?? "").replace(CSV_CTRL, "");
     if (CSV_FORMULA.test(s)) s = "'" + s;
     return '"' + s.replace(/"/g, '""') + '"';
   }

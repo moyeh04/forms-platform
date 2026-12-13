@@ -102,6 +102,7 @@
    * @param {!Error} e Why it was refused.
    */
   function refused(e) {
+    ui.closeAllDialogs?.();
     stopCountdown(true);
     V.clearSession();
     var endMs = ui.lockEnd(e);
@@ -250,12 +251,14 @@
     var el;
     ui.clear(root);
     if (S.error) {
+      ui.closeAllDialogs?.();
       var closed = V.closedView(S.error);
       root.appendChild(closed);
       bindCountdown(closed.querySelector("p"));
       return;
     }
     if (S.askKey) {
+      ui.closeAllDialogs?.();
       root.appendChild(V.keyView());
       bindCountdown(document.getElementById("access-key-err"));
       el = document.getElementById("access-key");

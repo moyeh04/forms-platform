@@ -138,4 +138,50 @@ test("Submission: enforces Bylaw 2018 -T# section and 418-420 code without false
     }).ok,
     true,
   );
+
+  // Teammate Bylaw 2018 enforcement (even when leader is Bylaw 2020).
+  const withMembers = {
+    fields: [
+      ...form.fields,
+      {
+        id: "members",
+        type: "members",
+        role: "members",
+        min: 0,
+        max: 3,
+        fields: [
+          { id: "code", type: "code", role: "code", required: true, length: 7 },
+          {
+            id: "section",
+            type: "select",
+            required: true,
+            options: ["4C-TH1", "4C-T1"].map((v) => ({ value: v, label: { en: v, ar: v } })),
+          },
+          {
+            id: "curriculum",
+            type: "select",
+            required: true,
+            options: ["2018", "2020"].map((v) => ({ value: v, label: { en: v, ar: v } })),
+          },
+        ],
+      },
+    ],
+  };
+  const badMate = R.validateSubmission(withMembers, {
+    leader_code: "4230999",
+    section: "4C-TH1",
+    curriculum: "2020",
+    members: [{ code: "4230888", section: "4C-TH1", curriculum: "2018" }],
+  });
+  assert.equal(badMate.ok, false);
+  assert.equal(badMate.errors.members.nested["0.code"].error, "bylaw_2018_code");
+  assert.equal(badMate.errors.members.nested["0.section"].error, "bylaw_2018_section");
+
+  const okMate = R.validateSubmission(withMembers, {
+    leader_code: "4230999",
+    section: "4C-TH1",
+    curriculum: "2020",
+    members: [{ code: "4190888", section: "4C-T1", curriculum: "2018" }],
+  });
+  assert.equal(okMate.ok, true);
 });

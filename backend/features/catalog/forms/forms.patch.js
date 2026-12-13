@@ -107,10 +107,12 @@ var FormsPatch = (function () {
    * @param {!Object} form The form.
    * @param {!Object} patch The settings to change.
    * @param {*} base The `updatedAt` of the copy the page was showing.
+   * @param {?function(!Object)=} beforeApply Optional in-lock check on the fresh form.
    * @return {!Object} The saved form.
    * @throws {ApiError} `stale` when the form was saved since `base`.
    */
-  function applyFormPatch_(form, patch, base) {
+  function applyFormPatch_(form, patch, base, beforeApply) {
+    if (beforeApply) beforeApply(form);
     if (base && String(base) !== form.updatedAt) {
       AE.fail(
         "stale",
@@ -144,14 +146,16 @@ var FormsPatch = (function () {
    * @param {string} id The id of the form.
    * @param {!Object} patch The settings to change.
    * @param {*} base The `updatedAt` of the copy the page was showing.
+   * @param {?function(!Object)=} beforeApply Optional in-lock check on the fresh form.
    * @return {!Object} The saved form.
    */
-  function updateForm(id, patch, base) {
+  function updateForm(id, patch, base, beforeApply) {
     return Lock.withLock(() =>
       applyFormPatch_(
         TemplateFields.normalizeReservationMembers(FormsRepository.requireForm(id)),
         patch,
         base,
+        beforeApply,
       ),
     );
   }

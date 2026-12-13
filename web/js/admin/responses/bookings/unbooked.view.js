@@ -48,19 +48,24 @@
    * @return {!Element} Phone cell content.
    */
   function phoneItem(phone) {
-    if (!phone) return h("span", { class: "muted-note" }, "-");
+    var text = phone == null ? "" : String(phone).trim();
+    if (!text) return h("span", { class: "muted-note" }, "-");
+    var dial = text.replace(/[^\d+]/g, "");
+    var node = dial
+      ? h("a", { class: "mono tel", href: "tel:" + dial }, text)
+      : h("span", { class: "mono tel" }, text);
     return h(
       "span",
       { class: "unbooked-phone" },
-      h("a", { class: "mono tel", href: "tel:" + phone }, phone),
+      node,
       ui.copyButton({
-        value: phone,
+        value: text,
         label: "Copy",
         toast: "Phone copied",
         name: "copy-phone",
         cls: "btn btn-quiet sm copy-inline",
         iconSize: COPY_ICON,
-        ariaLabel: "Copy phone " + phone,
+        ariaLabel: "Copy phone " + text,
       }),
     );
   }

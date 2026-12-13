@@ -93,7 +93,7 @@ var KeyBookingAdmin = (function () {
   function parentKeyOf_(source, p) {
     var ks = KeysService;
     var key = p.keySeal ? ks.unsealKey(source, p.id, p.keySeal) : "";
-    return key && (!p.keyHash || ks.keyHash(source, key) === p.keyHash) ? key : "";
+    return key && p.keyHash && ks.keyHash(source, key) === p.keyHash ? key : "";
   }
 
   /**
@@ -118,44 +118,46 @@ var KeyBookingAdmin = (function () {
    * @param {!Object} form Reservation form.
    * @param {string} parentRef Parent registration ref.
    * @param {*} slot Requested `{day, time}` slot.
-   * @return {{r: !Object, view: !Object, k: !Object, behind: !Object}} Saved record.
+   * @return {{form: !Object, r: !Object, view: !Object, k: !Object, behind: !Object}} Saved record.
    */
   function saveTeamBooking_(form, parentRef, slot) {
+    if (!parentRef) AE.fail("parent_not_found", "That team registration does not exist.");
     var [rr, rs, ks, kb] = [ResponsesRepository, ResponsesService, KeysService, KeyBookingService];
     return Lock.withLock(function () {
-      var source = kb.requireKeyBookingSource(form);
+      var cur = TemplateFields.normalizeReservationMembers(FormsRepository.requireForm(form.id));
+      var source = kb.requireKeyBookingSource(cur);
       var parent = rr.readResponses(source).find((p) => p.ref === parentRef);
       if (!parent) AE.fail("parent_not_found", "That team registration does not exist.");
-      var live = rr.readResponses(form);
-      var codeFd = R.fieldByRole(form, "code");
+      var live = rr.readResponses(cur);
+      var codeFd = R.fieldByRole(cur, "code");
       var taken =
         KeyBookingSeries.hasSourceBooking(live, { form: source.id, ref: parent.ref }) ||
         live.some((b) => kb.bookingMatchesParent(b, source, parent, codeFd));
       if (taken) AE.fail("already_booked", "That team already has a booking.");
-      var data = kb.bookingData(form, source, parent, slot);
+      var data = kb.bookingData(cur, source, parent, slot);
       data._source = { form: source.id, ref: parent.ref };
-      checkLimits_(form, data, live);
+      checkLimits_(cur, data, live);
       var pKey = parentKeyOf_(source, parent);
-      var k = pKey ? ks.bookingKey(form, live, pKey) : ks.issueKey(form, live);
+      var k = pKey ? ks.bookingKey(cur, live, pKey) : ks.issueKey(cur, live);
       var id = Crypto.uuid();
-      var r = rs.applyDerived(form, {
+      var r = rs.applyDerived(cur, {
         id: id,
-        ref: rs.nextRef(form),
+        ref: rs.nextRef(cur),
         created: Time.nowIso(),
         status: SubmissionStatus.NEW,
-        review: ResponsesReview.defaultReview(form),
+        review: ResponsesReview.defaultReview(cur),
         data: data,
         keyHash: k.hash,
-        keyExpires: ks.keyExpiry(form),
+        keyExpires: ks.keyExpiry(cur),
         deleted: false,
-        keySeal: ks.sealKey(form, id, k.key),
+        keySeal: ks.sealKey(cur, id, k.key),
       });
-      rr.saveResponse(form, r);
-      var mf = R.fieldByRole(form, "members");
-      var behind = kb.resolvedBooking(form, source, r, parent);
+      rr.saveResponse(cur, r);
+      var mf = R.fieldByRole(cur, "members");
+      var behind = kb.resolvedBooking(cur, source, r, parent);
       var view = rs.adminView(r);
-      overlayBooking_(form, view, behind, !(mf && mf.enabled !== false));
-      return { r: r, view: view, k: k, behind: behind };
+      overlayBooking_(cur, view, behind, !(mf && mf.enabled !== false));
+      return { form: cur, r: r, view: view, k: k, behind: behind };
     });
   }
 
@@ -170,25 +172,26 @@ var KeyBookingAdmin = (function () {
   function bookForTeam_(form, req) {
     var rn = ResponsesNotify;
     var saved = saveTeamBooking_(form, String(req.parentRef || "").trim(), req.slot);
+    var cur = saved.form;
     var emailed = false;
     if (req.sendEmail) {
-      var mailForm = Object.assign({}, form, {
+      var mailForm = Object.assign({}, cur, {
         notifications: { confirmEmail: true, alertEmail: "" },
       });
       var mailData = Object.assign({}, saved.r.data);
-      var ef = R.fieldByRole(form, "email");
+      var ef = R.fieldByRole(cur, "email");
       if (ef && saved.behind.email) mailData[ef.id] = saved.behind.email;
       emailed = rn.sendConfirmation(
         mailForm,
         {
           ref: saved.r.ref,
-          key: form.editKey && form.editKey.enabled ? saved.k.key : "",
+          key: cur.editKey && cur.editKey.enabled ? saved.k.key : "",
           keyExpires: saved.r.keyExpires,
         },
         mailData,
       );
     }
-    rn.afterChange(form);
+    rn.afterChange(cur);
     return { submission: saved.view, ref: saved.r.ref, emailed: emailed };
   }
 

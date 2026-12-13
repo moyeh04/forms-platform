@@ -16,6 +16,10 @@
   /** Maximum character length of a custom form category. */
   var MAX_CATEGORY_LENGTH = 48;
 
+  /** ASCII control characters stripped from category names. */
+  // oxlint-disable-next-line no-control-regex -- strips control chars from category names
+  var CTRL_RE = /[\x00-\x1F\x7F]/g;
+
   /**
    * A term that names its season and the year its academic year starts,
    * such as "Spring 2027", or the academic year, such as "Spring
@@ -141,7 +145,12 @@
    * @return {string} Normalized category, or '' when empty.
    */
   function normalizeCategory(value) {
-    return text(value).replace(/\s+/g, " ").slice(0, MAX_CATEGORY_LENGTH).trim();
+    return text(value)
+      .replace(CTRL_RE, "")
+      .replace(/\s+/g, " ")
+      .trim()
+      .slice(0, MAX_CATEGORY_LENGTH)
+      .trim();
   }
 
   var api = {

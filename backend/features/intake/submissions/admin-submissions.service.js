@@ -121,7 +121,13 @@ var AdminSubmissionsService = (function () {
       nextData = v.data;
       if (r.data && r.data._source) nextData._source = r.data._source;
       if (r.data && r.data._manual && !nextData._source) nextData._manual = true;
-      if (r.data && r.data._sizeAccepted) nextData._sizeAccepted = r.data._sizeAccepted;
+      if (
+        r.data &&
+        r.data._sizeAccepted &&
+        R.membersOf(vform, nextData).length >= R.membersOf(vform, r.data).length
+      ) {
+        nextData._sizeAccepted = r.data._sizeAccepted;
+      }
     }
     var keyBooking = !!(
       (nextData._source && nextData._source.ref) ||

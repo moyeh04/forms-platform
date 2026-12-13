@@ -44,7 +44,7 @@ var SheetViewsLayout = (function () {
    */
   function paintHeader_(sh, headers) {
     sh.getRange(1, 1, 1, headers.length)
-      .setValues([headers])
+      .setValues([headers.map(Table.safeCell)])
       .setBackground(SheetStyle.PALETTE.ink)
       .setFontColor(SheetStyle.PALETTE.onInk)
       .setFontWeight("bold")

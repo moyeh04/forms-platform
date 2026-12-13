@@ -23,6 +23,7 @@ test("Category: trims, squashes whitespace, and caps length at 48 characters", (
   assert.equal(read.normalizeCategory(""), "");
   assert.equal(read.normalizeCategory(null), "");
   assert.equal(read.normalizeCategory("   Database   Systems  "), "Database Systems");
+  assert.equal(read.normalizeCategory("\x01\x00Database\x7f\tLabs\n"), "DatabaseLabs");
   const long = "A".repeat(read.MAX_CATEGORY_LENGTH + 15);
   assert.equal(read.normalizeCategory(long).length, read.MAX_CATEGORY_LENGTH);
 });

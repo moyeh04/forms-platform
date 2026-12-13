@@ -50,8 +50,13 @@ var TeamsService = (function () {
       var r = ResponsesRepository.readResponses(form).find((x) => x.id === id);
       if (!r) ApiError.fail("submission_not_found", "That submission does not exist.");
       r.data = r.data || {};
-      if (accepted) r.data._sizeAccepted = { by: String(actor || "admin"), at: Time.nowIso() };
-      else delete r.data._sizeAccepted;
+      if (accepted) {
+        var alert = Rules.sizeAlertOf(Rules.sizeAlerts(form), Rules.membersOf(form, r.data).length);
+        if (!alert) ApiError.fail("invalid", "This team does not have a small-team alert.");
+        r.data._sizeAccepted = { by: String(actor || "admin"), at: Time.nowIso() };
+      } else {
+        delete r.data._sizeAccepted;
+      }
       ResponsesRepository.saveResponse(form, r);
       return Rules.readSizeAccepted(r.data);
     });

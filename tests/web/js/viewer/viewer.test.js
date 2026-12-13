@@ -512,10 +512,16 @@ test(
     const p = helpers(dom.window);
     assert.equal(p.$("h1").textContent, "Projects");
 
-    // Revoking the link and clicking Refresh must evict cached state and render closedView.
+    // Revoking the link closes open dialogs, evicts cached state, and renders closedView.
+    dom.window.App.ui.dialog({
+      title: "Open dialog",
+      body: dom.window.App.ui.h("p", null, "Sensitive overlay"),
+    });
+    assert.ok(p.$("dialog.dialog[open]"), "dialog is open before revocation");
     w.admin({ action: "admin.clients.update", id: made.client.id, patch: { active: false } });
     p.click('[name="refresh"]');
     await settle(8);
+    assert.equal(p.$("dialog.dialog[open]"), null, "revocation closes open dialogs");
     assert.equal(dom.window.App.viewer.state.data, null);
     assert.equal(dom.window.App.viewer.state.me, null);
     assert.deepEqual(Object.keys(dom.window.App.viewer.state.allData), []);

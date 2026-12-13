@@ -465,10 +465,39 @@ test(
     p.type('[name="leader_code"]', "4190123");
     p.fire(p.$('[name="leader_code"]'), "blur");
     assert.equal(p.$('[data-path="leader_code"] .error').textContent, "");
+
+    // Teammate Bylaw 2018 live filtering, blur validation, and stale error clearing.
+    p.clickText("English");
+    await settle(2);
     p.submitForm();
     await settle();
     p.submitForm();
     await settle();
+    p.click('input[name="team_size"][value="2"]');
+    await settle(2);
+    p.pick("members.0.section", "4C-TH1");
+    p.pick("members.0.curriculum", "2018");
+    await settle(2);
+    const mateOpts = [...p.$('select[name="members.0.section"]').options]
+      .map((o) => o.value)
+      .filter(Boolean);
+    assert.deepEqual(mateOpts, ["4C-T1", "4C-T2"], "teammate section filters to -T#");
+    assert.equal(p.$('select[name="members.0.section"]').value, "");
+    p.type('[name="members.0.code"]', "4230777");
+    p.fire(p.$('[name="members.0.code"]'), "blur");
+    assert.ok(
+      p.$('[data-path="members.0.code"] .error').textContent.includes("418, 419, or 420"),
+      "teammate code validated on blur for Bylaw 2018",
+    );
+    p.pick("members.0.curriculum", "2020");
+    await settle(2);
+    assert.equal(
+      p.$('[data-path="members.0.code"] .error').textContent,
+      "",
+      "switching teammate curriculum off 2018 clears stale bylaw_2018_code error",
+    );
+    p.click('input[name="team_size"][value="1"]');
+    await settle(2);
     p.submitForm();
     await settle();
     p.submitForm();
@@ -476,5 +505,28 @@ test(
     p.submitForm();
     await settle(10);
     assert.ok(p.$(".ticket"), "valid Bylaw 2018 registration completes with ticket");
+
+    // Stale bylaw_2018_code clears even when section list has zero -T# options.
+    const wNoT = boot("team_registration");
+    wNoT.admin({
+      action: "admin.lists.set",
+      key: "sections",
+      values: ["4C-TH1", "4C-TH2"],
+    });
+    const p2 = await open(wNoT);
+    await fillAbout(p2, "4230999");
+    p2.submitForm();
+    await settle();
+    p2.pick("major", "حاسبات");
+    p2.pick("level", "صفر / الأولى");
+    p2.pick("section", "4C-TH1");
+    p2.pick("curriculum", "2018");
+    p2.win.App.formPage.S.errors.leader_code = { error: "bylaw_2018_code" };
+    p2.pick("curriculum", "2020");
+    assert.equal(
+      p2.win.App.formPage.S.errors.leader_code,
+      undefined,
+      "bylaw_2018_code clears even when section lacks -T# options",
+    );
   },
 );

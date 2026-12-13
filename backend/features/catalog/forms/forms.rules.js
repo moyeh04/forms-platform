@@ -169,8 +169,9 @@ var FormsRules = (function () {
     });
     return raw.map(function (c) {
       if (!c || typeof c !== "object") return c;
-      var id = String(c.id || "").trim() || criterionSlug_(c.name, used);
-      return { id: id, name: String(c.name || "").trim(), scope: c.scope, max: c.max };
+      var name = R.cleanMarkName(c.name);
+      var id = String(c.id || "").trim() || criterionSlug_(name, used);
+      return { id: id, name: name, scope: c.scope, max: c.max };
     });
   }
 

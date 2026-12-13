@@ -86,6 +86,22 @@ test("Rules booking marks: marksConfigProblem enforces bounds, uniqueness, scope
   assert.equal(
     Rules.marksConfigProblem({
       enabled: true,
+      criteria: [{ id: "a", name: "\x01\x02\x7f", scope: MarkScope.TEAM, max: 5 }],
+    }),
+    "bad_name",
+  );
+  assert.equal(
+    Rules.marksConfig(
+      reservationForm({
+        enabled: true,
+        criteria: [{ id: "a", name: "\x01Demo\x7f", scope: MarkScope.TEAM, max: 5 }],
+      }),
+    ).criteria[0].name,
+    "Demo",
+  );
+  assert.equal(
+    Rules.marksConfigProblem({
+      enabled: true,
       criteria: [{ id: "a", name: "Demo", scope: "other", max: 5 }],
     }),
     "bad_scope",
