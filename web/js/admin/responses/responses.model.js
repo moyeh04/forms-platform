@@ -72,12 +72,15 @@
    * @return {string} Normalized search text.
    */
   function haystack(form, s) {
-    var members = Rules.membersOf(form, s.data)
+    var people = Array.isArray(s.teamMembers) ? s.teamMembers : Rules.membersOf(form, s.data);
+    var members = people
       .map(function (m) {
         return m.name + " " + m.code + " " + m.phone;
       })
       .join(" ");
-    return normalizeSearch([s.ref, s.email, s.name, s.code, s.phone, s.title, members].join(" "));
+    return normalizeSearch(
+      [s.ref, s.parentRef, s.email, s.name, s.code, s.phone, s.title, members].join(" "),
+    );
   }
 
   /**
@@ -176,8 +179,8 @@
     });
     return groups.filter(function (g) {
       g.rows.sort(function (a, b) {
-        var ia = g.times.indexOf(a.data.slot.time);
-        var ib = g.times.indexOf(b.data.slot.time);
+        var ia = g.times.indexOf(a.data?.slot?.time || "");
+        var ib = g.times.indexOf(b.data?.slot?.time || "");
         return (ia < 0 ? Infinity : ia) - (ib < 0 ? Infinity : ib);
       });
       return g.rows.length;
@@ -209,8 +212,14 @@
    */
   function membersCell(form, s) {
     if (form.type !== FormType.RESERVATION) return s.members;
-    if (Rules.fieldByRole(form, "members").enabled === false) return "";
-    return (s.data.members || [])
+    var mf = Rules.fieldByRole(form, "members");
+    if (mf && mf.enabled === false) return "";
+    var list = s.data.members?.length
+      ? s.data.members
+      : (s.teamMembers || []).filter(function (m) {
+          return !m.leader;
+        });
+    return list
       .map(function (member) {
         return member.name + " (" + member.code + ")";
       })

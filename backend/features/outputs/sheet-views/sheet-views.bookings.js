@@ -67,20 +67,24 @@ var SheetViewsBookings = (function () {
   }
 
   /**
-   * Makes the row of one booking, with the day cell left for the label.
+   * Makes the row of one booking using live parent registration fields and
+   * Drive link when available, with the day cell left for the label.
    *
-   * @param {!Object} form The form.
    * @param {!Object} p The slot of the booking, from `SlotsRules.slotParts`.
    * @param {!Object} r The booking.
-   * @param {boolean} withMembers Whether the view has a teammates column.
+   * @param {{withMembers: boolean, teamOf: function(!Object): !Object}} opts
+   *     Teammate toggle and parent-team resolver.
    * @return {!Array<*>} The row.
    */
-  function bookingRow_(form, p, r, withMembers) {
+  function bookingRow_(p, r, opts) {
+    var behind = opts.teamOf(r);
     var timeLabel = Rules.formatSlotLabel(p.day, p.time);
-    var row = ["", timeLabel, r.name, r.code, r.phone, r.title];
-    if (withMembers) {
+    var title = behind.title || r.title || "";
+    var project = behind.link ? SheetViewsLayout.hyperlink(behind.link, title || "Link") : title;
+    var row = ["", timeLabel, behind.name, behind.code, behind.phone, project];
+    if (opts.withMembers) {
       row.push(
-        (r.data.members || [])
+        behind.teammates
           .map(function (member) {
             return member.name;
           })
@@ -96,11 +100,12 @@ var SheetViewsBookings = (function () {
    *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} rows The bookings in order.
-   * @param {boolean} withMembers Whether the view has a teammates column.
+   * @param {{withMembers: boolean, teamOf: function(!Object): !Object}} opts
+   *     Teammate toggle and parent-team resolver.
    * @return {{values: !Array<!Array<*>>, shades: !Array<!Array<string>>,
    *     blocks: !Array<!Object>}} The rows, tints and blocks.
    */
-  function dayRows_(form, rows, withMembers) {
+  function dayRows_(form, rows, opts) {
     var out = { values: [], shades: [], blocks: [] };
     var current = null;
     rows.forEach(function (r) {
@@ -118,10 +123,10 @@ var SheetViewsBookings = (function () {
       var tint = current.style.shades[current.length % 2];
       var dayLabel = current.length === 0 ? current.label : "";
       current.length++;
-      var vals = bookingRow_(form, p, r, withMembers);
+      var vals = bookingRow_(p, r, opts);
       vals[0] = dayLabel;
       out.values.push(vals);
-      var row = Array.from({ length: WIDTHS_.length + (withMembers ? 1 : 0) }, () => tint);
+      var row = Array.from({ length: WIDTHS_.length + (opts.withMembers ? 1 : 0) }, () => tint);
       row[0] = current.style.solid;
       out.shades.push(row);
     });
@@ -134,8 +139,9 @@ var SheetViewsBookings = (function () {
    * @param {!SpreadsheetApp.Sheet} sh The tab.
    * @param {{values: !Array<!Array<*>>, shades: !Array<!Array<string>>,
    *     blocks: !Array<!Object>}} rows The rows of `dayRows_`.
+   * @param {number} cols Total number of columns in the view.
    */
-  function writeDays_(sh, rows) {
+  function writeDays_(sh, rows, cols) {
     var first = SheetViewsLayout.FIRST_ROW;
     var n = rows.values.length;
     SheetViewsLayout.writeRows(sh, rows.values, rows.shades);
@@ -145,11 +151,7 @@ var SheetViewsBookings = (function () {
     SheetViewsLayout.styleLabelColumn(sh, { row: first, col: 1, rows: n });
     sh.setRowHeights(first, n, ROW_PX_);
     SheetViewsLayout.mergeBlocks(sh, 1, rows.blocks);
-    SheetViewsLayout.frameBlocks(
-      sh,
-      { cols: WIDTHS_.length, first: first, last: n + 1 },
-      rows.blocks,
-    );
+    SheetViewsLayout.frameBlocks(sh, { cols: cols, first: first, last: n + 1 }, rows.blocks);
   }
 
   /**
@@ -168,10 +170,11 @@ var SheetViewsBookings = (function () {
     SheetViewsLayout.setWidths(sh, WIDTHS_.concat(withMembers ? [TEAMMATES_PX_] : []));
     var rows = bookings_(form);
     if (!rows.length) {
-      SheetViewsLayout.emptyView(sh, WIDTHS_.length, "No bookings yet.");
+      SheetViewsLayout.emptyView(sh, headers.length, "No bookings yet.");
       return;
     }
-    writeDays_(sh, dayRows_(form, rows, withMembers));
+    var opts = { withMembers: withMembers, teamOf: KeyBookingService.bookingTeams(form) };
+    writeDays_(sh, dayRows_(form, rows, opts), headers.length);
   }
 
   return { build };
