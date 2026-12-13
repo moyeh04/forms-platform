@@ -51,7 +51,7 @@
         "button",
         {
           type: "button",
-          class: "tt-preset",
+          class: "toggle-chip sm",
           name: "shift-" + p.id,
           "aria-pressed": active ? "true" : "false",
           onclick: function () {

@@ -55,7 +55,7 @@
         "div",
         { class: "tt-past-head" },
         h("strong", null, d.label),
-        h("span", { class: "tt-badge is-past" }, live ? "Overnight (read only)" : "Past"),
+        h("span", { class: "badge badge--gold" }, live ? "Overnight (read only)" : "Past"),
         h("span", { class: "muted-note" }, meta),
         toggle,
       ),

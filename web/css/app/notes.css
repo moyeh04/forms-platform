@@ -12,10 +12,6 @@
 .input.is-latin {
   direction: ltr;
 }
-:lang(ar) .select,
-[dir="rtl"] .select {
-  background-position: left 4px center;
-}
 :lang(ar) .help,
 :lang(ar) em {
   font-style: normal;
@@ -30,6 +26,49 @@
 .label .opt {
   font-weight: 400;
   color: var(--mute);
+}
+
+/* Small lists become chips (student form only). */
+.chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.chip {
+  position: relative;
+}
+.chip input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.chip span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 4px 18px;
+  border: 1.5px solid var(--field-line);
+  border-radius: var(--radius-pill);
+  background: transparent;
+  font-size: var(--fs-input);
+  transition:
+    background 0.12s,
+    border-color 0.12s;
+}
+.chip input:checked + span {
+  background: var(--sea);
+  border-color: var(--sea);
+  color: var(--on-sea);
+  font-weight: 700;
+}
+.chip input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
 }
 .chip input:disabled + span {
   opacity: 0.45;
@@ -148,27 +187,7 @@ ul.plain li {
   }
 }
 
-/* A note tied to a chosen team size: a soft callout that slides in under the size chips. */
-.size-notice {
-  display: flex;
-  gap: 10px;
-  align-items: flex-start;
-  margin: 12px 0 0;
-  padding: 10px 14px;
-  border: 1.5px solid var(--sea);
-  border-inline-start-width: 5px;
-  border-radius: var(--radius-sm);
-  background: var(--tint-a);
-  color: var(--ink);
-  font-size: var(--fs-label);
-  font-weight: 700;
-  line-height: 1.5;
-  animation: hint-in 0.2s ease-out;
-}
-.size-notice .icon {
-  color: var(--sea);
-  margin-top: 1px;
-}
+/* Inline size note under the summary. */
 .size-notice-inline {
   display: block;
   margin-top: 4px;
@@ -240,17 +259,14 @@ ul.plain li {
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  min-height: 40px;
-}
-.handover {
-  margin-top: 14px;
-}
-.handover .field:last-child {
-  margin-bottom: 0;
+  min-height: 44px;
 }
 @media (max-width: 600px) {
   .transfer-actions .btn {
     flex: 1 1 auto;
+  }
+  .member .btn {
+    min-height: 44px;
   }
 }
 

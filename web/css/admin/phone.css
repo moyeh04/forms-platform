@@ -72,8 +72,8 @@
   .team-card .mini td.tel a {
     display: inline-flex;
     align-items: center;
-    min-height: 32px;
-    padding: 0 10px;
+    min-height: 44px;
+    padding: 0 12px;
     border: 1.5px solid var(--line);
     border-radius: var(--radius-pill);
     color: var(--ink);
@@ -84,86 +84,27 @@
   .block-meta {
     white-space: normal;
   }
-  .page-head h2 {
-    flex-basis: 100%;
-    font-size: 1.45rem;
-  }
-  .page-head .btn {
-    flex: 1 1 auto;
-    justify-content: center;
-  }
-  .page-head .more {
-    flex: 1 1 auto;
-  }
-  .page-head .more > summary {
-    width: 100%;
-  }
-  .page-head .status-pick {
-    flex: 1 1 100%;
-  }
-  .page-head .status-pick .select {
-    flex: 1;
-  }
-  .stats {
-    gap: 6px;
-  }
   .admin-bar {
-    gap: 10px;
+    gap: 8px 10px;
+    padding: 8px 0 12px;
+    margin-bottom: 14px;
   }
   .admin-bar h1 {
     flex: 1 1 auto;
     font-size: 1.3rem;
   }
-  .admin-nav {
-    order: 3;
-    width: 100%;
-  }
-  .admin-nav a {
-    flex: 1;
-    text-align: center;
-  }
   .admin-bar .btn-text {
     display: none;
   }
-  .card-actions {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
+  .page-head-main {
+    flex: 1 1 180px;
   }
-  .card-actions > .btn,
-  .card-actions .more > summary {
+  .page-head-tools {
     width: 100%;
-    justify-content: center;
+    margin-inline-start: 0;
   }
-  .card-actions > .btn-primary,
-  .card-actions .more[open] {
-    grid-column: 1 / -1;
-  }
-  .more-menu {
-    position: static;
-    margin-top: 6px;
-    min-width: 0;
-    box-shadow: none;
-  }
-  .panel-head {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    gap: 2px 12px;
-    padding: 12px 14px;
-  }
-  .panel-head::after {
-    grid-column: 2;
-    grid-row: 1 / span 2;
-  }
-  .panel-sum {
-    grid-column: 1;
-  }
-  .panel.open .panel-sum {
-    display: none;
-  }
-  .panel-body {
-    padding: 4px 14px 14px;
-  }
-  .form-tabs a {
-    padding: 10px 9px;
+  .admin-bar .page-head-tools {
+    width: auto;
+    margin-inline-start: auto;
   }
 }

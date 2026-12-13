@@ -148,14 +148,14 @@
           "button",
           {
             type: "button",
-            class: "tt-preset",
+            class: "toggle-chip sm",
             name: btnName,
             "aria-pressed": Number(input.value) === mins ? "true" : "false",
             onclick: function () {
               input.value = String(mins);
               err.hidden = true;
               delete opts.t.inputErrors[opts.errKey];
-              bar.querySelectorAll(".tt-preset").forEach((b) => {
+              bar.querySelectorAll(".toggle-chip").forEach((b) => {
                 b.setAttribute("aria-pressed", b.name === btnName ? "true" : "false");
               });
               opts.onChange(mins);
