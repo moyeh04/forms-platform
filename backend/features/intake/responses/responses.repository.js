@@ -1,6 +1,7 @@
 /** The Responses tab of a form: reading and saving submissions. */
 
 var ResponsesRepository = (function () {
+  var [RM, SC, CC, CP] = [RequestMemo, SheetCache, Constants.CACHE, Constants.PROPS];
   var RESPONSE_COLS = Constants.RESPONSE_COLS;
   var SUBMISSION_STATUSES = Object.values(SubmissionStatus);
   var STR_COLS_ = (
@@ -23,12 +24,24 @@ var ResponsesRepository = (function () {
   };
 
   /**
-   * Opens the Responses tab of a form.
+   * Says whether a raw response row is live (not soft-deleted).
+   * @param {!Object} r Raw row.
+   * @return {boolean} True when not deleted.
+   */
+  function isLive_(r) {
+    return !Cell.readFlag(r.deleted, false);
+  }
+
+  /**
+   * Opens the Responses tab of a form, optionally ensuring headers first.
    * @param {!Object} form The form.
+   * @param {boolean=} prepare True to verify header columns before writing.
    * @return {?SpreadsheetApp.Sheet} The tab.
    */
-  function responsesSheet(form) {
-    return RequestMemo.openById(form.sheetId).getSheetByName("Responses");
+  function responsesSheet(form, prepare) {
+    var sh = RM.openById(form.sheetId).getSheetByName("Responses");
+    if (prepare) Table.ensureHeaders(sh, RESPONSE_COLS);
+    return sh;
   }
 
   /**
@@ -36,7 +49,7 @@ var ResponsesRepository = (function () {
    * @param {!Object} form The form.
    */
   function clearCache_(form) {
-    Object.keys(MEMO_).forEach((k) => RequestMemo.clearTable(MEMO_[k] + form.sheetId));
+    Object.keys(MEMO_).forEach((k) => RM.clearTable(MEMO_[k] + form.sheetId));
   }
 
   /**
@@ -45,7 +58,7 @@ var ResponsesRepository = (function () {
    * @return {!Array<!Object>} The raw rows by column name.
    */
   function rawRows_(form) {
-    return RequestMemo.getTable(MEMO_.raw + form.sheetId, () =>
+    return RM.getTable(MEMO_.raw + form.sheetId, () =>
       Table.readTable(responsesSheet(form), RESPONSE_COLS),
     );
   }
@@ -78,11 +91,9 @@ var ResponsesRepository = (function () {
    * @return {!Array<!Object>} The responses.
    */
   function readResponses(form, includeDeleted) {
-    var prefix = includeDeleted ? MEMO_.all : MEMO_.parsed;
-    return RequestMemo.getTable(prefix + form.sheetId, () => {
+    return RM.getTable((includeDeleted ? MEMO_.all : MEMO_.parsed) + form.sheetId, () => {
       var rows = rawRows_(form);
-      if (!includeDeleted) rows = rows.filter((r) => !Cell.readFlag(r.deleted, false));
-      return rows.map(rowToResponse_);
+      return (includeDeleted ? rows : rows.filter(isLive_)).map(rowToResponse_);
     });
   }
 
@@ -104,18 +115,19 @@ var ResponsesRepository = (function () {
    * @return {!Object<string, number>} The count by `day|time` key.
    */
   function readSlotCounts_(form) {
-    return RequestMemo.getTable(MEMO_.slots + form.sheetId, function () {
-      var cacheable = SheetCache.canCache() && form.type === FormType.RESERVATION && !!form.id;
-      var key = cacheable ? Constants.CACHE.SC_SLOTS_PREFIX + form.id : "";
-      var rev = cacheable ? SheetCache.readRevision(Constants.PROPS.REV_SLOTS) : "";
-      var cached = cacheable ? SheetCache.getVersioned(key, rev) : null;
+    return RM.getTable(MEMO_.slots + form.sheetId, function () {
+      var cacheable = SC.canCache() && form.type === FormType.RESERVATION && !!form.id;
+      var [key, rev] = cacheable
+        ? [CC.SC_SLOTS_PREFIX + form.id, SC.readRevision(CP.REV_SLOTS)]
+        : ["", ""];
+      var cached = cacheable ? SC.getVersioned(key, rev) : null;
       if (cached) return cached;
       var taken = Object.create(null);
       rawRows_(form).forEach((r) => {
-        var slot = !Cell.readFlag(r.deleted, false) && String(r.slot || "");
+        var slot = isLive_(r) && String(r.slot || "");
         if (slot) taken[slot] = (taken[slot] || 0) + 1;
       });
-      if (cacheable) SheetCache.putVersioned(key, Constants.PROPS.REV_SLOTS, rev, taken);
+      if (cacheable) SC.putVersioned(key, CP.REV_SLOTS, rev, taken);
       return taken;
     });
   }
@@ -127,7 +139,7 @@ var ResponsesRepository = (function () {
    */
   function readKeyedRows_(form) {
     return rawRows_(form)
-      .filter((r) => !Cell.readFlag(r.deleted, false) && !!r.keyHash)
+      .filter((r) => isLive_(r) && !!r.keyHash)
       .map((r) => ({
         _row: r._row,
         id: String(r.id),
@@ -146,8 +158,7 @@ var ResponsesRepository = (function () {
    * @return {?Object} The matched response, or null.
    */
   function findByKeyHash_(form, hash) {
-    var hit =
-      hash && rawRows_(form).find((r) => !Cell.readFlag(r.deleted, false) && r.keyHash === hash);
+    var hit = hash && rawRows_(form).find((r) => isLive_(r) && r.keyHash === hash);
     return hit ? rowToResponse_(hit) : null;
   }
 
@@ -174,16 +185,14 @@ var ResponsesRepository = (function () {
    */
   function saveResponse_(form, r) {
     r.updated = Time.nowIso();
-    var sh = responsesSheet(form);
-    Table.ensureHeaders(sh, RESPONSE_COLS);
-    if (r._row) Table.writeRow(sh, r._row, RESPONSE_COLS, responseToRow_(r));
-    else r._row = Table.appendPlain(sh, Table.rowValues(RESPONSE_COLS, responseToRow_(r)));
+    var [sh, row] = [responsesSheet(form, true), responseToRow_(r)];
+    if (r._row) Table.writeRow(sh, r._row, RESPONSE_COLS, row);
+    else r._row = Table.appendPlain(sh, Table.rowValues(RESPONSE_COLS, row));
     clearCache_(form);
     if (form.id) {
-      SheetCache.invalidate(Constants.CACHE.SC_STATS_PREFIX + form.id, Constants.PROPS.REV_STATS);
-      if (form.type === FormType.RESERVATION) {
-        SheetCache.invalidate(Constants.CACHE.SC_SLOTS_PREFIX + form.id, Constants.PROPS.REV_SLOTS);
-      }
+      SC.invalidate(CC.SC_STATS_PREFIX + form.id, CP.REV_STATS);
+      if (form.type === FormType.RESERVATION)
+        SC.invalidate(CC.SC_SLOTS_PREFIX + form.id, CP.REV_SLOTS);
     }
     return r;
   }
@@ -195,23 +204,18 @@ var ResponsesRepository = (function () {
    */
   function updateKeyExpiry_(form, updates) {
     if (!updates.length) return;
-    var byRow = Object.create(null);
+    var [byRow, existing] = [Object.create(null), Object.create(null)];
     var rowNums = updates.map((u) => ((byRow[u._row] = u.keyExpires), u._row));
-    var minRow = Math.min.apply(null, rowNums);
-    var maxRow = Math.max.apply(null, rowNums);
-    var existing = Object.create(null);
+    var [minRow, maxRow] = [Math.min.apply(null, rowNums), Math.max.apply(null, rowNums)];
     rawRows_(form).forEach((r) => (existing[r._row] = r));
-    var now = Time.nowIso();
-    var updatedCol = [];
-    var expiresCol = [];
+    var [now, updatedCol, expiresCol] = [Time.nowIso(), [], []];
     for (var row = minRow; row <= maxRow; row++) {
       var cur = existing[row] || {};
       var hit = byRow[row] !== undefined;
       updatedCol.push([hit ? now : cur.updated || ""]);
       expiresCol.push([hit ? byRow[row] : cur.keyExpires || ""]);
     }
-    var sh = responsesSheet(form);
-    Table.ensureHeaders(sh, RESPONSE_COLS);
+    var sh = responsesSheet(form, true);
     sh.getRange(minRow, COL_.updated, updatedCol.length, 1).setValues(updatedCol);
     sh.getRange(minRow, COL_.keyExpires, expiresCol.length, 1).setValues(expiresCol);
     clearCache_(form);
@@ -225,13 +229,9 @@ var ResponsesRepository = (function () {
    * @param {string} value Cell value.
    */
   function writeCell_(form, row, col, value) {
-    var sh = responsesSheet(form);
-    Table.ensureHeaders(sh, RESPONSE_COLS);
-    sh.getRange(row, col).setValue(Table.safeCell(value));
+    responsesSheet(form, true).getRange(row, col).setValue(Table.safeCell(value));
     clearCache_(form);
-    if (form.id) {
-      SheetCache.invalidate(Constants.CACHE.SC_STATS_PREFIX + form.id, Constants.PROPS.REV_STATS);
-    }
+    if (form.id) SC.invalidate(CC.SC_STATS_PREFIX + form.id, CP.REV_STATS);
   }
 
   /**
@@ -260,8 +260,7 @@ var ResponsesRepository = (function () {
    */
   function writeTeamNumbers_(form, stored) {
     if (!stored.length) return;
-    var sh = responsesSheet(form);
-    Table.ensureHeaders(sh, RESPONSE_COLS);
+    var sh = responsesSheet(form, true);
     var col = sh.getRange(2, COL_.number, sh.getLastRow() - 1, 1);
     var values = col.getValues();
     stored.forEach((r) => (values[r._row - 2][0] = String(r.number)));
@@ -275,7 +274,7 @@ var ResponsesRepository = (function () {
    * @return {number} Total stored rows.
    */
   function rowCount_(form) {
-    var cached = RequestMemo.tableLength(MEMO_.raw + form.sheetId);
+    var cached = RM.tableLength(MEMO_.raw + form.sheetId);
     return cached >= 0 ? cached : Math.max(0, responsesSheet(form).getLastRow() - 1);
   }
 

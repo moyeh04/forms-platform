@@ -39,7 +39,8 @@
   border: 1.5px solid var(--line);
   border-radius: var(--radius-sm);
 }
-.marks-field {
+.marks-field,
+.marks-field-lbl {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -137,6 +138,15 @@
   font-weight: 400;
   color: var(--mute);
 }
+.marks-total-lbl {
+  color: var(--mute);
+  font-family: var(--font-body);
+  font-size: var(--fs-help);
+  font-weight: 700;
+}
+.mark-table .marks-total-lbl {
+  display: none;
+}
 .marks-crit-label {
   display: none;
   color: var(--mute);
@@ -222,6 +232,58 @@
   }
   .marks-crit-label {
     display: block;
+  }
+  .mark-table .marks-total-lbl {
+    display: inline;
+  }
+}
+@supports not (container-type: inline-size) {
+  @media (max-width: 600px) {
+    .mark-table,
+    .mark-table tbody {
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .mark-table thead {
+      display: none;
+    }
+    .mark-table tr {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(min(100%, 145px), 1fr));
+      gap: 8px 12px;
+      padding: 12px 14px;
+      background: var(--sheet);
+      border: 1.5px solid var(--line);
+      border-radius: var(--radius-sm);
+    }
+    .mark-table tr.is-leader {
+      border-inline-start: 4px solid var(--sea);
+    }
+    .mark-table td {
+      padding: 0;
+      border: 0;
+    }
+    .mark-table td.marks-cell-name,
+    .mark-table td.marks-cell-code {
+      grid-column: 1 / -1;
+    }
+    .mark-table td.marks-cell-code {
+      color: var(--mute);
+      font-size: var(--fs-help);
+      margin-top: -4px;
+    }
+    .mark-table td.col-total {
+      grid-column: 1 / -1;
+      padding-top: 6px;
+      border-top: 1px solid color-mix(in srgb, var(--line) 75%, transparent);
+    }
+    .marks-crit-label {
+      display: block;
+    }
+    .mark-table .marks-total-lbl {
+      display: inline;
+    }
   }
 }
 .marks-conflict {

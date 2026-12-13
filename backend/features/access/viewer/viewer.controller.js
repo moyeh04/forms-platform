@@ -30,7 +30,7 @@ var ViewerController = (function () {
   function data(req, client) {
     var form = ViewerService.requireClientForm(client, req.slug);
     var kind = ViewerRules.viewKind(form);
-    var days = form.slots?.days || [];
+    var days = (form.slots && form.slots.days) || [];
     var today = kind === "reservation" ? Time.todayIso() : "";
     var mode = ViewerRules.resolveMode(req, kind, form, today);
     var out = {
@@ -38,7 +38,7 @@ var ViewerController = (function () {
       kind: kind,
       columns: ViewerRules.visibleColumns(client, form),
       canReview: client.canReview,
-      steps: form.review?.steps || [],
+      steps: (form.review && form.review.steps) || [],
       generatedAt: Time.nowIso(),
     };
     if (req.mode === "auto" || kind === "reservation") out.resolvedMode = mode;

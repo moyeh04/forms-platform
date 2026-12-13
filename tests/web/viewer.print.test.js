@@ -273,8 +273,8 @@ test(
               { id: "c3", name: "Code", scope: "individual", max: 5 },
               { id: "c4", name: "Q&A", scope: "individual", max: 5 },
             ],
-            totalMax: 20,
-            teamValues: { c1: 4, c2: 5 },
+            grandMax: 20,
+            team: { c1: 4, c2: 5 },
             members: [
               {
                 name: "أحمد محمد محمود أحمد",

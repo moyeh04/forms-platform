@@ -133,6 +133,7 @@
     g.rows.splice(i, 1);
     row.el.remove();
     syncAllRows(g);
+    A.marksRow.refreshNameErrors(g);
     paintMeta(g);
     var next = g.rows[Math.min(i, g.rows.length - 1)];
     if (next) next.nameIn.focus();
@@ -173,7 +174,7 @@
    */
   function panelProblem(g) {
     if (!g.f.marks.enabled) return "";
-    if (!A.marksRow.validateAll(g) || Rules.marksConfigProblem(g.f.marks)) {
+    if (!A.marksRow.validateAll(g) || Rules.marksConfigProblem(g.f.marks, { allowBlankId: true })) {
       return "Fix the highlighted mark criteria before saving.";
     }
     return "";

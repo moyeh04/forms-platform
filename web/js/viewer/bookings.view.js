@@ -57,16 +57,16 @@
       subtitle: markSubtitle(r),
       view: r.mark,
       canEdit: !!d.canReview,
+      onSync: function (view) {
+        r.mark = view;
+        V.reindex(r);
+        V.resetPrint?.();
+      },
       save: function (change) {
         return V.call(
           "viewer.marks.save",
           Object.assign({ slug: S.slug, submissionId: r.id }, change),
-        ).then(function (out) {
-          r.mark = out.marks;
-          V.reindex(r);
-          V.resetPrint?.();
-          return out.marks;
-        });
+        ).then((out) => out.marks);
       },
     });
     td.classList.add("col-mark");

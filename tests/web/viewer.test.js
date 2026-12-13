@@ -1007,4 +1007,16 @@ test("Instructor link: restricted links edit marks and recover conflicts safely"
   p.click('[name="marks-load-latest"]');
   assert.equal(p.$('[name="team-demo"]').value, "7");
   assert.equal(p.$('[name="member-1-qa"]').value, "6");
+
+  // Cancel after Load latest still syncs r.mark, V.reindex search, and print sheet.
+  p.click('[name="marks-close"]');
+  p.type('[name="search"]', "13");
+  assert.equal(p.$$(".booking-table tbody tr").length, 1, "search matches Load latest total 13");
+  p.type('[name="search"]', "");
+  dom.window.print = () => {};
+  p.click('[name="print"]');
+  assert.ok(
+    p.$(".print-sheet .marks-print").textContent.includes("13"),
+    "viewer print sheet reflects Load latest marks after Cancel",
+  );
 });

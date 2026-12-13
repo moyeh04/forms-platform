@@ -6,11 +6,20 @@
   "use strict";
 
   var node = typeof module === "object" && module.exports;
-  var MarkScope = (node ? require("../enums.js") : root).MarkScope;
+  var MS = (node ? require("../enums.js") : root).MarkScope;
+  var [TEAM, IND] = [MS.TEAM, MS.INDIVIDUAL];
   var membersOf = (node ? require("./form.js") : root.RulesForm).membersOf;
   var MC = node ? require("./marks-config.js") : root.RulesMarksConfig;
   var [hasKey, num, round] = [MC.hasSafeMarkKey, MC.markNumber, MC.roundMark];
   var MARKS_VERSION = 2;
+
+  /**
+   * Creates a null-prototype dictionary immune to `Object.prototype` collisions.
+   * @return {!Object} Empty null-prototype map.
+   */
+  function dict() {
+    return Object.create(null);
+  }
 
   /**
    * Tells whether a value is a non-null plain object (not an array).
@@ -27,7 +36,7 @@
    * @return {!Object<string, number>} Cleaned score map.
    */
   function readScoreMap(src) {
-    var out = Object.create(null);
+    var out = dict();
     if (!isObj(src)) return out;
     Object.keys(src).forEach((k) => {
       if (!hasKey(src, k)) return;
@@ -44,7 +53,8 @@
    */
   function readMemberEntry(entry) {
     if (isObj(entry)) return readScoreMap(entry);
-    var [n, out] = [num(entry), Object.create(null)];
+    var n = num(entry);
+    var out = dict();
     if (n !== null && Number.isFinite(n)) out.individual = n;
     return out;
   }
@@ -64,8 +74,7 @@
       }
     }
     if (!isObj(v)) v = {};
-    var [team, members] = [Object.create(null), Object.create(null)];
-    var out = { v: MARKS_VERSION, updatedAt: "", team, members };
+    var out = { v: MARKS_VERSION, updatedAt: "", team: dict(), members: dict() };
     if (v.v === MARKS_VERSION || isObj(v.team) || v.updatedAt !== undefined) {
       out.updatedAt = typeof v.updatedAt === "string" ? v.updatedAt : "";
       out.team = readScoreMap(v.team);
@@ -111,8 +120,8 @@
    */
   function bookingMarksView(form, team, marks) {
     var [cfg, m, scale] = [MC.marksConfig(form), readBookingMarks(marks), MC.marksScale(form)];
-    var teamC = cfg.criteria.filter((c) => c.scope === MarkScope.TEAM);
-    var indC = cfg.criteria.filter((c) => c.scope === MarkScope.INDIVIDUAL);
+    var teamC = cfg.criteria.filter((c) => c.scope === TEAM);
+    var indC = cfg.criteria.filter((c) => c.scope === IND);
     var [teamTally, expected] = [tallyCriteria(teamC, m.team), cfg.criteria.length];
     var members = membersOf(team.form, team.data).map((p) => {
       var rec = hasKey(m.members, p.code) ? m.members[p.code] : {};
@@ -179,13 +188,13 @@
    */
   function applyMemberPatches(out, memberPatch, people, indById) {
     if (!isObj(memberPatch)) return false;
-    var validCodes = Object.create(null);
+    var validCodes = dict();
     people.forEach((p) => (p.code ? (validCodes[p.code] = true) : null));
     var codes = Object.keys(memberPatch);
     for (var i = 0; i < codes.length; i++) {
       var code = codes[i];
       if (!hasKey(memberPatch, code) || !validCodes[code]) continue;
-      var cur = Object.create(null);
+      var cur = dict();
       if (hasKey(out.members, code)) Object.assign(cur, out.members[code]);
       if (!applyScorePatch(cur, memberPatch[code], indById)) return false;
       if (Object.keys(cur).length) out.members[code] = cur;
@@ -210,8 +219,8 @@
     if (change.baseAt !== undefined && String(change.baseAt) !== String(out.updatedAt || "")) {
       return { marks: null, problem: "marks_changed" };
     }
-    var [teamById, indById] = [Object.create(null), Object.create(null)];
-    cfg.criteria.forEach((c) => ((c.scope === MarkScope.TEAM ? teamById : indById)[c.id] = c));
+    var [teamById, indById] = [dict(), dict()];
+    cfg.criteria.forEach((c) => ((c.scope === TEAM ? teamById : indById)[c.id] = c));
     var people = membersOf(team.form, team.data);
     var badTeam = change.team !== undefined && !applyScorePatch(out.team, change.team, teamById);
     var badMem =
@@ -228,7 +237,7 @@
    * @return {number} Highest recorded value, or -1 when absent.
    */
   function maxInBooking(m, c) {
-    if (c.scope === MarkScope.TEAM) return hasKey(m.team, c.id) ? m.team[c.id] : -1;
+    if (c.scope === TEAM) return hasKey(m.team, c.id) ? m.team[c.id] : -1;
     var hi = -1;
     Object.keys(m.members).forEach((code) => {
       if (hasKey(m.members[code], c.id)) hi = Math.max(hi, m.members[code][c.id]);
@@ -244,9 +253,9 @@
    */
   function marksUsage(form, rows) {
     var cfg = MC.marksConfig(form);
-    var [byCriterion, gradedBookings] = [Object.create(null), 0];
+    var [byCriterion, gradedBookings] = [dict(), 0];
     (rows || []).forEach((row) => {
-      var m = readBookingMarks(typeof row === "string" ? row : row?.mark);
+      var m = readBookingMarks(typeof row === "string" ? row : row && row.mark);
       var any = false;
       cfg.criteria.forEach((c) => {
         var hi = maxInBooking(m, c);
@@ -262,22 +271,13 @@
   }
 
   /**
-   * Whether a booking has no stored marks at all.
-   * @param {*} marks Stored marks.
-   * @return {boolean} True when empty.
-   */
-  function noBookingMarks(marks) {
-    var m = readBookingMarks(marks);
-    return !Object.keys(m.team).length && !Object.keys(m.members).length;
-  }
-
-  /**
    * Serializes booking marks for the `mark` sheet cell, or '' when empty.
    * @param {*} marks Booking marks.
    * @return {string} JSON string, or ''.
    */
   function bookingMarksCell(marks) {
-    return noBookingMarks(marks) ? "" : JSON.stringify(readBookingMarks(marks));
+    var m = readBookingMarks(marks);
+    return !Object.keys(m.team).length && !Object.keys(m.members).length ? "" : JSON.stringify(m);
   }
 
   var api = {
@@ -285,7 +285,6 @@
     bookingMarksView,
     applyBookingMarks,
     marksUsage,
-    noBookingMarks,
     bookingMarksCell,
   };
   if (node) module.exports = api;

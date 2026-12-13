@@ -141,17 +141,18 @@
       ui.clear(el);
       var err = team.bad || ind.bad;
       el.classList.toggle("is-err", err);
+      var lbl = h("span", { class: "marks-total-lbl" }, "Total: ");
       if (err) {
-        el.textContent = "—";
+        el.append(lbl, "—");
         return;
       }
       var filled = team.filled + ind.filled;
       if (expected > 0 && filled === expected) {
         var total = Math.round((team.sum + ind.sum) * PRECISION) / PRECISION;
-        el.textContent = total + " / " + state.view.grandMax;
+        el.append(lbl, total + " / " + state.view.grandMax);
         return;
       }
-      el.append("—", h("span", { class: "total-sub" }, filled + "/" + expected));
+      el.append(lbl, "—", h("span", { class: "total-sub" }, filled + "/" + expected));
     });
   }
 

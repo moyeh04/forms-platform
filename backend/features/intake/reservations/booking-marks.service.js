@@ -72,7 +72,7 @@ var BookingMarksService = (function () {
     if (!rawMembers || typeof rawMembers !== "object" || Array.isArray(rawMembers)) {
       return rawMembers;
     }
-    if (!opts?.hidden) return rawMembers;
+    if (!opts || !opts.hidden) return rawMembers;
     var hidden = opts.hidden;
     var hideCode = hidden.indexOf("code") !== -1;
     var hideMembers = hidden.indexOf("members") !== -1;
@@ -123,14 +123,14 @@ var BookingMarksService = (function () {
    * @return {!Object} The same view, redacted in place.
    */
   function linkView_(view, form, opts) {
-    var hidden = opts?.hidden || [];
+    var hidden = (opts && opts.hidden) || [];
     var hideName = hidden.indexOf("name") !== -1;
     var hideCode = hidden.indexOf("code") !== -1;
     var hideMembers = hidden.indexOf("members") !== -1;
     view.members.forEach(function (m) {
       var hideMate = hideMembers && !m.leader;
       if ((hideCode || hideMate) && m.code) {
-        m.key = memberKey_(form || null, opts?.submissionId, opts?.clientId, m.code);
+        m.key = memberKey_(form || null, opts && opts.submissionId, opts && opts.clientId, m.code);
       }
       if (hideName || hideMate) m.name = "";
       if (hideCode || hideMate) m.code = "";

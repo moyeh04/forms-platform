@@ -64,7 +64,8 @@
   font-variant-numeric: tabular-nums;
 }
 .marks-crit-name-cell,
-.marks-crit-max-cell {
+.marks-crit-max-cell,
+.marks-max-field {
   min-width: 0;
   display: block;
 }
@@ -148,6 +149,11 @@
     grid-row: 3;
     display: flex;
     flex-wrap: wrap;
+    align-items: center;
+    gap: 6px 10px;
+  }
+  .marks-max-field {
+    display: flex;
     align-items: center;
     gap: 6px 10px;
   }

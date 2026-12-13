@@ -62,10 +62,9 @@
       state.teamFields[c.id] = f;
       state.allFields.push(f);
       return h(
-        "label",
+        "div",
         { class: "marks-field" },
-        h("span", { class: "label" }, c.name),
-        f.wrap,
+        h("label", { class: "marks-field-lbl" }, h("span", { class: "label" }, c.name), f.wrap),
         f.diffEl,
         f.errEl,
       );
@@ -137,36 +136,35 @@
       var mKey = F.memberKey(m, i);
       var totalEl = h("span", { class: "marks-card-total mono" });
       state.memberTotals[mKey] = totalEl;
-      var grid = h(
+      var fields = state.indC.map((c) => {
+        var kids = indControl(state, { m, i }, c, onInput);
+        if (!state.canEdit) {
+          return h(
+            "div",
+            { class: "marks-ro-field" },
+            h("span", { class: "marks-ro-label" }, c.name),
+            kids,
+          );
+        }
+        var lbl = h(
+          "label",
+          { class: "marks-field-lbl" },
+          h("span", { class: "label" }, c.name),
+          kids[0],
+        );
+        return h("div", { class: "marks-field" }, lbl, kids.slice(1));
+      });
+      var idBox = h(
         "div",
-        { class: "marks-member-grid" },
-        state.indC.map((c) => {
-          var kids = indControl(state, { m, i }, c, onInput);
-          return state.canEdit
-            ? h("label", { class: "marks-field" }, h("span", { class: "label" }, c.name), kids)
-            : h(
-                "div",
-                { class: "marks-ro-field" },
-                h("span", { class: "marks-ro-label" }, c.name),
-                kids,
-              );
-        }),
+        { class: "marks-member-id" },
+        h("span", { class: "nm" }, memberIdentity(m, i)),
+        m.code ? h("span", { class: "mono muted-note" }, m.code) : null,
       );
       return h(
         "div",
         { class: "marks-member-card" + (m.leader ? " is-leader" : "") },
-        h(
-          "div",
-          { class: "marks-member-head" },
-          h(
-            "div",
-            { class: "marks-member-id" },
-            h("span", { class: "nm" }, memberIdentity(m, i)),
-            m.code ? h("span", { class: "mono muted-note" }, m.code) : null,
-          ),
-          totalEl,
-        ),
-        grid,
+        h("div", { class: "marks-member-head" }, idBox, totalEl),
+        h("div", { class: "marks-member-grid" }, fields),
       );
     });
     return h(

@@ -113,34 +113,38 @@
     var btns = [
       [MarkScope.TEAM, "Team"],
       [MarkScope.INDIVIDUAL, "Individual"],
-    ].map((pair) =>
-      h(
+    ].map((pair) => {
+      var active = c.scope === pair[0];
+      return h(
         "button",
         {
           type: "button",
           class: "seg-btn",
           role: "radio",
-          "aria-checked": c.scope === pair[0] ? "true" : "false",
+          tabindex: active ? 0 : -1,
+          "aria-checked": active ? "true" : "false",
           dataset: { scope: pair[0] },
         },
         pair[1],
-      ),
-    );
+      );
+    });
     /**
-     * Switches the criterion scope and updates ARIA checked states.
+     * Switches the criterion scope and updates ARIA checked and roving tabindex.
      * @param {string} next Target MarkScope value.
      */
     function pick(next) {
       c.scope = next;
-      btns.forEach((b) =>
-        b.setAttribute("aria-checked", b.dataset.scope === next ? "true" : "false"),
-      );
+      btns.forEach((b) => {
+        var on = b.dataset.scope === next;
+        b.setAttribute("aria-checked", on ? "true" : "false");
+        b.setAttribute("tabindex", String(on ? 0 : -1));
+      });
       g.onChange();
     }
     btns.forEach((btn, idx) => {
       btn.addEventListener("click", () => pick(btn.dataset.scope));
       btn.addEventListener("keydown", (e) => {
-        if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
         e.preventDefault();
         var other = btns[1 - idx];
         pick(other.dataset.scope);
@@ -148,6 +152,18 @@
       });
     });
     return h("div", { class: "seg-control marks-scope", role: "radiogroup" }, btns);
+  }
+
+  /**
+   * Re-evaluates visible name alerts on sibling rows so resolved duplicates clear.
+   * @param {!Object} g Panel state.
+   * @param {?Object=} skip Optional row currently being typed into.
+   */
+  function refreshNameErrors(g, skip) {
+    g.rows.forEach((other, idx) => {
+      if (other === skip || !other.nameIn.hasAttribute("aria-invalid")) return;
+      setFieldError(other.nameIn, other.nameErr, nameError(g.f.marks.criteria, idx));
+    });
   }
 
   /**
@@ -159,6 +175,7 @@
     row.nameIn.addEventListener("input", () => {
       row.c.name = row.nameIn.value;
       setFieldError(row.nameIn, row.nameErr, "");
+      refreshNameErrors(g, row);
       syncRowMeta(row, g.rows.indexOf(row), g.rows.length);
       g.onChange();
     });
@@ -209,12 +226,19 @@
       step: "any",
       value: c.max === "" || c.max === undefined ? "" : String(c.max),
     });
-    var up = h("button", { type: "button", class: "icon-btn sm" }, "↑");
-    var down = h("button", { type: "button", class: "icon-btn sm" }, "↓");
+    var [up, down] = ["↑", "↓"].map((t) =>
+      h("button", { type: "button", class: "icon-btn sm" }, t),
+    );
     var remove = h(
       "button",
       { type: "button", class: "icon-btn sm danger" },
       icon("trash", A.ICON_SIZE.LINE),
+    );
+    var maxLbl = h(
+      "label",
+      { class: "marks-max-field" },
+      h("span", { class: "marks-max-lbl" }, "Out of"),
+      maxIn,
     );
     var el = h(
       "li",
@@ -222,13 +246,7 @@
       num,
       h("div", { class: "marks-crit-name-cell" }, nameIn, nameErr),
       scopeGroup,
-      h(
-        "label",
-        { class: "marks-crit-max-cell" },
-        h("span", { class: "marks-max-lbl" }, "Out of"),
-        maxIn,
-        maxErr,
-      ),
+      h("div", { class: "marks-crit-max-cell" }, maxLbl, maxErr),
       h("span", { class: "marks-crit-tools" }, up, down, remove),
     );
     var row = { el, c, num, nameIn, nameErr, scopeGroup, maxIn, maxErr, up, down, remove };
@@ -255,5 +273,5 @@
     return ok;
   }
 
-  A.marksRow = { buildRow, syncRowMeta, validateAll };
+  A.marksRow = { buildRow, syncRowMeta, validateAll, refreshNameErrors };
 })(window.App);

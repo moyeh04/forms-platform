@@ -53,8 +53,9 @@ var FormsRules = (function () {
    * @throws {ApiError} `bad_team_size`.
    */
   function cleanTeamSize_(merged, current, next) {
-    var min = parseInt(merged.teamSize?.min, DECIMAL_);
-    var max = parseInt(merged.teamSize?.max, DECIMAL_);
+    var ts = merged.teamSize;
+    var min = parseInt(ts && ts.min, DECIMAL_);
+    var max = parseInt(ts && ts.max, DECIMAL_);
     if (!(min >= 1) || !(max >= min) || max > MAX_TEAM_) {
       ApiError.fail(
         "bad_team_size",
@@ -65,9 +66,9 @@ var FormsRules = (function () {
     }
     merged.teamSize = { min: min, max: max };
     var notice =
-      next?.teamSize && next.teamSize.notice !== undefined
+      next && next.teamSize && next.teamSize.notice !== undefined
         ? next.teamSize.notice
-        : current?.teamSize?.notice;
+        : current && current.teamSize && current.teamSize.notice;
     if (notice) {
       merged.teamSize.notice = Rules.normalizeSizeNotice(notice, min, max);
     }
@@ -165,7 +166,7 @@ var FormsRules = (function () {
   function prepareCriteria_(raw) {
     var used = Object.create(null);
     raw.forEach(function (c) {
-      var id = String(c?.id || "").trim();
+      var id = String((c && c.id) || "").trim();
       if (id) used[id] = true;
     });
     return raw.map(function (c) {

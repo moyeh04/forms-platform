@@ -16,9 +16,15 @@
    * @return {?number} Score value, or null.
    */
   function serverScore(view, f) {
-    if (!f.mKey) return view.team?.[f.cid] ?? null;
+    if (!f.mKey) {
+      return view.team && Object.prototype.hasOwnProperty.call(view.team, f.cid)
+        ? (view.team[f.cid] ?? null)
+        : null;
+    }
     var mem = (view.members || []).find((m, i) => App.marksFields.memberKey(m, i) === f.mKey);
-    return mem?.values?.[f.cid] ?? null;
+    return mem?.values && Object.prototype.hasOwnProperty.call(mem.values, f.cid)
+      ? (mem.values[f.cid] ?? null)
+      : null;
   }
 
   /**
@@ -87,6 +93,10 @@
     var base = overrideBaseAt !== undefined ? overrideBaseAt : state.baseAt;
     var change = App.marksFields.collectChange(state, base);
     if (!change) return;
+    if (overrideBaseAt !== undefined) {
+      state.baseAt = overrideBaseAt;
+      clearConflict(state);
+    }
     state.dlg.setError("");
     state.saveBtn.disabled = true;
     o.save(change)
@@ -147,11 +157,7 @@
     };
     state.conflictEl = App.marksBody.buildConflict(
       () => loadLatest(state, o),
-      () => {
-        var latestAt = state.latest?.updatedAt || "";
-        clearConflict(state);
-        sendMarks(o, state, latestAt);
-      },
+      () => sendMarks(o, state, state.latest?.updatedAt || ""),
     );
     return state;
   }

@@ -84,15 +84,15 @@
       subtitle: markSubtitle(day, timeLabel, s.marks),
       view: s.marks,
       canEdit: true,
+      onSync: function (view) {
+        s.marks = view;
+        if (App.printSheet) App.printSheet.reset();
+      },
       save: function (change) {
         return A.call(
           "admin.marks.save",
           Object.assign({ slug: form.slug, submissionId: s.id }, change),
-        ).then(function (out) {
-          s.marks = out.marks;
-          if (App.printSheet) App.printSheet.reset();
-          return out.marks;
-        });
+        ).then((out) => out.marks);
       },
     });
     td.classList.add("col-mark");

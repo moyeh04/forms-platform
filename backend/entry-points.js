@@ -216,7 +216,7 @@ function menuRebuildViews() {
 /**
  * The forms, with their days, a print dialog can offer.
  *
- * @param {string} kind What to print: reservations or teams.
+ * @param {string} kind What to print: reservations, teams, or marks.
  * @return {!Array<!Object>} One entry for each form.
  */
 function menuPrintOptions(kind) {

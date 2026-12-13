@@ -282,4 +282,38 @@ test("Rules booking marks: marksUsage and bookingMarksSummary cover all scope co
     Rules.bookingMarksSummary(Rules.bookingMarksView(teamOnly, team, doneTeam)),
     "12/15",
   );
+  const emptyRosterView = Rules.bookingMarksView(teamOnly, { form: teamOnly, data: {} }, doneTeam);
+  assert.equal(Rules.bookingMarksSummary(emptyRosterView), "12/15", "empty-roster team-only total");
+  assert.equal(
+    Rules.bookingMarksSummary({ ...emptyRosterView, enabled: false }),
+    "",
+    "disabled view returns empty summary",
+  );
+
+  // Mixed rubric with 2 team criteria + 1 individual criterion distinguishes crit count vs score.
+  const mixed = reservationForm({
+    enabled: true,
+    criteria: [
+      { id: "demo", name: "Demo", scope: MarkScope.TEAM, max: 10 },
+      { id: "docs", name: "Docs", scope: MarkScope.TEAM, max: 5 },
+      { id: "qa", name: "Q&A", scope: MarkScope.INDIVIDUAL, max: 5 },
+    ],
+  });
+  const partMixed = Rules.applyBookingMarks(mixed, team, "", {
+    team: { demo: 8 },
+    members: { 4230001: { qa: 5 } },
+  }).marks;
+  assert.equal(
+    Rules.bookingMarksSummary(Rules.bookingMarksView(mixed, team, partMixed)),
+    "Team 1/2 crit · 1/2",
+    "partial team criteria clearly labeled with crit",
+  );
+  const indOnlyMixed = Rules.applyBookingMarks(mixed, team, "", {
+    members: { 4230001: { qa: 5 } },
+  }).marks;
+  assert.equal(
+    Rules.bookingMarksSummary(Rules.bookingMarksView(mixed, team, indOnlyMixed)),
+    "Team —/15 · 1/2",
+    "unentered team criteria shows em-dash out of teamMax",
+  );
 });

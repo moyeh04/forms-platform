@@ -5,93 +5,85 @@
  */
 
 var PrintMarks = (function () {
-  /** Base column widths in pixels. */
-  var COL_PX_ = {
-    time: 200,
-    name: 300,
-    code: 110,
-    criterion: 95,
-    total: 95,
-    project: 260,
-  };
+  /** Column widths in pixels for time, name, code, score, and project columns. */
+  var TIME_PX_ = 200;
+  var NAME_PX_ = 300;
+  var CODE_PX_ = 110;
+  var SCORE_PX_ = 95;
+  var PROJ_PX_ = 260;
 
-  /** Minimum criteria count that switches the PDF to landscape. */
+  /** Minimum criteria and column counts that switch the PDF to landscape. */
   var WIDE_CRITERIA_ = 4;
-
-  /** Minimum total column count that switches the PDF to landscape. */
   var WIDE_COLS_ = 8;
 
   /** The height of a member row, in pixels. */
   var ROW_PX_ = 30;
-
-  /** The 1-based column of the time. */
+  /** The 1-based column of the time and student code columns. */
   var TIME_COL_ = 1;
-
-  /** The 1-based column of the student code (start of centered columns). */
   var CODE_COL_ = 3;
-
   /** The mark after the name of a team leader. */
   var LEADER_MARK_ = "  ★";
-
-  /** Where a booking on a day or time the form no longer lists sorts. */
+  /** Sort fallback and day weight for bookings outside the current timetable. */
   var UNKNOWN_ = 999;
-
-  /** The sort weight of one day, larger than the times a day has. */
   var DAY_WEIGHT_ = 1000;
 
   /**
    * Computes dynamic headers, column widths, merged team columns, and
    * landscape flag from the form's configured mark criteria.
-   *
    * @param {!Object} form The booking form.
    * @return {!Object} Layout descriptor.
    */
   function layoutOf_(form) {
+    var L = SheetViewsLayout;
     var cfg = Rules.marksConfig(form);
     var teamC = cfg.criteria.filter((c) => c.scope === MarkScope.TEAM);
     var indC = cfg.criteria.filter((c) => c.scope === MarkScope.INDIVIDUAL);
     var grandMax = Rules.roundMark(cfg.criteria.reduce((sum, c) => sum + c.max, 0));
+    var crit = teamC.concat(indC);
     var headers = ["Time", "Team member name", "Code"]
-      .concat(teamC.map((c) => c.name + " / " + c.max))
-      .concat(indC.map((c) => c.name + " / " + c.max))
-      .concat(["Total / " + grandMax, "Project"])
-      .map(SheetViewsLayout.safeCell);
-    var widths = [COL_PX_.time, COL_PX_.name, COL_PX_.code]
-      .concat(teamC.concat(indC).map(() => COL_PX_.criterion))
-      .concat([COL_PX_.total, COL_PX_.project]);
+      .concat(
+        crit.map((c) => c.name + " / " + c.max),
+        ["Total / " + grandMax, "Project"],
+      )
+      .map(L.safeCell);
+    var widths = [TIME_PX_, NAME_PX_, CODE_PX_].concat(
+      crit.map(() => SCORE_PX_),
+      [SCORE_PX_, PROJ_PX_],
+    );
     var cols = headers.length;
-    var mergedCols = [TIME_COL_].concat(teamC.map((_, idx) => CODE_COL_ + 1 + idx)).concat([cols]);
+    var mergedCols = [TIME_COL_].concat(
+      teamC.map((_, idx) => CODE_COL_ + 1 + idx),
+      [cols],
+    );
     return {
       teamC,
       indC,
       headers,
       widths,
       cols,
-      projectCol: cols,
       mergedCols,
-      numCols: { from: CODE_COL_, count: 1 + teamC.length + indC.length + 1 },
+      numCols: { from: CODE_COL_, count: crit.length + 2 },
       landscape: cfg.criteria.length >= WIDE_CRITERIA_ || cols >= WIDE_COLS_,
     };
   }
 
   /**
    * Lists the bookings in timetable order, each with its time label.
-   *
    * @param {!Object} form The form.
    * @return {!Array<{r: !Object, time: string}>} The bookings.
    */
   function bookings_(form) {
-    var days = form.slots?.days || [];
+    var days = (form.slots && form.slots.days) || [];
     return ResponsesRepository.readResponses(form)
       .filter((r) => r.slot)
       .map(function (r) {
         var p = SlotsRules.slotParts(form, r.slot);
         var di = days.indexOf(p.day);
         var ti = p.day ? p.day.times.indexOf(p.time) : -1;
-        var label = p.day ? p.day.label + "  " + Rules.formatSlotLabel(p.day, p.time) : r.slot;
+        var time = p.day ? p.day.label + "  " + Rules.formatSlotLabel(p.day, p.time) : r.slot;
         return {
           r,
-          time: label,
+          time,
           order: (di < 0 ? UNKNOWN_ : di) * DAY_WEIGHT_ + (ti < 0 ? UNKNOWN_ : ti),
         };
       })
@@ -100,7 +92,6 @@ var PrintMarks = (function () {
 
   /**
    * Builds one member row of cell values for the marks print sheet.
-   *
    * @param {!Object} layout Dynamic layout descriptor.
    * @param {!Object} view Booking marks view.
    * @param {!Object} m Member row from `view.members`.
@@ -123,7 +114,6 @@ var PrintMarks = (function () {
 
   /**
    * Makes the rows, their tints and the block of each booking.
-   *
    * @param {!Object} form The form.
    * @param {function(!Object): !Object} teamOf Gives the project link and team of a booking.
    * @param {!Object} layout Dynamic layout descriptor.
@@ -159,7 +149,6 @@ var PrintMarks = (function () {
   /**
    * Writes the member rows under the header, then styles, merges team-level
    * columns only for multi-row blocks, and frames each booking.
-   *
    * @param {!SpreadsheetApp.Sheet} sh The tab.
    * @param {!Object} rows The rows of `markRows_`.
    * @param {!Object} layout Dynamic layout descriptor.
@@ -176,7 +165,7 @@ var PrintMarks = (function () {
       .setFontFamily(S.PALETTE.font)
       .setFontSize(P.BODY_FONT)
       .setVerticalAlignment("middle");
-    L.writeLinks(sh, first, layout.projectCol, rows.links);
+    L.writeLinks(sh, first, layout.cols, rows.links);
     sh.getRange(first, layout.numCols.from, n, layout.numCols.count).setHorizontalAlignment(
       "center",
     );
@@ -185,14 +174,12 @@ var PrintMarks = (function () {
       L.styleLabelColumn(sh, { row: first, col, rows: n }, P.BLACK);
       L.mergeBlocks(sh, col, rows.blocks);
     });
-    var last = n + P.HEADER_ROW;
-    L.frameBlocks(sh, { cols: layout.cols, first, last }, rows.blocks);
+    L.frameBlocks(sh, { cols: layout.cols, first, last: n + P.HEADER_ROW }, rows.blocks);
     P.frame(sh.getRange(P.HEADER_ROW, 1, 1, layout.cols), S.PALETTE.ink);
   }
 
   /**
    * Rebuilds the print tab of the marks.
-   *
    * @param {!Object} form The form.
    * @return {{sheetName: string, gid: number, count: number,
    *     landscape: boolean}} The tab; the count is the number of bookings.
@@ -201,12 +188,10 @@ var PrintMarks = (function () {
     var L = SheetViewsLayout;
     var P = PrintLayout;
     var layout = layoutOf_(form);
-    var ss = RequestMemo.openById(form.sheetId);
-    var sh = L.freshView(ss, "Print - Marks");
+    var sh = L.freshView(RequestMemo.openById(form.sheetId), "Print - Marks");
     var metadata = FormMetadata.caption(form);
     var caption = metadata ? "  -  " + metadata : "";
-    var title = String(L.safeCell(form.title + caption + "  -  Marks"));
-    P.paintHeader(sh, title, layout.headers);
+    P.paintHeader(sh, String(L.safeCell(form.title + caption + "  -  Marks")), layout.headers);
     SheetStyle.setWidths(sh, layout.widths);
     var rows = markRows_(form, KeyBookingService.bookingTeams(form), layout);
     if (!rows.values.length) {
