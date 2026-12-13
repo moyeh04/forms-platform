@@ -569,5 +569,320 @@ test(
     assert.equal(bVals[2], "سارة خالد حسن علي");
     assert.equal(bVals[6], "أحمد محمد محمود علي");
     assert.ok(String(bVals[5]).includes(driveUrl));
+    const bBorders = w.sheet(w.form.sheetId, "Bookings").borders;
+    assert.ok(
+      bBorders.some((b) => b.r === 2 && b.c === 1 && b.nc === 7),
+      "Bookings sheet borders cover all 7 columns including Teammates",
+    );
+  },
+);
+
+test(
+  "Key booking: submit validates parent key inside the lock against cancel " +
+    "or key-reset TOCTOU races",
+  () => {
+    const w = boot();
+    w.beforeLock = () => {
+      assert.equal(w.api({ action: "remove", slug: w.teams.slug, key: w.keyA }).removed, true);
+    };
+    const cancelledRace = w.book(w.keyA, slot(0));
+    assert.equal(cancelledRace.error.code, "bad_key");
+    assert.equal(w.rows().length, 0, "cancelled parent right before lock leaves zero ghost rows");
+
+    const parentB = w
+      .admin({ action: "admin.submissions", slug: w.teams.slug })
+      .submissions.find((s) => s.code === "4230002");
+    w.beforeLock = () => {
+      assert.equal(
+        w.admin({
+          action: "admin.submission.resetKey",
+          slug: w.teams.slug,
+          submissionId: parentB.id,
+        }).ok,
+        true,
+      );
+    };
+    const resetRace = w.book(w.keyB, slot(0));
+    assert.equal(resetRace.error.code, "bad_key");
+    assert.equal(w.rows().length, 0, "reset parent key right before lock leaves zero ghost rows");
+  },
+);
+
+test(
+  "Key booking: parent cancel cascades even after key toggles turn off, " +
+    "skips drafts, and marks dirty views outside the lock",
+  () => {
+    const w = boot();
+    assert.equal(w.book(w.keyA, slot(0)).ok, true);
+    const draftChild = w.admin({ action: "admin.bookings.next", source: w.teams.id }).form;
+    assert.equal(draftChild.status, "draft");
+
+    // Disable keyBooking on the active child and editKey on the parent.
+    w.update({ keyBooking: { enabled: false, source: w.teams.id } });
+    w.admin({
+      action: "admin.forms.update",
+      id: w.teams.id,
+      patch: { editKey: { enabled: false, days: 7, allowEdit: false, allowDelete: false } },
+    });
+
+    const lockStates = [];
+    const origAfterChange = w.ctx.ResponsesNotify.afterChange;
+    w.ctx.ResponsesNotify.afterChange = (f) => {
+      lockStates.push({ id: f.id, held: w.lock.held });
+      return origAfterChange(f);
+    };
+
+    const parentA = w
+      .admin({ action: "admin.submissions", slug: w.teams.slug })
+      .submissions.find((s) => s.code === "4230001");
+    assert.equal(
+      w.admin({
+        action: "admin.submission.delete",
+        slug: w.teams.slug,
+        submissionId: parentA.id,
+      }).deleted,
+      true,
+    );
+    assert.equal(w.rows().length, 0, "child booking is cancelled despite toggles turned off");
+    const childNotice = lockStates.find((x) => x.id === w.form.id);
+    assert.ok(childNotice, "child view was marked dirty");
+    assert.equal(childNotice.held, false, "child afterChange runs outside Lock.withLock");
+    assert.equal(
+      lockStates.some((x) => x.id === draftChild.id),
+      false,
+      "draft child is skipped during cascade",
+    );
+  },
+);
+
+test(
+  "Key booking: legacy un-sourced cancel matches by unsealed parent key " +
+    "after handover and survives trashed child spreadsheets",
+  () => {
+    const w = boot();
+    assert.equal(w.book(w.keyA, slot(0)).ok, true);
+    assert.equal(w.book(w.keyB, slot(1)).ok, true);
+
+    // Simulate a legacy key booking row that has no _source metadata, and hand over Team A.
+    const bookSh = w.sheet(w.form.sheetId, "Responses");
+    const headers = bookSh.rows()[0];
+    const dataCol = headers.indexOf("data") + 1;
+    const rowAData = JSON.parse(bookSh.getRange(2, dataCol).getValue());
+    delete rowAData._source;
+    bookSh.getRange(2, dataCol).setValue(JSON.stringify(rowAData));
+
+    const parentA = w
+      .admin({ action: "admin.submissions", slug: w.teams.slug })
+      .submissions.find((s) => s.code === "4230001");
+    w.admin({
+      action: "admin.submission.update",
+      slug: w.teams.slug,
+      submissionId: parentA.id,
+      patch: {
+        data: {
+          ...parentA.data,
+          leader_name: "سارة خالد حسن علي",
+          leader_code: "4230501",
+          members: [member("أحمد محمد محمود علي", "4230001")],
+        },
+      },
+    });
+
+    // Add a broken second booking form whose spreadsheet was trashed.
+    const badChild = w.admin({ action: "admin.bookings.next", source: w.teams.id }).form;
+    w.admin({ action: "admin.forms.update", id: badChild.id, patch: { status: "open" } });
+    w.spreadsheets.delete(badChild.sheetId);
+
+    assert.equal(
+      w.admin({
+        action: "admin.submission.delete",
+        slug: w.teams.slug,
+        submissionId: parentA.id,
+      }).deleted,
+      true,
+    );
+    assert.deepEqual(
+      w.rows().map((r) => r.code),
+      ["4230002"],
+      "legacy row matched via keyHash cancels, Team B stays, trashed child skipped",
+    );
+  },
+);
+
+test(
+  "Key booking: pre-toggle manual booking cannot hijack or block a team, " +
+    "and admin edits preserve _source",
+  () => {
+    const w = boot({ keyBooking: { enabled: false, source: "" } });
+    // Manual booking submitted before keyBooking is turned on, with victim's leader code.
+    assert.equal(
+      w.api({
+        action: "submit",
+        slug: w.form.slug,
+        data: {
+          email: "attacker@example.com",
+          leader_name: "أحمد محمد محمود علي",
+          leader_code: "4230001",
+          phone: "01012345678",
+          major: "حاسبات",
+          level: "الثاني / الثالثة",
+          section: "4C-TH2",
+          curriculum: "2020",
+          title: "Manual Squat",
+          slot: slot(0),
+        },
+      }).ok,
+      true,
+    );
+    w.update({ keyBooking: { enabled: true, source: w.teams.id } });
+    assert.equal(
+      w.api({ action: "bookingTeam", slug: w.form.slug, key: w.keyA }).booked,
+      false,
+      "manual booking is never treated as the victim team's key booking",
+    );
+    assert.equal(w.book(w.keyA, slot(1)).ok, true, "victim team can still book an open slot");
+
+    const booked = w.rows().find((r) => r.data._source && r.data._source.form === w.teams.id);
+    assert.equal(
+      w.admin({
+        action: "admin.submission.update",
+        slug: w.form.slug,
+        submissionId: booked.id,
+        patch: { data: { ...booked.data, title: "Admin Note" } },
+      }).ok,
+      true,
+    );
+    const afterEdit = w.rows().find((r) => r.id === booked.id);
+    assert.deepEqual(
+      afterEdit.data._source,
+      booked.data._source,
+      "admin.submission.update preserves data._source",
+    );
+  },
+);
+
+test(
+  "Key booking: after handover, former leader can book a new team and " +
+    "original team can move its slot",
+  () => {
+    const w = boot();
+    assert.equal(w.book(w.keyA, slot(0)).ok, true);
+    const parentA = w
+      .admin({ action: "admin.submissions", slug: w.teams.slug })
+      .submissions.find((s) => s.code === "4230001");
+    // Hand over Team A from 4230001 to 4230501; 4230001 leaves Team A and registers Team C.
+    assert.equal(
+      w.admin({
+        action: "admin.submission.update",
+        slug: w.teams.slug,
+        submissionId: parentA.id,
+        patch: {
+          data: {
+            ...parentA.data,
+            leader_name: "سارة خالد حسن علي",
+            leader_code: "4230501",
+            team_size: "1",
+            members: [],
+          },
+        },
+      }).ok,
+      true,
+    );
+    const teamC = w.register("4230001", {
+      title: "Brand New Team",
+      team_size: "1",
+      members: [],
+    });
+    assert.equal(teamC.ok, true);
+    assert.equal(
+      w.book(teamC.key, slot(1)).ok,
+      true,
+      "former leader's new team is not blocked by old booking's stale leader_code",
+    );
+    assert.equal(
+      w.api({
+        action: "update",
+        slug: w.form.slug,
+        key: w.keyA,
+        data: { slot: slot(0) },
+      }).ok,
+      true,
+      "handed-over original team can still update its booking without duplicate collision",
+    );
+  },
+);
+
+test(
+  "Key booking: live parent Drive link and fields flow into admin, lookup, " +
+    "and dirty-view propagation",
+  () => {
+    const w = boot();
+    const teamForm = w.admin({ action: "admin.forms.get", id: w.teams.id }).form;
+    const linkField = {
+      id: "project_link",
+      type: "drive_link",
+      role: "link",
+      label: { en: "Project link", ar: "رابط المشروع" },
+      required: false,
+      enabled: true,
+    };
+    teamForm.fields.push(linkField);
+    w.admin({
+      action: "admin.forms.update",
+      id: w.teams.id,
+      patch: { fields: teamForm.fields },
+    });
+    const bookForm = w.admin({ action: "admin.forms.get", id: w.form.id }).form;
+    bookForm.fields.push({ ...linkField });
+    bookForm.fields.find((f) => f.role === "members").enabled = true;
+    w.update({ fields: bookForm.fields });
+
+    const oldLink = `https://drive.google.com/file/d/${"a".repeat(33)}/view`;
+    const newLink = `https://drive.google.com/file/d/${"b".repeat(33)}/view`;
+    const reg = w.register("4230009", {
+      title: "Initial Title",
+      project_link: oldLink,
+      members: [member("منى سعيد فؤاد علي", "4230509")],
+    });
+    assert.equal(w.book(reg.key, slot(0)).ok, true);
+
+    // Clear dirty flag before editing parent, then verify parent edit marks child dirty.
+    w.props.delete("dirty:" + w.form.id);
+    assert.equal(
+      w.api({
+        action: "update",
+        slug: w.teams.slug,
+        key: reg.key,
+        data: {
+          email: "lead@example.com",
+          leader_name: "أحمد محمد محمود علي",
+          leader_code: "4230009",
+          phone: "01012345678",
+          major: "حاسبات",
+          level: "الثاني / الثالثة",
+          section: "4C-TH2",
+          curriculum: "2020",
+          team_size: "2",
+          title: "Live Renamed Title",
+          project_link: newLink,
+          members: [member("هدى سمير نبيل علي", "4230510")],
+        },
+      }).ok,
+      true,
+    );
+    assert.ok(w.props.get("dirty:" + w.form.id), "parent edit marks child booking sheet dirty");
+
+    // Admin submissions and student lookup both reflect live parent title, link, and members.
+    const [adminRow] = w.rows();
+    assert.equal(adminRow.link, newLink);
+    assert.equal(adminRow.data.project_link, newLink, "admin row data link matches live parent");
+
+    const looked = w.api({ action: "lookup", slug: w.form.slug, key: reg.key }).submission;
+    assert.equal(looked.data.title, "Live Renamed Title");
+    assert.equal(looked.data.project_link, newLink);
+    assert.deepEqual(
+      looked.data.members.map((m) => m.code),
+      ["4230510"],
+    );
   },
 );

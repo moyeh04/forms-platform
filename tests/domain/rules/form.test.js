@@ -55,4 +55,32 @@ test("People: leaders and members are counted, a student code once", () => {
     1,
     "teammates a form does not ask about are not counted",
   );
+  assert.equal(
+    R.countPeople(solo, [
+      {
+        id: "b1",
+        data: { leader_name: "x", leader_code: "1" },
+        teamMembers: [
+          { name: "lead", code: "1", leader: true },
+          { name: "mate", code: "2", leader: false },
+          { name: "mate2", code: "3", leader: false },
+        ],
+      },
+    ]),
+    3,
+    "linked booking teamMembers are counted even when the reservation hides members",
+  );
+});
+
+test("URLs: safeHttpUrl and driveLinkOf allow only clean http(s) links", () => {
+  const ok = "https://drive.google.com/drive/folders/" + "a".repeat(33);
+  assert.equal(R.safeHttpUrl(ok), ok);
+  assert.equal(R.safeHttpUrl("http://example.com/path"), "http://example.com/path");
+  assert.equal(R.safeHttpUrl("javascript:alert(1)"), "");
+  assert.equal(R.safeHttpUrl("data:text/html,<script>alert(1)</script>"), "");
+  assert.equal(R.safeHttpUrl("https://example.com/a\nb"), "");
+  assert.equal(R.safeHttpUrl("https://example.com/a b"), "");
+  const form = { fields: [{ id: "link", type: "drive_link" }] };
+  assert.equal(R.driveLinkOf(form, { link: ok }), ok);
+  assert.equal(R.driveLinkOf(form, { link: "javascript:alert(1)" }), "");
 });

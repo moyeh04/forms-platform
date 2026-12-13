@@ -86,14 +86,15 @@
   function titleOf(form, s) {
     var third = form.type === FormType.TASK_SUBMISSION ? "Task" : "Project";
     var title = s.title || "-";
+    var href = App.ui.safeHref(s.link);
     return h(
       "div",
       { class: "block-side block-title" },
       h("span", { class: "kicker" }, third),
-      s.link
+      href
         ? h(
             "a",
-            { href: s.link, target: "_blank", rel: "noopener" },
+            { href: href, target: "_blank", rel: "noopener noreferrer" },
             title,
             icon("link", LINK_ICON),
           )

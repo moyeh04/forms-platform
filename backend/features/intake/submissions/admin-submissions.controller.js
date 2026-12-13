@@ -39,6 +39,7 @@ var AdminSubmissionsController = (function () {
     var vform = patch.data ? FormsPublic.validationForm(form) : form;
     var changedData = AdminSubmissionsService.patchSubmission(form, vform, req.submissionId, patch);
     ResponsesNotify.afterChange(form);
+    if (changedData) ResponsesNotify.afterSourceChange(form);
     return { updated: true, dataChanged: changedData };
   }
 
@@ -50,9 +51,10 @@ var AdminSubmissionsController = (function () {
    */
   function remove(req) {
     var form = FormsService.requireForm(req.slug || req.id);
-    if (!SubmissionsService.cancelSubmission(form, req.submissionId))
-      ApiError.fail("submission_not_found", "That submission does not exist.");
+    var cancelled = SubmissionsService.cancelSubmission(form, req.submissionId);
+    if (!cancelled) ApiError.fail("submission_not_found", "That submission does not exist.");
     ResponsesNotify.afterChange(form);
+    cancelled.changedChildren.forEach(ResponsesNotify.afterChange);
     return { deleted: true };
   }
 

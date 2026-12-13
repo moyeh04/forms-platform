@@ -7,7 +7,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { select, read } = require("../lib/files.js");
-const { parse } = require("../lib/parse.js");
+const { countAstTests, countFileTests } = require("../lib/test-count.js");
 
 const ROUTE = /\baction: (['"])([A-Za-z.]+)\1,\s*access: Access\.([A-Z]+)/g;
 const SECTION = /^## (.*)$/;
@@ -105,40 +105,8 @@ function apiFindings(root, files, config) {
 }
 
 /**
- * Counts `test(...)` calls inside an AST node, multiplying static `for..of`
- * array loops so loop-generated tests count accurately without importing files.
- *
- * @param {?Object} node An AST node.
- * @param {number} mult Multiplier from enclosing static array loops.
- * @return {number} Number of tests defined in this subtree.
- */
-function countAstTests(node, mult) {
-  if (!node || typeof node !== "object") return 0;
-  if (
-    node.type === "CallExpression" &&
-    node.callee.type === "Identifier" &&
-    node.callee.name === "test"
-  ) {
-    return mult;
-  }
-  if (node.type === "ForOfStatement" && node.right.type === "ArrayExpression") {
-    return countAstTests(node.body, mult * node.right.elements.length);
-  }
-  let count = 0;
-  for (const [key, value] of Object.entries(node)) {
-    if (key === "loc" || key === "start" || key === "end") continue;
-    if (Array.isArray(value)) {
-      for (const child of value) count += countAstTests(child, mult);
-    } else if (value && typeof value === "object" && value.type) {
-      count += countAstTests(value, mult);
-    }
-  }
-  return count;
-}
-
-/**
- * Counts the tests each test file defines by walking its syntax tree, without
- * loading jsdom, esbuild or the mock world.
+ * Counts the tests each test file defines by walking its syntax tree, falling
+ * back to runtime loading only for dynamically defined tests.
  *
  * @param {string} dir The tests folder, absolute.
  * @return {!Object<string, number>} Count per file, relative to the folder.
@@ -151,8 +119,7 @@ function testCounts(dir) {
     .toSorted();
   const counts = {};
   for (const file of files) {
-    const source = fs.readFileSync(path.join(dir, file), "utf8");
-    counts[file] = countAstTests(parse(source).ast, 1);
+    counts[file] = countFileTests(path.join(dir, file));
   }
   return counts;
 }
@@ -225,4 +192,4 @@ function check(root, files, config) {
   ];
 }
 
-module.exports = { check, testCounts, wholeTree: true };
+module.exports = { check, countAstTests, testCounts, wholeTree: true };

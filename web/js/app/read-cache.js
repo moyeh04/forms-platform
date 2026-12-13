@@ -27,7 +27,8 @@
     "^admin\\.(?:login|keys\\.list|submission\\.key|clients\\.showKey|" +
       "views\\.rebuild|(?:print|download)\\..+)$",
   );
-  var FORM_WRITE = /^admin\.(?:submission\.|progress\.|transfer\.|keys\.|matching\.)/;
+  var FORM_WRITE = /^admin\.(?:submission\.|progress\.|transfer\.|keys\.|matching\.|marks\.)/;
+  var PARENT_PROPAGATE = /^admin\.(?:submission\.(?:update|delete)|transfer\.decide)$/;
   var CLIENT_WRITE = /^admin\.clients\./;
   var LIST_WRITE = /^admin\.lists\./;
 
@@ -93,9 +94,27 @@
   }
 
   /**
+   * Resolves a form slug or id to its cached form id using in-memory entries.
+   * @param {string} target Form slug or id.
+   * @return {string} Form id when known, or "".
+   */
+  function cachedFormId(target) {
+    if (!target) return "";
+    if (target.startsWith("f_")) return target;
+    var keys = Object.keys(mem);
+    for (var i = 0; i < keys.length; i++) {
+      var d = mem[keys[i]].data;
+      if (d?.form?.slug === target && d.form.id) return d.form.id;
+      var found = Array.isArray(d?.forms) ? d.forms.find((f) => f.slug === target) : null;
+      if (found?.id) return found.id;
+    }
+    return "";
+  }
+
+  /**
    * Drops cached and in-flight entries matching `predicate`, canceling stale
    * write-backs and `onFresh` callbacks for those keys only.
-   * @param {function(!Object): boolean} predicate Tests each entry's payload.
+   * @param {function(!Object, *=): boolean} predicate Tests each entry.
    */
   function invalidate(predicate) {
     if (typeof predicate !== "function") {
@@ -104,7 +123,7 @@
     }
     [mem, inflight].forEach(function (bag) {
       Object.keys(bag).forEach(function (k) {
-        if (!predicate(bag[k].payload)) return;
+        if (!predicate(bag[k].payload, bag[k].data)) return;
         keyGen[k] = (keyGen[k] || 0) + 1;
         delete bag[k];
       });
@@ -128,7 +147,9 @@
     }
     if (FORM_WRITE.test(a)) {
       var target = String(payload?.slug || payload?.id || "");
-      invalidate(function (p) {
+      var parentId = PARENT_PROPAGATE.test(a) ? cachedFormId(target) : "";
+      var propagate = PARENT_PROPAGATE.test(a);
+      invalidate(function (p, data) {
         var act = p.action;
         if (
           act !== "admin.submissions" &&
@@ -137,7 +158,14 @@
         )
           return false;
         var ref = String(p.slug || p.id || "");
-        return !target || target.startsWith("f_") || ref === target || ref.startsWith("f_");
+        if (!target || target.startsWith("f_") || ref === target || ref.startsWith("f_")) {
+          return true;
+        }
+        if (propagate && !data && (act === "admin.submissions" || act === "admin.forms.get")) {
+          return true;
+        }
+        var kbSrc = data?.form?.keyBooking?.source;
+        return !!(propagate && kbSrc && (!parentId || kbSrc === parentId));
       });
       return;
     }

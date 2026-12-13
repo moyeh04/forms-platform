@@ -117,12 +117,14 @@ var SheetViewsRegistrations = (function () {
     var out = registrationRows_(form, rows);
     var first = SheetViewsLayout.FIRST_ROW;
     SheetViewsLayout.writeRows(sh, out.values, out.shades);
-    if (rows.some((r) => !!r.link)) {
-      var formulas = rows.map(function (r) {
-        return [r.link ? SheetViewsLayout.hyperlink(r.link, "Open") : ""];
-      });
-      sh.getRange(first, LINK_COL_, rows.length, 1).setFormulas(formulas);
-    }
+    SheetViewsLayout.writeLinks(
+      sh,
+      first,
+      LINK_COL_,
+      rows.map(function (r) {
+        return r.link ? SheetViewsLayout.linkFormula(r.link, "Open") : "";
+      }),
+    );
     sh.getRange(first, 2, rows.length, 1).setFontWeight("bold");
     sh.setRowHeights(first, rows.length, ROW_PX_);
     SheetViewsLayout.frameBlocks(sh, { cols: COLS_, first: first, last: rows.length + 1 }, []);

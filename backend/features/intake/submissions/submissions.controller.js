@@ -12,17 +12,18 @@ var SubmissionsController = (function () {
     ResponsesRules.assertAcceptingSubmissions(form);
     var source = FormsBooking.keyBookingSource(form);
     var vform = source ? form : FormsPublic.validationForm(form);
-    var data = source
-      ? SubmissionsService.keyBookingAnswers(vform, source, req.sourceKey, req.data)
-      : SubmissionsService.checkedAnswers(vform, req.data);
+    if (source) KeysService.assertAttemptAllowed(source);
+    var data = source ? req.data : SubmissionsService.checkedAnswers(vform, req.data);
     var result = SubmissionsService.addSubmission(form, vform, data, {
       source: source,
       sourceKey: req.sourceKey,
       transfer: req.transfer,
     });
+    var savedData = result.savedData;
+    delete result.savedData;
     ResponsesNotify.afterChange(form);
-    result.emailed = ResponsesNotify.sendConfirmation(vform, result, data);
-    return SubmissionsService.transferResult(vform, result, data);
+    result.emailed = ResponsesNotify.sendConfirmation(vform, result, savedData);
+    return SubmissionsService.transferResult(vform, result, savedData);
   }
 
   /**
@@ -36,8 +37,12 @@ var SubmissionsController = (function () {
     var r = KeysService.findByKey(form, req.key);
     var locked = SubmissionsService.taskLocked(form);
     var scope = SubmissionsService.editScope(form);
+    var submission = ResponsesService.publicSubmission(r);
+    if (form.type === FormType.RESERVATION && FormsBooking.keyBookingSource(form)) {
+      submission = KeyBookingService.publicBooking(form, r, submission);
+    }
     return {
-      submission: ResponsesService.publicSubmission(r),
+      submission: submission,
       transfers: TransfersView.teamTransfers(form, r),
       keyExpires: r.keyExpires,
       canEdit: !!scope,
@@ -71,6 +76,7 @@ var SubmissionsController = (function () {
       keyHash: found.keyHash,
     });
     ResponsesNotify.afterChange(form);
+    ResponsesNotify.afterSourceChange(form);
     return SubmissionsService.transferResult(vform, { ref: found.ref, asked: asked }, data);
   }
 
@@ -86,9 +92,10 @@ var SubmissionsController = (function () {
     if (!form.editKey.allowDelete)
       ApiError.fail("delete_disabled", "Deleting is turned off for this form.");
     SubmissionsService.assertTaskOpen(form);
-    if (!SubmissionsService.cancelSubmission(form, found.id, found.keyHash))
-      ApiError.fail("bad_key", "That key is not right.");
+    var cancelled = SubmissionsService.cancelSubmission(form, found.id, found.keyHash);
+    if (!cancelled) ApiError.fail("bad_key", "That key is not right.");
     ResponsesNotify.afterChange(form);
+    cancelled.changedChildren.forEach(ResponsesNotify.afterChange);
     return { removed: true, ref: found.ref };
   }
 

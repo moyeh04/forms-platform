@@ -73,10 +73,13 @@ var BookingMarksService = (function () {
    * @return {!Object} The same marks, changed in place.
    */
   function linkView_(view, hidden) {
-    var keep = { name: hidden.indexOf("name") === -1, code: hidden.indexOf("code") === -1 };
+    var hideName = hidden.indexOf("name") !== -1;
+    var hideCode = hidden.indexOf("code") !== -1;
+    var hideMembers = hidden.indexOf("members") !== -1;
     view.members.forEach(function (m) {
-      if (!keep.name) m.name = "";
-      if (!keep.code) m.code = "";
+      var hideMate = hideMembers && !m.leader;
+      if (hideName || hideMate) m.name = "";
+      if (hideCode || hideMate) m.code = "";
     });
     return view;
   }

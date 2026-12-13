@@ -19,6 +19,29 @@
    */
   var LIMITED_LISTS = Object.freeze(["majors", "sections"]);
 
+  /** ASCII space boundary; character codes below this are control characters. */
+  var CONTROL_CHAR_END = 32;
+
+  /** ASCII DEL character code. */
+  var DEL_CHAR_CODE = 127;
+
+  /**
+   * Returns a trimmed HTTP(S) URL with no whitespace or control characters,
+   * or "" when invalid.
+   *
+   * @param {*} raw The raw URL value.
+   * @return {string} Safe HTTP(S) URL or empty string.
+   */
+  function safeHttpUrl(raw) {
+    var s = String(raw == null ? "" : raw).trim();
+    if (!/^https?:\/\//i.test(s) || /\s/.test(s)) return "";
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < CONTROL_CHAR_END || c === DEL_CHAR_CODE) return "";
+    }
+    return s;
+  }
+
   /**
    * Finds the field of a form that has a role.
    *
@@ -59,11 +82,11 @@
    */
   function driveLinkOf(form, data) {
     var byRole = valueByRole(form, data, "link");
-    if (byRole) return String(byRole);
+    if (byRole) return safeHttpUrl(byRole);
     var f = (form?.fields || []).find(function (fd) {
       return fd.type === "drive_link" && !!data?.[fd.id];
     });
-    return f ? String(data[f.id]) : "";
+    return f ? safeHttpUrl(data[f.id]) : "";
   }
 
   /**
@@ -243,6 +266,7 @@
 
   var api = {
     LIMITED_LISTS: LIMITED_LISTS,
+    safeHttpUrl: safeHttpUrl,
     fieldByRole: fieldByRole,
     valueByRole: valueByRole,
     driveLinkOf: driveLinkOf,

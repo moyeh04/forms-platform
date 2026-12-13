@@ -83,11 +83,11 @@ var PrintMarks = (function () {
    * @param {!Object} form The form.
    * @param {function(!Object): !Object} teamOf Gives the project link and
    *     the team of a booking, as `KeyBookingService.bookingTeams` does.
-   * @return {{values: !Array<!Array<*>>, shades: !Array<!Array<string>>,
-   *     blocks: !Array<!Object>}} The rows, tints and blocks.
+   * @return {{values: !Array<!Array<*>>, links: !Array<?string>,
+   *     shades: !Array<!Array<string>>, blocks: !Array<!Object>}} Rows & links.
    */
   function markRows_(form, teamOf) {
-    var out = { values: [], shades: [], blocks: [] };
+    var out = { values: [], links: [], shades: [], blocks: [] };
     bookings_(form).forEach(function (b, g) {
       var behind = teamOf(b.r);
       var view = Rules.bookingMarksView(form, behind.team, b.r.mark);
@@ -96,7 +96,7 @@ var PrintMarks = (function () {
       var start = out.values.length + PrintLayout.FIRST_ROW;
       var link = behind.link;
       var title = behind.title || b.r.title || "—";
-      var project = link ? SheetViewsLayout.hyperlink(link, title) : title;
+      var formula = link ? SheetViewsLayout.linkFormula(link, title) : "";
       view.members.forEach(function (m, i) {
         out.values.push([
           i === 0 ? b.time : "",
@@ -105,8 +105,9 @@ var PrintMarks = (function () {
           i === 0 && view.team !== null ? view.team : "",
           m.mark === null ? "" : m.mark,
           m.total === null ? "" : m.total,
-          i === 0 ? project : "",
+          i === 0 ? (formula ? "" : title) : "",
         ]);
+        out.links.push(i === 0 ? formula || null : "");
         out.shades.push(
           WIDTHS_.map(function (_, c) {
             return MERGED_COLS_.indexOf(c + 1) !== -1 ? PrintLayout.LABEL_FILL : tints[i % 2];
@@ -129,11 +130,12 @@ var PrintMarks = (function () {
     var first = PrintLayout.FIRST_ROW;
     var n = rows.values.length;
     sh.getRange(first, 1, n, COLS_)
-      .setValues(rows.values)
+      .setValues(SheetViewsLayout.safeGrid(rows.values))
       .setBackgrounds(rows.shades)
       .setFontFamily(SheetStyle.PALETTE.font)
       .setFontSize(PrintLayout.BODY_FONT)
       .setVerticalAlignment("middle");
+    SheetViewsLayout.writeLinks(sh, first, PROJECT_COL_, rows.links);
     sh.getRange(first, NUMBER_COLS_.from, n, NUMBER_COLS_.count).setHorizontalAlignment("center");
     sh.setRowHeights(first, n, ROW_PX_);
     MERGED_COLS_.forEach(function (col) {

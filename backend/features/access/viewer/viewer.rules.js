@@ -69,11 +69,14 @@ var ViewerRules = (function () {
    * @return {!Array<{id: string, label: string}>} The columns.
    */
   function visibleColumns_(client, form) {
+    var hidden = client.hiddenColumns;
+    var mf = Rules.fieldByRole(form, "members");
+    var hasEnabledMembers = !!mf && mf.enabled !== false;
+    var hideMembers = hidden.indexOf("members") !== -1 || hidden.indexOf("name") !== -1;
     return VIEW_COLUMNS_[viewKind_(form)]
       .filter(function (c) {
-        var members = c[0] === "members" ? Rules.fieldByRole(form, "members") : null;
-        if (members && members.enabled === false) return false;
-        return client.hiddenColumns.indexOf(c[0]) === -1;
+        if (c[0] === "members") return hasEnabledMembers && !hideMembers;
+        return hidden.indexOf(c[0]) === -1;
       })
       .map(function (c) {
         return { id: c[0], label: c[1] };

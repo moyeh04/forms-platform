@@ -11,7 +11,31 @@
   var CONTROL_CHAR_END = 32;
   var DEL_CHAR_CODE = 127;
   var HTTP_SCHEME = /^https?:\/\//i;
+  var ALLOWED_HREF_SCHEME = /^(?:https?:\/\/|(?:tel|mailto|blob):)/i;
+  var PROTOCOL_REL = /^[/\\]{2}/;
+  var HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
   var WHITESPACE = /\s/;
+
+  /**
+   * Says whether an `href` attribute value uses an allowed scheme (`https:`,
+   * `http:`, `tel:`, `mailto:`, `blob:`), fragment (`#`), or relative path
+   * without control characters.
+   *
+   * @param {*} raw The candidate `href` value.
+   * @return {boolean} True when safe to place on an element.
+   */
+  function isAllowedHref(raw) {
+    var s = String(raw == null ? "" : raw).trim();
+    if (!s) return true;
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < CONTROL_CHAR_END || c === DEL_CHAR_CODE) return false;
+    }
+    if (s.charAt(0) === "#") return true;
+    if (ALLOWED_HREF_SCHEME.test(s)) return true;
+    if (PROTOCOL_REL.test(s)) return false;
+    return !HAS_SCHEME.test(s);
+  }
 
   /**
    * Says whether a value stands for nothing to add.
@@ -51,6 +75,10 @@
    */
   function setAttr(el, k, v) {
     if (isNothing(v) || setProperty(el, k, v)) return;
+    if (k.toLowerCase() === "href") {
+      if (isAllowedHref(v)) el.setAttribute("href", v === true ? "" : String(v).trim());
+      return;
+    }
     if (k.slice(0, 2) === "on" && typeof v === "function") {
       el.addEventListener(k.slice(2), v);
     } else if (FLAGS.indexOf(k) !== -1) {

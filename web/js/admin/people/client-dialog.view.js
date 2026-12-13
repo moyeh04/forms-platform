@@ -22,6 +22,7 @@
     ["level", "Level"],
     ["section", "Section"],
     ["group", "Group"],
+    ["members", "Teammates"],
     ["link", "Link"],
     ["review", "Review"],
     ["mark", "Mark"],
@@ -293,8 +294,6 @@
     function clearError() {
       ref.dlg.setError("");
     }
-    body.addEventListener("input", clearError);
-    body.addEventListener("change", clearError);
-    body.addEventListener("click", clearError);
+    ["input", "change", "click"].forEach((ev) => body.addEventListener(ev, clearError));
   };
 })(window.App);

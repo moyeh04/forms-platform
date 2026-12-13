@@ -42,7 +42,10 @@
     }
     if (f.type === "slot") return R.slotText(form, v);
     if (f.type === "drive_link") {
-      return h("a", { href: v, target: "_blank", rel: "noopener" }, "Open link");
+      var href = ui.safeHref(v);
+      return href
+        ? h("a", { href: href, target: "_blank", rel: "noopener noreferrer" }, "Open link")
+        : String(v || "");
     }
     if (f.type === "arabic_name") return ui.bdi(v);
     return String(v);
@@ -79,10 +82,15 @@
     var hasLinkField = (form.fields || []).some(function (f) {
       return f.type === "drive_link" && !!s.data[f.id];
     });
-    if (s.link && !hasLinkField) {
+    var extHref = ui.safeHref(s.link);
+    if (extHref && !hasLinkField) {
       rows.push(
         h("dt", null, "Project link"),
-        h("dd", null, h("a", { href: s.link, target: "_blank", rel: "noopener" }, "Open link")),
+        h(
+          "dd",
+          null,
+          h("a", { href: extHref, target: "_blank", rel: "noopener noreferrer" }, "Open link"),
+        ),
       );
     }
     var mates = (s.teamMembers || []).filter(function (m) {

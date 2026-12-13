@@ -9,14 +9,21 @@
 const vm = require("node:vm");
 const crypto = require("node:crypto");
 const zlib = require("node:zlib");
-const { rawBundleSource } = require("../../scripts/build/bundle-backend.js");
+const { bundleSource, rawBundleSource } = require("../../scripts/build/bundle-backend.js");
 
-let cachedBackendScript = null;
-function compiledBackend() {
-  if (!cachedBackendScript) {
-    cachedBackendScript = new vm.Script(rawBundleSource().code, { filename: "Code.gs" });
+let cachedRawBackend = null;
+let cachedMinBackend = null;
+function compiledBackend(minified) {
+  if (minified) {
+    if (!cachedMinBackend) {
+      cachedMinBackend = new vm.Script(bundleSource().code, { filename: "Code.min.gs" });
+    }
+    return cachedMinBackend;
   }
-  return cachedBackendScript;
+  if (!cachedRawBackend) {
+    cachedRawBackend = new vm.Script(rawBundleSource().code, { filename: "Code.gs" });
+  }
+  return cachedRawBackend;
 }
 
 /* ── Spreadsheet ─────────────────────────────────────────────── */
@@ -1066,7 +1073,7 @@ function createWorld(options = {}) {
   sandbox.Math.random = () => (world.random ? world.random() : Math.random());
 
   const ctx = vm.createContext(sandbox);
-  compiledBackend().runInContext(ctx);
+  compiledBackend(Boolean(options.minified)).runInContext(ctx);
 
   world.ctx = ctx;
   world.setNow = (ms) => {

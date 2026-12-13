@@ -254,3 +254,44 @@ test(
     );
   },
 );
+
+test(
+  "Transfer dashboard: stale decision errors reload the transfer list " +
+    "after toasting the reason",
+  async () => {
+    for (const code of ["transfer_empty_confirm", "transfer_heir", "transfer_gone"]) {
+      const w = boot();
+      const { a } = leaderAsked(w);
+      const p = await openAdmin(w, `#/f/${w.slug}`);
+      const A = p.win.App.admin;
+      const R = A.responses;
+      let reloads = 0;
+      const origCall = A.call;
+      A.call = async (action, extra, opts) => {
+        if (action === "admin.transfer.decide") {
+          const err = new Error("Stale transfer state: " + code);
+          err.code = code;
+          throw err;
+        }
+        return origCall(action, extra, opts);
+      };
+      const container = p.win.document.createElement("div");
+      const [transfer] = rows(w).transfers;
+      const page = {
+        form: w.admin({ action: "admin.forms.get", id: w.slug }).form,
+        all: rows(w).submissions,
+        transfers: [transfer],
+        needsBox: container,
+        reload: () => {
+          reloads++;
+        },
+      };
+      R.paintNeeds(page);
+      container.querySelector('[name="transfer-reject"]').click();
+      await settle(8);
+      assert.equal(reloads, 1, `${code} triggers page reload to clear stale row`);
+      assert.ok(p.text().includes("Stale transfer state: " + code), `${code} shows error toast`);
+      assert.ok(a.ok);
+    }
+  },
+);

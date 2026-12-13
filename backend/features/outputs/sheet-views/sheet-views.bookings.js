@@ -29,6 +29,9 @@ var SheetViewsBookings = (function () {
   /** The column of the code; it and the phone are centred. */
   var CODE_COL_ = 4;
 
+  /** The column of the project title / hyperlink. */
+  var PROJECT_COL_ = 6;
+
   /** Where a day or time missing from the timetable sorts: last. */
   var UNKNOWN_ = 999;
 
@@ -68,20 +71,20 @@ var SheetViewsBookings = (function () {
 
   /**
    * Makes the row of one booking using live parent registration fields and
-   * Drive link when available, with the day cell left for the label.
+   * Drive link when available, returning plain cell values and any link formula.
    *
    * @param {!Object} p The slot of the booking, from `SlotsRules.slotParts`.
    * @param {!Object} r The booking.
    * @param {{withMembers: boolean, teamOf: function(!Object): !Object}} opts
    *     Teammate toggle and parent-team resolver.
-   * @return {!Array<*>} The row.
+   * @return {{vals: !Array<*>, link: ?string}} Plain values and link formula.
    */
   function bookingRow_(p, r, opts) {
     var behind = opts.teamOf(r);
     var timeLabel = Rules.formatSlotLabel(p.day, p.time);
     var title = behind.title || r.title || "";
-    var project = behind.link ? SheetViewsLayout.hyperlink(behind.link, title || "Link") : title;
-    var row = ["", timeLabel, behind.name, behind.code, behind.phone, project];
+    var formula = behind.link ? SheetViewsLayout.linkFormula(behind.link, title || "Link") : "";
+    var row = ["", timeLabel, behind.name, behind.code, behind.phone, formula ? "" : title];
     if (opts.withMembers) {
       row.push(
         behind.teammates
@@ -92,7 +95,7 @@ var SheetViewsBookings = (function () {
           .join(", "),
       );
     }
-    return row;
+    return { vals: row, link: formula || (title ? null : "") };
   }
 
   /**
@@ -102,11 +105,11 @@ var SheetViewsBookings = (function () {
    * @param {!Array<!Object>} rows The bookings in order.
    * @param {{withMembers: boolean, teamOf: function(!Object): !Object}} opts
    *     Teammate toggle and parent-team resolver.
-   * @return {{values: !Array<!Array<*>>, shades: !Array<!Array<string>>,
-   *     blocks: !Array<!Object>}} The rows, tints and blocks.
+   * @return {{values: !Array<!Array<*>>, links: !Array<?string>,
+   *     shades: !Array<!Array<string>>, blocks: !Array<!Object>}} Rows & links.
    */
   function dayRows_(form, rows, opts) {
-    var out = { values: [], shades: [], blocks: [] };
+    var out = { values: [], links: [], shades: [], blocks: [] };
     var current = null;
     rows.forEach(function (r) {
       var p = SlotsRules.slotParts(form, r.slot);
@@ -123,9 +126,10 @@ var SheetViewsBookings = (function () {
       var tint = current.style.shades[current.length % 2];
       var dayLabel = current.length === 0 ? current.label : "";
       current.length++;
-      var vals = bookingRow_(p, r, opts);
-      vals[0] = dayLabel;
-      out.values.push(vals);
+      var built = bookingRow_(p, r, opts);
+      built.vals[0] = dayLabel;
+      out.values.push(built.vals);
+      out.links.push(built.link);
       var row = Array.from({ length: WIDTHS_.length + (opts.withMembers ? 1 : 0) }, () => tint);
       row[0] = current.style.solid;
       out.shades.push(row);
@@ -137,14 +141,15 @@ var SheetViewsBookings = (function () {
    * Writes the rows of the bookings, labels each day and frames it.
    *
    * @param {!SpreadsheetApp.Sheet} sh The tab.
-   * @param {{values: !Array<!Array<*>>, shades: !Array<!Array<string>>,
-   *     blocks: !Array<!Object>}} rows The rows of `dayRows_`.
+   * @param {{values: !Array<!Array<*>>, links: !Array<?string>,
+   *     shades: !Array<!Array<string>>, blocks: !Array<!Object>}} rows Data.
    * @param {number} cols Total number of columns in the view.
    */
   function writeDays_(sh, rows, cols) {
     var first = SheetViewsLayout.FIRST_ROW;
     var n = rows.values.length;
     SheetViewsLayout.writeRows(sh, rows.values, rows.shades);
+    SheetViewsLayout.writeLinks(sh, first, PROJECT_COL_, rows.links);
     sh.getRange(first, LEADER_COL_, n, 1).setFontWeight("bold");
     sh.getRange(first, 2, n, 1).setHorizontalAlignment("center");
     sh.getRange(first, CODE_COL_, n, 2).setHorizontalAlignment("center");

@@ -71,3 +71,26 @@ test("Stylelint config: font-size-adjust is refused in base and picture styleshe
   );
   assert.deepEqual(disallowed, []);
 });
+
+test("Stylelint check: checkAsync reports clean and failing stylesheets", async () => {
+  const root = repo({
+    "css/ok.css": "a {\n  margin-inline-start: 0;\n}\n",
+    "css/bad.css": "a {\n  margin-left: 0;\n}\n",
+  });
+  assert.deepEqual(await stylelint.checkAsync(root, ["css/ok.css"], CONFIG), []);
+  assert.deepEqual(await stylelint.checkAsync(root, ["web/app.js"], CONFIG), []);
+  const found = (await stylelint.checkAsync(root, ["css/bad.css"], CONFIG)).map(
+    (f) => `${f.file}:${f.line} ${f.rule}`,
+  );
+  assert.deepEqual(found, ["css/bad.css:2 stylelint/property-disallowed-list"]);
+});
+
+test("Stylelint check: buildArgs uses content cache strategy and a .json cache file", () => {
+  const root = repo({ "node_modules/.keep": "" });
+  const args = stylelint.buildArgs(root, ["web/css/theme.css"]);
+  assert.ok(args.includes("--cache"));
+  const strategyIdx = args.indexOf("--cache-strategy");
+  assert.equal(args[strategyIdx + 1], "content");
+  const locationIdx = args.indexOf("--cache-location");
+  assert.equal(args[locationIdx + 1], path.join("node_modules", ".cache", "stylelint.json"));
+});

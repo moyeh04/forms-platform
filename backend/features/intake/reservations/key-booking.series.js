@@ -107,30 +107,80 @@ var KeyBookingSeries = (function () {
   }
 
   /**
+   * Lists non-draft reservation forms pointing to `source`, including ones
+   * whose `keyBooking.enabled` switch was later turned off.
+   *
+   * @param {!Object} source The parent registration form.
+   * @return {!Array<!Object>} Candidate child reservation forms.
+   */
+  function linkedReservations_(source) {
+    return FormsService.listForms().filter(function (f) {
+      return (
+        f.type === FormType.RESERVATION &&
+        f.status !== FormStatus.DRAFT &&
+        f.keyBooking?.source === source.id
+      );
+    });
+  }
+
+  /**
+   * Says whether a child booking row belongs to the cancelled parent team.
+   * Matches `_source.ref`, skips `_manual` bookings, then checks cryptographic
+   * `keyHash` before falling back to leader code on unsealed legacy rows.
+   *
+   * @param {!Object} b The child booking row.
+   * @param {!Object} ctx `{source, reg, expectedHash, codeFallback}`.
+   * @return {boolean} True when `b` must be cancelled.
+   */
+  function matchesCancelledParent_(b, ctx) {
+    var src = b.data?._source;
+    if (src?.ref) {
+      return src.ref === ctx.reg.ref && (!src.form || src.form === ctx.source.id);
+    }
+    if (b.data?._manual) return false;
+    if (ctx.expectedHash) return !!b.keyHash && b.keyHash === ctx.expectedHash;
+    return ctx.codeFallback && b.code === ctx.reg.code;
+  }
+
+  /**
    * Cancels live child key-bookings belonging to a cancelled registration and
-   * revokes their booking keys so a deleted team keeps no ghost slot.
+   * revokes their booking keys. Returns modified child forms so the caller can
+   * notify their sheet views after releasing `Lock.withLock`.
    *
    * @param {!Object} source The registration form.
    * @param {!Object} reg The cancelled registration.
+   * @param {{parentKey: (string|undefined), sharedCode: (boolean|undefined)}=} opts
+   *     Optional unsealed parent key and shared-code flag.
+   * @return {!Array<!Object>} Child forms whose bookings were modified.
    */
-  function cancelChildBookings_(source, reg) {
-    if (source.type === FormType.RESERVATION || !Rules.issuesKeys(source)) return;
-    bookingsOf_(source).forEach(function (child) {
-      var changed = false;
-      ResponsesRepository.readResponses(child).forEach(function (b) {
-        var src = b.data?._source;
-        var match = src?.ref
-          ? src.ref === reg.ref && (!src.form || src.form === source.id)
-          : !!reg.code && b.code === reg.code;
-        if (!match) return;
-        b.deleted = true;
-        b.keyHash = "";
-        b.keySeal = "";
-        ResponsesRepository.saveResponse(child, b);
-        changed = true;
-      });
-      if (changed) ResponsesNotify.afterChange(child);
+  function cancelChildBookings_(source, reg, opts) {
+    if (source.type === FormType.RESERVATION) return [];
+    var parentKey = opts?.parentKey || "";
+    var sharedCode = !!opts?.sharedCode;
+    var affected = [];
+    linkedReservations_(source).forEach(function (child) {
+      try {
+        var ctx = {
+          source: source,
+          reg: reg,
+          expectedHash: parentKey ? KeysService.keyHash(child, parentKey) : "",
+          codeFallback: !!child.keyBooking?.enabled && !parentKey && !sharedCode && !!reg.code,
+        };
+        var changed = false;
+        ResponsesRepository.readResponses(child).forEach(function (b) {
+          if (!matchesCancelledParent_(b, ctx)) return;
+          b.deleted = true;
+          b.keyHash = "";
+          b.keySeal = "";
+          ResponsesRepository.saveResponse(child, b);
+          changed = true;
+        });
+        if (changed) affected.push(child);
+      } catch (e) {
+        Logger.log("Child booking cancel skipped for " + child.slug + ": " + e.message);
+      }
     });
+    return affected;
   }
 
   /**

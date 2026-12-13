@@ -647,3 +647,127 @@ test(
     assert.equal(res.rows[0].time, "00:30 - 01:00");
   },
 );
+
+test(
+  "Viewer: hiddenColumns and disabled reservation fields block parent PII, " +
+    "titleLink, and teammate leakage",
+  () => {
+    const w = boot();
+    const teams = w.admin({
+      action: "admin.forms.create",
+      type: "team_registration",
+      title: "Senior Teams",
+      term: "Fall 2027",
+    }).form;
+    const tForm = w.admin({ action: "admin.forms.get", id: teams.id }).form;
+    tForm.fields.push({
+      id: "project_link",
+      type: "drive_link",
+      role: "link",
+      label: { en: "Project link", ar: "رابط المشروع" },
+      required: false,
+      enabled: true,
+    });
+    w.admin({
+      action: "admin.forms.update",
+      id: teams.id,
+      patch: { status: "open", fields: tForm.fields },
+    });
+    const driveUrl = `https://drive.google.com/file/d/${ID("k")}/view`;
+    const reg = w.api({
+      action: "submit",
+      slug: teams.slug,
+      data: {
+        email: "secret-parent@example.com",
+        leader_name: "أحمد محمد محمود أحمد",
+        leader_code: "4230777",
+        phone: "01099887766",
+        major: "حاسبات",
+        level: "صفر / الأولى",
+        section: "4C-TH1",
+        curriculum: "2020",
+        team_size: "2",
+        title: "Private Project",
+        project_link: driveUrl,
+        members: [
+          {
+            name: "سارة خالد حسن علي",
+            phone: "01112345678",
+            code: "4230778",
+            level: "صفر / الأولى",
+            curriculum: "2020",
+            section: "4C-TH1",
+          },
+        ],
+      },
+    });
+    const bookForm = w.admin({
+      action: "admin.forms.create",
+      type: "reservation",
+      title: "Private Defense",
+      term: "Fall 2027",
+    }).form;
+    const bFull = w.admin({ action: "admin.forms.get", id: bookForm.id }).form;
+    const bFields = bFull.fields.map((f) => {
+      if (f.role === "members") return { ...f, enabled: true };
+      if (["phone", "email", "level", "section"].includes(f.role || f.id)) {
+        return { ...f, enabled: false, required: false };
+      }
+      return f;
+    });
+    w.admin({
+      action: "admin.forms.update",
+      id: bookForm.id,
+      patch: {
+        status: "open",
+        fields: bFields,
+        slots: {
+          days: [{ label: "Sunday", date: "2027-11-14", times: ["12:30 - 12:50"] }],
+          capacity: 1,
+        },
+        keyBooking: { enabled: true, source: teams.id },
+      },
+    });
+    assert.equal(
+      w.api({
+        action: "submit",
+        slug: bookForm.slug,
+        sourceKey: reg.key,
+        data: { slot: { day: "sunday", time: "12:30 - 12:50" } },
+      }).ok,
+      true,
+    );
+
+    // Link with access ONLY to the booking form must never receive disabled parent scalar PII.
+    const baseClient = w.client({ forms: [bookForm.slug] });
+    const baseView = w.data(baseClient.token, bookForm.slug, { mode: "all" });
+    assert.equal(baseView.rows[0].titleLink, driveUrl);
+    assert.equal(baseView.rows[0].members, "سارة خالد حسن علي");
+    assert.equal(baseView.rows[0].phone, "");
+    assert.equal(baseView.rows[0].email, "");
+    assert.equal(baseView.rows[0].level, "");
+    assert.equal(baseView.rows[0].section, "");
+    assert.equal(JSON.stringify(baseView).includes("01099887766"), false);
+    assert.equal(JSON.stringify(baseView).includes("secret-parent@example.com"), false);
+
+    // hiddenColumns: ["link"] strips titleLink even when title is visible.
+    const noLink = w.client({ forms: [bookForm.slug], hiddenColumns: ["link"] });
+    const noLinkView = w.data(noLink.token, bookForm.slug, { mode: "all" });
+    assert.equal(noLinkView.rows[0].title, "Private Project");
+    assert.equal(noLinkView.rows[0].titleLink, undefined);
+    assert.equal(JSON.stringify(noLinkView).includes(driveUrl), false);
+
+    // hiddenColumns: ["name"] and ["members"] suppress both members column and row.members.
+    for (const col of ["name", "members"]) {
+      const c = w.client({ forms: [bookForm.slug], hiddenColumns: [col] });
+      const v = w.data(c.token, bookForm.slug, { mode: "all" });
+      assert.equal(
+        v.columns.some((x) => x.id === "members"),
+        false,
+        `hiddenColumns [${col}] drops members column`,
+      );
+      assert.equal(v.rows[0].members, undefined, `hiddenColumns [${col}] drops row.members`);
+      assert.equal(JSON.stringify(v).includes("سارة خالد حسن علي"), false);
+    }
+  },
+);

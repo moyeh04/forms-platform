@@ -7,6 +7,7 @@
 ListsService.configure({ listForms: FormsService.listForms });
 FormsPatch.configure({ onSlugChanging: ClientsService.keepClientForms });
 FormsPublic.configure({ slotAvailability: ResponsesService.slotAvailability });
+ResponsesNotify.configure({ linkedBookings: KeyBookingSeries.bookingsOf });
 FormsService.configure({
   onDeleted: ClientsService.forgetForm,
   slotAvailability: ResponsesService.slotAvailability,

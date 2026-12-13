@@ -732,3 +732,65 @@ test("Hover prefetch: single-flight cap, auth pause, touch and detached guards",
   await settle(2);
   assert.equal(calls.length, 1, "subsequent hover prefetches stay suppressed");
 });
+
+test(
+  "Read cache: parent registration writes invalidate cached child " +
+    "keyBooking reservation entries",
+  async (t) => {
+    const { w, form: unrelated } = bootReservation();
+    const parent = w.admin({
+      action: "admin.forms.create",
+      type: "team_registration",
+      title: "Parent Teams",
+      term: "Fall 2027",
+    }).form;
+    const child = w.admin({
+      action: "admin.forms.create",
+      type: "reservation",
+      title: "Child Booking",
+      term: "Fall 2027",
+    }).form;
+    w.admin({
+      action: "admin.forms.update",
+      id: child.id,
+      patch: { status: "open", keyBooking: { enabled: true, source: parent.id } },
+    });
+    const dom = await openPage("admin.html", w);
+    t.after(() => dom.window.close());
+    const { api, readCache: rc } = dom.window.App;
+    api.setPin("4321");
+    const adm = { pin: "4321", device: "" };
+
+    for (const action of [
+      "admin.submission.update",
+      "admin.submission.delete",
+      "admin.transfer.decide",
+    ]) {
+      await api.admin("admin.submissions", { slug: parent.slug });
+      await api.admin("admin.submissions", { slug: child.slug });
+      await api.admin("admin.submissions", { slug: unrelated.slug });
+      assert.equal(rc.isFresh({ action: "admin.submissions", slug: child.slug, admin: adm }), true);
+      assert.equal(
+        rc.isFresh({ action: "admin.submissions", slug: unrelated.slug, admin: adm }),
+        true,
+      );
+
+      rc.invalidateForWrite({ action, slug: parent.slug });
+      assert.equal(
+        rc.isFresh({ action: "admin.submissions", slug: parent.slug, admin: adm }),
+        false,
+        `${action} invalidates parent cache`,
+      );
+      assert.equal(
+        rc.isFresh({ action: "admin.submissions", slug: child.slug, admin: adm }),
+        false,
+        `${action} invalidates linked child keyBooking cache`,
+      );
+      assert.equal(
+        rc.isFresh({ action: "admin.submissions", slug: unrelated.slug, admin: adm }),
+        true,
+        `${action} keeps unrelated reservation cache warm`,
+      );
+    }
+  },
+);

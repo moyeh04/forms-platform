@@ -197,7 +197,7 @@
   function membersCell(form, s) {
     if (form.type !== FormType.RESERVATION) return s.members;
     var mf = Rules.fieldByRole(form, "members");
-    if (mf && mf.enabled === false) return "";
+    if (!mf || mf.enabled === false) return "";
     var list = s.data.members?.length
       ? s.data.members
       : (s.teamMembers || []).filter(function (m) {
