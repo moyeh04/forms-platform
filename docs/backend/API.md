@@ -146,12 +146,12 @@ the lock.
 
 ### Sheet views and printing
 
-| Action                     | Lock | Writes                                                                                   |
-| -------------------------- | ---- | ---------------------------------------------------------------------------------------- |
-| `admin.views.rebuild`      | no   | Repaints the form's tinted tabs now. It reads the responses and writes only its own tabs |
-| `admin.print.reservations` | no   | A print tab for one day in the form's spreadsheet, and its PDF in Drive                  |
-| `admin.print.teamList`     | no   | A print tab with the team list, and its PDF in Drive                                     |
-| `admin.print.marks`        | no   | A print tab with custom booking marks criteria, and its PDF in Drive                     |
+| Action                     | Lock | Writes                                                                                                   |
+| -------------------------- | ---- | -------------------------------------------------------------------------------------------------------- |
+| `admin.views.rebuild`      | no   | Repaints the form's tinted tabs now. It reads the responses and writes only its own tabs                 |
+| `admin.print.reservations` | no   | A print tab for one day or `dayId: "all"` overview (with optional `columns`), plus its PDF and `xlsxUrl` |
+| `admin.print.teamList`     | no   | A print tab with the team list (with optional `columns`), plus its PDF and `xlsxUrl`                     |
+| `admin.print.marks`        | no   | A print tab with custom booking marks criteria (with optional `columns`), plus its PDF and `xlsxUrl`     |
 
 ### Download all
 

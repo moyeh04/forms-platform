@@ -35,6 +35,8 @@ async function printed(w, token, slug, before) {
     printedTimes++;
   };
   p.click('[name="print"]');
+  assert.ok(p.$("dialog.print-dialog[open]"), "Print opens Unified Print Studio");
+  p.click('[name="studio-print"]');
   assert.equal(printedTimes, 1);
   return p.$(".print-sheet");
 }
@@ -133,12 +135,14 @@ test(
       assert.equal(p.$(".print-sheet"), sheetBefore, "beforeprint reuses prepared sheet");
     };
     p.click('[name="print"]');
+    p.click('[name="studio-print"]');
     assert.ok(sheetBefore && sheetBefore.textContent.includes("2 teams"));
     win.dispatchEvent(new win.Event("afterprint"));
     assert.equal(p.$(".print-sheet"), null);
 
     // Omitting afterprint still resets prepared state when search narrows the list.
     p.click('[name="print"]');
+    p.click('[name="studio-print"]');
     p.type('[name="search"]', "Project 2");
     assert.equal(p.$(".print-sheet"), null);
     win.dispatchEvent(new win.Event("beforeprint"));

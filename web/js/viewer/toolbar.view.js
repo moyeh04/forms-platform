@@ -17,7 +17,6 @@
 
   /**
    * Draws a select.
-   *
    * @param {string} value The picked value.
    * @param {!Array<!Array<string>>} options Each option as [value, text].
    * @param {function(string)} onchange What a pick does.
@@ -26,27 +25,21 @@
   V.select = function (value, options, onchange) {
     return h(
       "select",
-      {
-        class: "select",
-        onchange: function (e) {
-          onchange(e.target.value);
-        },
-      },
-      options.map(function (o) {
-        return h("option", { value: o[0], selected: String(o[0]) === String(value) }, o[1]);
-      }),
+      { class: "select", onchange: (e) => onchange(e.target.value) },
+      options.map((o) =>
+        h("option", { value: o[0], selected: String(o[0]) === String(value) }, o[1]),
+      ),
     );
   };
 
   /**
    * Draws the picker of the forms the link shows.
-   *
    * @return {!Element} The picker.
    */
   function formPicker() {
     var sel = V.select(
       S.slug,
-      S.me.forms.map(function (f) {
+      S.me.forms.map((f) => {
         var caption = FormMetadata.caption(f);
         return [f.slug, f.title + (caption ? " (" + caption + ")" : "")];
       }),
@@ -65,16 +58,13 @@
 
   /**
    * Draws the Day select for reservation `day` mode.
-   *
    * @param {!Object} d The data of the form.
    * @return {!Element} The day selector.
    */
   function daySelect(d) {
     var sel = V.select(
       S.dayId,
-      d.days.map(function (x) {
-        return [x.id, x.label];
-      }),
+      d.days.map((x) => [x.id, x.label]),
       function (v) {
         S.dayId = v;
         V.applyView();
@@ -206,6 +196,11 @@
     );
   }
 
+  /** Prefetches the lazy print/marks chunk quietly in the background. */
+  function prefetchPrintChunk() {
+    App.loadChunk?.("marks")?.catch(() => {});
+  }
+
   /**
    * Draws the Configure marks button for links allowed to edit mark criteria.
    *
@@ -272,14 +267,18 @@
       }),
     );
     var hasMarks = d.kind === "reservation" && d.columns.some((c) => c.id === "mark");
-    if (hasMarks) filterItems.push(showMarksChip());
+    if (hasMarks) {
+      filterItems.push(showMarksChip());
+      prefetchPrintChunk();
+    }
+    var printBtn = toolButton("print", "printer", "Print / Export", V.openPrintStudio);
+    printBtn.addEventListener("pointerenter", prefetchPrintChunk, { once: true });
+    printBtn.addEventListener("focus", prefetchPrintChunk, { once: true });
     var actionItems = [];
     if (d.kind === "reservation" && d.canConfigureMarks) actionItems.push(configureMarksButton(d));
     actionItems.push(
-      toolButton("refresh", "refresh", "Refresh", function () {
-        V.reload("Updated", true);
-      }),
-      toolButton("print", "printer", "Print / PDF", V.print),
+      toolButton("refresh", "refresh", "Refresh", () => V.reload("Updated", true)),
+      printBtn,
     );
     return h(
       "div",

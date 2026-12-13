@@ -112,10 +112,13 @@ var BookingMarksService = (function () {
     return out;
   }
 
+  /** Member profile keys redacted when hidden on a viewer link. */
+  var REDACT_FIELDS_ = ["name", "code", "section", "level", "phone", "email"];
+
   /**
-   * Redacts member names and codes hidden by a private link, attaching an
-   * opaque salted `key` wherever a member's code is stripped so restricted
-   * reviewers can still save marks without exposing student codes.
+   * Redacts member identity and profile fields hidden by a private link,
+   * attaching an opaque salted `key` wherever a member's code is stripped so
+   * restricted reviewers can still save marks without exposing student codes.
    *
    * @param {!Object} view The marks view from `Rules.bookingMarksView`.
    * @param {?Object} form Booking form used to scope opaque keys.
@@ -124,16 +127,20 @@ var BookingMarksService = (function () {
    */
   function linkView_(view, form, opts) {
     var hidden = (opts && opts.hidden) || [];
-    var hideName = hidden.indexOf("name") !== -1;
     var hideCode = hidden.indexOf("code") !== -1;
     var hideMembers = hidden.indexOf("members") !== -1;
+    var hiddenFields = REDACT_FIELDS_.filter(function (k) {
+      return hidden.indexOf(k) !== -1;
+    });
     view.members.forEach(function (m) {
       var hideMate = hideMembers && !m.leader;
       if ((hideCode || hideMate) && m.code) {
         m.key = memberKey_(form || null, opts && opts.submissionId, opts && opts.clientId, m.code);
       }
-      if (hideName || hideMate) m.name = "";
-      if (hideCode || hideMate) m.code = "";
+      var keys = hideMate ? REDACT_FIELDS_ : hiddenFields;
+      keys.forEach(function (k) {
+        m[k] = "";
+      });
     });
     return view;
   }

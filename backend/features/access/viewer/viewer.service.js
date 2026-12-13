@@ -73,7 +73,7 @@ var ViewerService = (function () {
     if (!source) return hidden;
     var allow = canReadParent !== undefined ? !!canReadParent : clientCanSee_(client, source);
     if (allow) return hidden;
-    ["name", "code", "members"].forEach((k) => {
+    ["name", "code", "members", "section", "level", "phone", "email"].forEach((k) => {
       if (!fieldEnabled_(form, k) && hidden.indexOf(k) === -1) hidden.push(k);
     });
     return hidden;

@@ -108,8 +108,8 @@
    *
    * @param {?Object} form The form.
    * @param {?Object} data The answers.
-   * @return {!Array<{name: string, code: string, phone: string, section:
-   *     string, leader: boolean}>} The people.
+   * @return {!Array<{name: string, code: string, phone: string, email: string,
+   *     level: string, section: string, leader: boolean}>} The people.
    */
   function membersOf(form, data) {
     var out = [];
@@ -120,6 +120,8 @@
         name: name,
         code: valueByRole(form, data, "code") || "",
         phone: valueByRole(form, data, "phone") || "",
+        email: valueByRole(form, data, "email") || "",
+        level: answers.level || "",
         section: answers.section || "",
         leader: true,
       });
@@ -129,6 +131,8 @@
         name: m.name || "",
         code: m.code || "",
         phone: m.phone || "",
+        email: m.email || "",
+        level: m.level || "",
         section: m.section || "",
         leader: false,
       });
@@ -141,8 +145,8 @@
    *
    * @param {?Object} form The form.
    * @param {?Object} data The answers.
-   * @return {!Array<{name: string, code: string, phone: string, section:
-   *     string, leader: boolean}>} The teammates.
+   * @return {!Array<{name: string, code: string, phone: string, email: string,
+   *     level: string, section: string, leader: boolean}>} The teammates.
    */
   function teammatesOf(form, data) {
     return membersOf(form, data).filter(function (m) {

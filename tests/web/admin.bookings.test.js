@@ -399,6 +399,7 @@ test("Mark Entry dialog: marks_changed conflict Load latest and Overwrite", asyn
   p.click('[name="marks-close"]');
   p.win.print = () => {};
   p.click('[name="print-page"]');
+  p.click('[name="studio-print"]');
   assert.ok(
     p.$(".print-sheet .marks-print").textContent.includes("15"),
     "A4 print reflects Load latest marks even after Cancel",
@@ -489,6 +490,7 @@ test("Admin bookings: toolbar Marks sheet, CSV custom columns, and A4 print", as
   // Shared A4 print renders custom criteria and switches to landscape for 4+ criteria.
   p.win.print = () => {};
   p.click('[name="print-page"]');
+  p.click('[name="studio-print"]');
   const sheet = p.$(".print-sheet");
   assert.ok(sheet.classList.contains("is-landscape"), "4+ criteria prints in landscape");
   const heads = new Set(
@@ -512,5 +514,6 @@ test("Admin bookings: toolbar Marks sheet, CSV custom columns, and A4 print", as
   );
   pOff.win.print = () => {};
   pOff.click('[name="print-page"]');
+  pOff.click('[name="studio-print"]');
   assert.equal(pOff.$(".marks-print"), null, "A4 print omits marks table when marks disabled");
 });

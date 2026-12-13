@@ -1,0 +1,118 @@
+/* Unified Print & Export Studio dialog (lazy-loaded `marks` chunk). */
+.print-dialog .dialog-body {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.print-sec-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px 12px;
+  margin-bottom: 8px;
+}
+.print-sec-head h3 {
+  margin: 0;
+  font-family: var(--font-body);
+  font-size: 0.78rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--mute);
+}
+.print-col-tools {
+  display: inline-flex;
+  gap: 10px;
+}
+.print-link-btn {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: var(--sea);
+  font-size: var(--fs-help);
+  font-weight: 700;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+  cursor: pointer;
+}
+.print-col-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(145px, 1fr));
+  gap: 6px 12px;
+  padding: 10px 12px;
+  background: var(--sheet-2);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.print-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 30px;
+  font-size: var(--fs-label);
+  cursor: pointer;
+}
+.print-check input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: var(--sea);
+  cursor: pointer;
+}
+.print-marks-box {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 12px;
+  background: var(--sheet);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.print-marks-box .help {
+  margin: 4px 0 0;
+}
+.print-sheets-box {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 14px;
+  background: var(--sheet-2);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+}
+.print-sheets-box .help {
+  margin: 0;
+}
+.print-sheets-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.print-day-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 10px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.print-day-row .select {
+  flex: 1 1 160px;
+  min-width: 140px;
+  min-height: 36px;
+  font-size: var(--fs-label);
+}
+@media (max-width: 600px) {
+  .print-col-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .print-check {
+    min-height: 38px;
+  }
+  .print-sheets-row .btn,
+  .print-day-row .btn {
+    min-height: 44px;
+  }
+}

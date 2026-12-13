@@ -862,6 +862,7 @@ test("Instructor link: restricted links edit marks and recover conflicts safely"
   p.type('[name="search"]', "");
   dom.window.print = () => {};
   p.click('[name="print"]');
+  p.click('[name="studio-print"]');
   assert.ok(
     p.$(".print-sheet .marks-print").textContent.includes("13"),
     "viewer print sheet reflects Load latest marks after Cancel",
@@ -976,5 +977,99 @@ test(
     await settle(10);
     assert.ok(rw.$('[name="size-tag"]'));
     assert.ok(rw.$(".size-alerts-slot .size-alerts"));
+  },
+);
+
+test(
+  "Instructor link: Print Studio enforces hidden columns across A4 print, " +
+    "Excel export, and poisoned localStorage",
+  async (t) => {
+    const w = boot();
+    const f = makeMarkedBookingForm(w);
+    const sub = w.api({
+      action: "submit",
+      slug: f.slug,
+      data: person({
+        email: "secret@example.com",
+        leader_name: "أحمد محمد محمود علي",
+        leader_code: "4230901",
+        phone: "01099998888",
+        section: "4C-O3",
+        title: "Hidden Guard",
+        slot: { day: "sun", time: "12:30 - 12:50" },
+        members: [],
+      }),
+    });
+    assert.equal(sub.ok, true);
+
+    const tok = w.client({
+      canReview: false,
+      hiddenColumns: ["code", "phone", "email", "section"],
+    });
+    const dom = await openPage("viewer.html", w, { query: `?t=${tok}&f=${f.slug}` });
+    t.after(() => dom.window.close());
+    // Poison viewer localStorage with hidden column ids before booting.
+    dom.window.localStorage.setItem(
+      `fp_print_viewer_${f.slug}`,
+      JSON.stringify({
+        columns: ["time", "name", "code", "phone", "email", "section", "title", "mark"],
+        showMarks: true,
+        includeOverview: true,
+      }),
+    );
+    await dom.window.App.viewer.start();
+    await settle(8);
+    const p = helpers(dom.window);
+    p.click('[data-mode="all"]');
+    await settle(4);
+
+    p.click('[name="print"]');
+    const dlg = p.$("dialog.print-dialog[open]");
+    assert.ok(dlg, "viewer Print Studio opens");
+    assert.equal(
+      dlg.querySelector('[name="studio-all-bookings"]'),
+      null,
+      "viewer dialog omits Admin Google Sheets panel",
+    );
+    const pickerValues = new Set(
+      [...dlg.querySelectorAll('input[name="print-col"]')].map((x) => x.value),
+    );
+    for (const hid of ["code", "phone", "email", "section"]) {
+      assert.equal(pickerValues.has(hid), false, `hidden column ${hid} absent from picker`);
+    }
+
+    dom.window.print = () => {};
+    p.click('[name="studio-print"]');
+    const printedText = p.$(".print-sheet").textContent;
+    for (const leak of ["4230901", "01099998888", "secret@example.com", "4C-O3"]) {
+      assert.equal(printedText.includes(leak), false, `hidden value ${leak} never printed`);
+    }
+    dom.window.dispatchEvent(new dom.window.Event("afterprint"));
+
+    // Export Excel through viewer Print Studio -> valid PK ZIP with zero hidden PII.
+    let xlsxBlob = null;
+    const origClick = dom.window.HTMLAnchorElement.prototype.click;
+    dom.window.HTMLAnchorElement.prototype.click = () => {};
+    dom.window.URL.createObjectURL = (blob) => {
+      xlsxBlob = blob;
+      return "blob:viewer-xlsx";
+    };
+    dom.window.URL.revokeObjectURL = () => {};
+    p.click('[name="print"]');
+    p.click('[name="studio-xlsx"]');
+    dom.window.HTMLAnchorElement.prototype.click = origClick;
+    assert.ok(xlsxBlob, "viewer Export Excel created a Blob");
+    const xlsxBytes = await new Promise((res, rej) => {
+      const r = new dom.window.FileReader();
+      r.addEventListener("load", () => res(new Uint8Array(r.result)));
+      r.addEventListener("error", () => rej(r.error));
+      r.readAsArrayBuffer(xlsxBlob);
+    });
+    assert.deepEqual(Array.from(xlsxBytes.slice(0, 4)), [0x50, 0x4b, 0x03, 0x04]);
+    const rawText = new TextDecoder().decode(xlsxBytes);
+    for (const leak of ["4230901", "01099998888", "secret@example.com", "4C-O3"]) {
+      assert.equal(rawText.includes(leak), false, `hidden value ${leak} never in viewer .xlsx`);
+    }
+    assert.ok(rawText.includes("Hidden Guard"), "allowed project title exported");
   },
 );

@@ -1,222 +1,236 @@
 /**
- * The print tab of one day of reservations: each booking in timetable
- * order, with its teammates when the form asks for them and an empty
- * column to sign.
+ * The print tab of reservations: either one timetable day or an "All Bookings"
+ * overview across all days, with selectable columns, clickable project links,
+ * alternating editorial tints, and auto column widths.
  */
 
 var PrintReservations = (function () {
-  /** The width of each column before the teammates, in pixels. */
-  var COLUMN_PX_ = {
-    number: 60,
-    time: 150,
-    leader: 300,
-    code: 110,
-    project: 260,
+  var ALLOWED_COLS_ = [
+    "number,day,time,name,code,section,level,phone",
+    "email,title,members,marks,status,signature",
+  ]
+    .join(",")
+    .split(",");
+  var ALIASES_ = { project: "title", mark: "marks" };
+  var STATUS_LABEL_ = {
+    new: "New",
+    in_review: "In review",
+    approved: "Approved",
+    rejected: "Rejected",
   };
-
-  /** The widths in column order. */
-  var WIDTHS_ = Object.values(COLUMN_PX_);
-
-  /** The width of the teammates column, in pixels. */
-  var TEAMMATES_PX_ = 240;
-
-  /** The width of the signature column, in pixels. */
-  var SIGNATURE_PX_ = 160;
-
-  /** The height of a booking row, in pixels. */
+  var WIDE_COLS_ = 8;
   var ROW_PX_ = 38;
 
-  /** The column of the code, which is centred. */
-  var CODE_COL_ = 4;
-
-  /** The column of the project title / hyperlink. */
-  var PROJECT_COL_ = 5;
-
   /**
-   * Finds a day of the timetable.
+   * Reads one cell's display value for a booking row.
    *
-   * @param {!Object} vform The form as the rules read it.
-   * @param {string} dayId The id of the day.
-   * @return {!Object} The day.
+   * @param {string} id Column id.
+   * @param {!Object} ctx Row context (`form`, `dayText`, `time`, `r`, `behind`, `title`).
+   * @return {*} Cell display value.
    */
-  function requireDay_(vform, dayId) {
-    var days = vform.slots?.days || [];
-    var day = days.find(function (d) {
-      return d.id === dayId;
-    });
-    if (!day) {
-      ApiError.fail("day_not_found", "That day is not in the timetable.");
+  function cellValue_(id, ctx) {
+    if (id === "number") return "99";
+    if (id === "day") return ctx.dayText;
+    if (id === "time" || id === "title") return ctx[id];
+    if (id === "members") {
+      return ctx.behind.teammates
+        .map((m) => m.name)
+        .filter(Boolean)
+        .join(", ");
     }
-    return day;
+    if (id === "marks") {
+      return ctx.marksOn
+        ? Rules.bookingMarksSummary(Rules.bookingMarksView(ctx.form, ctx.behind.team, ctx.r.mark))
+        : "";
+    }
+    if (id === "status") return STATUS_LABEL_[ctx.r.status] || ctx.r.status || "";
+    return id === "signature" ? "" : ctx.behind[id] || "";
   }
 
   /**
-   * Groups the bookings of one day by their time.
+   * Builds the column layout descriptor for a single day or all-days overview.
+   *
+   * @param {!Object} form The reservation form.
+   * @param {boolean} isAll True when building the all-bookings overview.
+   * @param {?Array<string>=} columns Optional selected column ids.
+   * @return {!Object} Compiled layout descriptor.
+   */
+  function layoutOf_(form, isAll, columns) {
+    var mf = Rules.fieldByRole(form, "members");
+    var fallback = (isAll ? ["number", "day"] : ["number"]).concat(
+      ["time", "name", "code", "title"],
+      mf && mf.enabled !== false ? ["members"] : [],
+      ["signature"],
+    );
+    var picked = PrintColumns.pickColumns(columns, ALLOWED_COLS_, fallback, ALIASES_);
+    if (isAll && picked.indexOf("day") === -1) {
+      picked.splice(picked[0] === "number" ? 1 : 0, 0, "day");
+    }
+    var cols = picked.map((id) =>
+      PrintColumns.spec(id, id === "name" ? { label: "Team leader" } : undefined),
+    );
+    var lay = PrintColumns.compileCols(cols, {
+      linkId: "title",
+      landscape: cols.length >= WIDE_COLS_,
+    });
+    lay.marksOn = Rules.marksOn(form);
+    return lay;
+  }
+
+  /**
+   * Groups bookings by day id and slot time.
    *
    * @param {!Object} form The form.
-   * @param {!Object} vform The form as the rules read it.
-   * @param {string} dayId The id of the day.
-   * @return {!Object<string, !Array<!Object>>} The bookings by time.
+   * @return {!Object<string, !Object<string, !Array<!Object>>>} Map `dayId -> time -> rows`.
    */
-  function bookingsByTime_(form, vform, dayId) {
-    var byTime = {};
+  function bookingsByDay_(form) {
+    var byDay = Object.create(null);
     ResponsesRepository.readResponses(form).forEach(function (r) {
-      var p = SlotsRules.slotParts(vform, r.slot);
-      if (p.dayId !== dayId) return;
-      byTime[p.time] = byTime[p.time] || [];
-      byTime[p.time].push(r);
+      if (!r.slot) return;
+      var p = SlotsRules.slotParts(form, r.slot);
+      var bucket = byDay[p.dayId] || (byDay[p.dayId] = Object.create(null));
+      (bucket[p.time] = bucket[p.time] || []).push(r);
     });
-    return byTime;
+    return byDay;
   }
 
   /**
-   * Makes the row of one booking using live parent registration fields and
-   * Drive link when available, returning plain cell values and any link formula.
+   * Appends one rendered row to `out` with its alternating day-group shade.
    *
-   * @param {string} time The time of the slot.
-   * @param {!Object} r The booking.
-   * @param {{withMembers: boolean, teamOf: function(!Object): !Object}} opts
-   *     Teammate toggle and parent-team resolver.
-   * @return {{vals: !Array<*>, link: ?string}} Plain values and link formula.
+   * @param {!Object} out Accumulator (`values`, `display`, `links`, `shades`).
+   * @param {!Object} row Built row (`vals`, `disp`, `link`).
+   * @param {!Object} opts Build options (`layout`, `palette`).
+   * @param {number} start 1-based starting row of the current day block.
    */
-  function bookingRow_(time, r, opts) {
-    var behind = opts.teamOf(r);
-    var title = behind.title || r.title || "";
-    var formula = behind.link ? SheetViewsLayout.linkFormula(behind.link, title || "Link") : "";
-    var row = ["", time, behind.name, behind.code, formula ? "" : title];
-    if (opts.withMembers) {
-      row.push(
-        behind.teammates
-          .map(function (m) {
-            return m.name;
-          })
-          .filter(Boolean)
-          .join(", "),
+  function pushRow_(out, row, opts, start) {
+    var tint = opts.palette[(out.values.length + PrintLayout.FIRST_ROW - start) % 2];
+    out.values.push(row.vals);
+    out.display.push(row.disp);
+    out.links.push(row.link);
+    out.shades.push(opts.layout.cols.map(() => tint));
+  }
+
+  /**
+   * Appends rows for one time slot (optional empty slot row or booked rows).
+   *
+   * @param {!Object} slotCtx Slot descriptor (`day`, `dayText`, `t`, `list`, `start`).
+   * @param {!Object} opts Build options (`form`, `layout`, `includeEmpty`, `teamOf`, `palette`).
+   * @param {!Object} out Accumulator.
+   */
+  function appendSlot_(slotCtx, opts, out) {
+    var lay = opts.layout;
+    var time = Rules.formatSlotLabel(slotCtx.day, slotCtx.t);
+    if (!slotCtx.list.length && opts.includeEmpty) {
+      var empty = lay.cols.map((c) =>
+        c.id === "day" ? slotCtx.dayText : c.id === "time" ? time : "",
       );
+      pushRow_(out, { vals: empty, disp: empty, link: "" }, opts, slotCtx.start);
     }
-    row.push("");
-    return { vals: row, link: formula || (title ? null : "") };
+    slotCtx.list.forEach(function (r) {
+      var behind = opts.teamOf(r);
+      var title = behind.title || r.title || "";
+      var formula = behind.link ? SheetViewsLayout.linkFormula(behind.link, title || "Link") : "";
+      var ctx = {
+        form: opts.form,
+        dayText: slotCtx.dayText,
+        time,
+        r,
+        behind,
+        title,
+        marksOn: lay.marksOn,
+      };
+      var disp = lay.cols.map((c) => cellValue_(c.id, ctx));
+      var vals = disp.slice();
+      if (formula && lay.linkCol) vals[lay.linkCol - 1] = "";
+      pushRow_(out, { vals, disp, link: formula || (title ? null : "") }, opts, slotCtx.start);
+    });
   }
 
   /**
-   * Makes the row of a free time, with its number left empty.
+   * Appends one day's rows in timetable order (plus booked switched-off slots).
    *
-   * @param {string} time The time of the slot.
-   * @param {number} cols How many columns the tab has.
-   * @return {!Array<string>} The row.
+   * @param {!Object} day Timetable day descriptor.
+   * @param {!Object<string, !Array<!Object>>} byTime Bookings keyed by time.
+   * @param {!Object} opts Build options (`form`, `layout`, `includeEmpty`, `teamOf`, `palette`).
+   * @param {!Object} out Accumulator (`values`, `display`, `links`, `shades`, `blocks`).
    */
-  function emptyRow_(time, cols) {
-    var row = Array.from({ length: cols }, () => "");
-    row[1] = time;
-    return row;
-  }
-
-  /**
-   * Makes the numbered rows of a day, in timetable order, followed by any
-   * bookings left on slots that were switched off.
-   *
-   * @param {!Object} day The day.
-   * @param {!Object<string, !Array<!Object>>} byTime The bookings by time.
-   * @param {{withMembers: boolean, includeEmpty: boolean, slots: ?Object}} opts
-   *     Options for teammates, free times, and slot formatting.
-   * @return {{values: !Array<!Array<*>>, links: !Array<?string>}} Rows & links.
-   */
-  function dayRows_(day, byTime, opts) {
-    var values = [];
-    var links = [];
-    var cols = WIDTHS_.length + (opts.withMembers ? 2 : 1);
-    var seen = {};
-    day.times.forEach(function (t) {
+  function appendDay_(day, byTime, opts, out) {
+    var start = out.values.length + PrintLayout.FIRST_ROW;
+    var dayText = day.label + (day.date ? " (" + day.date + ")" : "");
+    var seen = Object.create(null);
+    (day.times || []).forEach(function (t) {
       seen[t] = true;
-      var label = Rules.formatSlotLabel(day, t);
-      var list = byTime[t] || [];
-      if (!list.length && opts.includeEmpty) {
-        values.push(emptyRow_(label, cols));
-        links.push("");
-      }
-      list.forEach(function (r) {
-        var built = bookingRow_(label, r, opts);
-        values.push(built.vals);
-        links.push(built.link);
-      });
+      appendSlot_({ day, dayText, t, list: byTime[t] || [], start }, opts, out);
     });
     Object.keys(byTime)
-      .filter(function (t) {
-        return !seen[t];
-      })
+      .filter((t) => !seen[t])
       .sort()
-      .forEach(function (t) {
-        var label = Rules.formatSlotLabel(day, t);
-        byTime[t].forEach(function (r) {
-          var built = bookingRow_(label, r, opts);
-          values.push(built.vals);
-          links.push(built.link);
-        });
-      });
-    values.forEach(function (v, i) {
-      v[0] = i + 1;
-    });
-    return { values: values, links: links };
+      .forEach((t) => appendSlot_({ day, dayText, t, list: byTime[t], start }, opts, out));
+    var len = out.values.length + PrintLayout.FIRST_ROW - start;
+    if (len > 0) out.blocks.push({ start, length: len });
   }
 
   /**
-   * Writes the rows of a day under the header and frames them.
+   * Lists the days to render: one named day or every timetable day + orphans.
    *
-   * @param {!SpreadsheetApp.Sheet} sh The tab.
-   * @param {{values: !Array<!Array<*>>, links: !Array<?string>}} rows Data.
-   * @param {number} cols How many columns the tab has.
+   * @param {!Object} form The reservation form.
+   * @param {string} dayId Day id, or `"all"`.
+   * @param {!Object} byDay Bookings grouped by day id.
+   * @return {!Array<!Object>} Ordered day descriptors.
    */
-  function writeRows_(sh, rows, cols) {
-    var first = PrintLayout.FIRST_ROW;
-    var values = rows.values;
-    sh.getRange(first, 1, values.length, cols)
-      .setValues(SheetViewsLayout.safeGrid(values))
-      .setFontFamily(SheetStyle.PALETTE.font)
-      .setFontSize(PrintLayout.BODY_FONT)
-      .setVerticalAlignment("middle");
-    SheetViewsLayout.writeLinks(sh, first, PROJECT_COL_, rows.links);
-    sh.getRange(first, 1, values.length, 2).setHorizontalAlignment("center");
-    sh.getRange(first, CODE_COL_, values.length, 1).setHorizontalAlignment("center");
-    sh.setRowHeights(first, values.length, ROW_PX_);
-    PrintLayout.frame(
-      sh.getRange(PrintLayout.HEADER_ROW, 1, values.length + 1, cols),
-      PrintLayout.BLACK,
-    );
+  function targetDays_(form, dayId, byDay) {
+    var days = (form.slots?.days || []).slice();
+    if (dayId !== "all") {
+      var found = days.find((d) => d.id === dayId);
+      if (!found) ApiError.fail("day_not_found", "That day is not in the timetable.");
+      return [found];
+    }
+    var known = Object.create(null);
+    days.forEach((d) => (known[d.id] = true));
+    Object.keys(byDay)
+      .filter((id) => !known[id])
+      .sort()
+      .forEach((id) => days.push({ id, label: id, date: "", times: [] }));
+    return days;
   }
 
   /**
-   * Rebuilds the print tab of one day of reservations.
+   * Rebuilds the print tab of one day or `"all"` days of reservations.
    *
    * @param {!Object} form The form.
-   * @param {string} dayId The id of the day.
+   * @param {string} dayId The day id, or `"all"` for the overview tab.
    * @param {boolean} includeEmpty Whether free times get an empty row.
-   * @return {{sheetName: string, gid: number, count: number,
-   *     landscape: boolean}} The tab.
+   * @param {?Array<string>=} columns Optional selected column ids.
+   * @return {{sheetName: string, gid: number, count: number, landscape: boolean}} The tab.
    */
-  function printDay(form, dayId, includeEmpty) {
-    var day = requireDay_(form, dayId);
-    var membersField = Rules.fieldByRole(form, "members");
-    var withMembers = !!(membersField && membersField.enabled !== false);
-    var byTime = bookingsByTime_(form, form, dayId);
-    var rows = dayRows_(day, byTime, {
-      withMembers: withMembers,
-      includeEmpty: includeEmpty,
-      slots: form.slots,
-      teamOf: Object.keys(byTime).length ? KeyBookingService.bookingTeams(form) : null,
+  function printDay(form, dayId, includeEmpty, columns) {
+    var P = PrintLayout;
+    var isAll = dayId === "all";
+    var layout = layoutOf_(form, isAll, columns);
+    var byDay = bookingsByDay_(form);
+    var days = targetDays_(form, dayId, byDay);
+    var hasBookings = days.some((d) => Object.keys(byDay[d.id] || {}).length > 0);
+    var teamOf = hasBookings ? KeyBookingService.bookingTeams(form) : null;
+    var out = P.emptyRows();
+    days.forEach(function (day, idx) {
+      var palette = isAll ? P.GROUPS[idx % 2].rows : P.ROW_STRIPES;
+      appendDay_(day, byDay[day.id] || {}, { form, layout, includeEmpty, teamOf, palette }, out);
     });
-    var ss = RequestMemo.openById(form.sheetId);
-    var sh = SheetViewsLayout.freshView(ss, PrintLayout.sheetName(day.label));
-    var headers = ["No.", "Time", "Team leader", "Code", "Project"];
-    if (withMembers) headers.push("Teammates");
-    headers.push("Signature");
-    var date = day.date ? "  (" + day.date + ")" : "";
-    PrintLayout.paintHeader(sh, form.title + "  -  " + day.label + date, headers);
-    SheetStyle.setWidths(sh, WIDTHS_.concat(withMembers ? [TEAMMATES_PX_] : [], [SIGNATURE_PX_]));
-    if (rows.values.length) writeRows_(sh, rows, headers.length);
-    else {
-      PrintLayout.emptyNote(sh, headers.length, "No bookings for this day.");
-    }
-    return PrintLayout.printed(sh, rows.values.length);
+    var numIdx = layout.cols.findIndex((c) => c.id === "number");
+    if (numIdx !== -1) out.values.forEach((v, i) => (v[numIdx] = i + 1));
+    var sh = SheetViewsLayout.freshView(
+      RequestMemo.openById(form.sheetId),
+      P.sheetName(isAll ? "All Bookings" : days[0].label),
+    );
+    var title = isAll
+      ? P.titleOf(form, "All Bookings")
+      : form.title + "  -  " + days[0].label + (days[0].date ? "  (" + days[0].date + ")" : "");
+    return P.finishSheet(sh, title, out, {
+      layout,
+      emptyNote: isAll ? "No bookings yet." : "No bookings for this day.",
+      rowPx: ROW_PX_,
+      blockFrames: isAll,
+    });
   }
 
   return { printDay };
