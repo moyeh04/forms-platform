@@ -12,7 +12,8 @@ const { sourceOf } = require("./site-map.js");
 const ROOT = path.resolve(__dirname, "..", "..");
 const BUNDLES_DIR = "assets/bundles";
 const CONFIG_SRC = "assets/js/config.js";
-const JS_TARGET = ["es2020"];
+const JS_MIN = { loader: "js", minify: true, target: ["es2020"], charset: "utf8" };
+const CSS_MIN = { loader: "css", minify: true, charset: "utf8" };
 const BOOT_TIMEOUT_MS = 30000;
 
 const LINK_TAG = /<link\b[^>]*>/g;
@@ -143,9 +144,7 @@ function buildBundle(files, opts) {
     opts.loader === "css"
       ? files.map((cssPath) => rewriteCssUrls(readSource(cssPath), { cssPath, ...opts })).join("\n")
       : files.map(readSource).join("\n;\n");
-  const tf = { loader: opts.loader, minify: true };
-  if (opts.loader === "js") tf.target = JS_TARGET;
-  const { code } = esbuild.transformSync(joined, tf);
+  const { code } = esbuild.transformSync(joined, opts.loader === "js" ? JS_MIN : CSS_MIN);
   const published = `${BUNDLES_DIR}/${opts.name}`;
   fs.writeFileSync(path.join(opts.output, published), code);
   return { published, stamp: opts.hash(code) };
@@ -180,7 +179,7 @@ function bootPrefetchTag(page) {
     `ac.abort();},${BOOT_TIMEOUT_MS}):0;var done=function(){if(tm&&typeof clearTimeout===` +
     '"function")clearTimeout(tm);};var req=fetch(u,o);req.then(done,done);entry.promise=req;' +
     `b.push(entry);};${body}}catch{}})();`;
-  const { code } = esbuild.transformSync(src, { loader: "js", minify: true, target: JS_TARGET });
+  const { code } = esbuild.transformSync(src, JS_MIN);
   const out = code.trim();
   if (/<\/script|<!--/i.test(out)) throw new Error(`Unsafe inline boot script for ${page}.`);
   return `<script>${out}</script>`;

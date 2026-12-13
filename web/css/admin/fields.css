@@ -44,6 +44,26 @@
 .subpanel > .help {
   margin: 0 0 10px;
 }
+.size-notice {
+  display: flex;
+  gap: 10px;
+  align-items: flex-start;
+  margin: 12px 0 0;
+  padding: 10px 14px;
+  border: 1.5px solid var(--sea);
+  border-inline-start-width: 5px;
+  border-radius: var(--radius-sm);
+  background: var(--tint-a);
+  color: var(--ink);
+  font-size: var(--fs-label);
+  font-weight: 700;
+  line-height: 1.5;
+  animation: hint-in 0.2s ease-out;
+}
+.size-notice .icon {
+  color: var(--sea);
+  margin-top: 1px;
+}
 .notice-preview {
   margin-top: 6px;
 }
@@ -91,4 +111,23 @@
 }
 .danger-zone .panel-title {
   color: var(--err);
+}
+.handover {
+  margin-top: 14px;
+}
+.handover .field:last-child {
+  margin-bottom: 0;
+}
+.tm-body {
+  --l-gap: 0;
+}
+.tm-body[hidden] {
+  display: none;
+}
+.tm-line {
+  margin: 10px 0 0;
+  font-weight: 700;
+}
+.tm-questions .q-row.sub {
+  margin-inline-start: 0;
 }

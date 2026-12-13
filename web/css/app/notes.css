@@ -145,3 +145,82 @@ ul.plain li {
     flex: 1 1 auto;
   }
 }
+
+/* Student form fields, member cards, and own-team progress list (index.html only). */
+.step-help {
+  color: var(--mute);
+  margin-bottom: 18px;
+}
+.field-desc {
+  margin: 0 0 4px;
+  white-space: pre-line;
+}
+.size-chips .chip span {
+  min-width: 3.25rem;
+  justify-content: center;
+  text-align: center;
+  font-weight: 700;
+  font-size: 1.25rem;
+}
+.members {
+  display: grid;
+  gap: 16px;
+}
+.member {
+  position: relative;
+  padding: 16px 16px 4px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--sheet-2);
+}
+.member-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+.member-title {
+  font-family: var(--font-body);
+  font-weight: 700;
+  font-size: 1.15rem;
+  margin: 0;
+}
+.member .btn {
+  min-height: 40px;
+  padding: 2px 14px;
+  font-size: 0.95rem;
+}
+.team-size {
+  color: var(--mute);
+  font-size: var(--fs-help);
+}
+.pick-size,
+.solo-team {
+  margin: 0;
+  padding: 12px 14px;
+  border: 1.5px dashed var(--line);
+  border-radius: var(--radius-sm);
+  font-style: normal;
+}
+.progress-mine {
+  margin: 0 0 20px;
+}
+.progress-mine-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.progress-mine-list > li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 4px 12px;
+  padding: 10px 0;
+  border-bottom: 1px solid var(--line);
+}
+.progress-mine-list .progress-note {
+  flex-basis: 100%;
+  color: var(--mute);
+}

@@ -12,10 +12,6 @@
     display: none;
   }
 }
-.step-help {
-  color: var(--mute);
-  margin-bottom: 18px;
-}
 
 /* Fields: ruled lines, like writing on a map. */
 .field {
@@ -99,10 +95,6 @@
   color: var(--mute);
   line-height: 1.45;
 }
-.field-desc {
-  margin: 0 0 4px;
-  white-space: pre-line;
-}
 :lang(ar) .help,
 :lang(ar) em {
   font-style: normal;
@@ -163,14 +155,6 @@
     background 0.12s,
     border-color 0.12s;
 }
-/* The team size chips hold one number each, large and centred. */
-.size-chips .chip span {
-  min-width: 3.25rem;
-  justify-content: center;
-  text-align: center;
-  font-weight: 700;
-  font-size: 1.25rem;
-}
 .chip input:checked + span {
   background: var(--sea);
   border-color: var(--sea);
@@ -188,47 +172,4 @@
 }
 .field.has-error .chip span {
   border-color: var(--err);
-}
-
-/* Team members. */
-.members {
-  display: grid;
-  gap: 16px;
-}
-.member {
-  position: relative;
-  padding: 16px 16px 4px;
-  border: 1.5px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--sheet-2);
-}
-.member-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  margin-bottom: 8px;
-}
-.member-title {
-  font-family: var(--font-body);
-  font-weight: 700;
-  font-size: 1.15rem;
-  margin: 0;
-}
-.member .btn {
-  min-height: 40px;
-  padding: 2px 14px;
-  font-size: 0.95rem;
-}
-.team-size {
-  color: var(--mute);
-  font-size: var(--fs-help);
-}
-.pick-size,
-.solo-team {
-  margin: 0;
-  padding: 12px 14px;
-  border: 1.5px dashed var(--line);
-  border-radius: var(--radius-sm);
-  font-style: normal;
 }

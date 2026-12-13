@@ -1,7 +1,6 @@
 /**
- * The Extend keys dialog: gives registration keys more time. About chosen
- * registrations, or, from Setup, the admin picks: all keys, the expired
- * ones, those ending soon, or chosen teams.
+ * The Extend keys dialog: gives registration keys more time, either for chosen
+ * registrations or across Setup groups (all, expired, ending soon, or picked).
  */
 (function (App) {
   "use strict";
@@ -17,18 +16,15 @@
     { days: 14, label: "2 more weeks" },
     { days: 30, label: "1 more month" },
   ];
-
-  /** The period picked when the dialog opens. */
+  /** Default extension duration selected on open. */
   var DEFAULT_DAYS = 7;
-
-  /** A key ending within this many days is ending soon. */
+  /** Keys ending within this many days count as ending soon. */
   var SOON_DAYS = 3;
 
   /**
-   * Says whether a working key ends soon.
-   *
-   * @param {!Object} k The key.
-   * @return {boolean} True when it does.
+   * Says whether an active key ends soon.
+   * @param {!Object} k Key record.
+   * @return {boolean} True when ending within `SOON_DAYS`.
    */
   function endsSoon(k) {
     return (
@@ -37,74 +33,54 @@
   }
 
   /**
-   * Lists the keys the dialog would extend now.
-   *
-   * @param {!Object} v The dialog.
-   * @return {!Array<!Object>} The keys.
+   * Lists the keys currently targeted by the dialog.
+   * @param {!Object} v Dialog state.
+   * @return {!Array<!Object>} Targeted keys.
    */
   function picked(v) {
     if (v.fixed) return v.fixed;
-    if (v.which === "chosen") {
-      return v.keys.filter(function (k) {
-        return v.chosen.indexOf(k.id) !== -1;
-      });
-    }
-    return v.groups[v.which];
+    return v.which === "chosen"
+      ? v.keys.filter((k) => v.chosen.indexOf(k.id) !== -1)
+      : v.groups[v.which];
   }
 
   /**
-   * Writes the line that says until when the keys will work.
-   *
-   * @param {!Object} v The dialog.
-   * @param {!Array<!Object>} list The keys extended.
-   * @return {!Element} The line.
+   * Renders the line stating until when the extended keys will work.
+   * @param {!Object} v Dialog state.
+   * @param {!Array<!Object>} list Targeted keys.
+   * @return {!Element} Preview sentence.
    */
   function untilLine(v, list) {
     var ends = list
-      .map(function (k) {
-        return A.extendedEnd(k.keyExpires, v.choice);
-      })
-      .sort(function (a, b) {
-        return a < b ? -1 : Number(a > b);
-      });
+      .map((k) => A.extendedEnd(k.keyExpires, v.choice))
+      .sort((a, b) => (a < b ? -1 : Number(a > b)));
     var first = A.day(ends[0]);
     var last = A.day(ends[ends.length - 1]);
-    return h(
-      "strong",
-      null,
-      (list.length > 1
+    var lead =
+      list.length > 1
         ? A.plural(list.length, "key", "keys") + " will work until "
-        : "The key will work until ") +
-        (first === last ? first : first + " to " + last) +
-        ".",
-    );
+        : "The key will work until ";
+    return h("strong", null, lead + (first === last ? first : first + " to " + last) + ".");
   }
 
   /**
-   * Writes how many expired keys work again.
-   *
-   * @param {!Array<!Object>} list The keys extended.
-   * @return {string} The words, or '' when none had ended.
+   * Formats how many expired keys will work again.
+   * @param {!Array<!Object>} list Targeted keys.
+   * @return {string} Sentence, or '' when none were expired.
    */
   function revivedText(list) {
-    var revived = list.filter(function (k) {
-      return k.expired;
-    }).length;
+    var revived = list.filter((k) => k.expired).length;
     if (!revived) return "";
-    return (
-      " " +
-      (list.length > 1
+    var noun =
+      list.length > 1
         ? A.plural(revived, "expired key works", "expired keys work")
-        : "The expired key works") +
-      " again."
-    );
+        : "The expired key works";
+    return " " + noun + " again.";
   }
 
   /**
-   * Says what the Extend button would do, and enables it only when it can
-   * act.
-   *
-   * @param {!Object} v The dialog.
+   * Updates the live preview text and primary action enabled state.
+   * @param {!Object} v Dialog state.
    */
   function paintPreview(v) {
     var list = picked(v);
@@ -134,40 +110,37 @@
   }
 
   /**
-   * Writes how many keys are given and how many have ended.
-   *
-   * @param {!Object} v The dialog.
-   * @return {string} The sentence.
+   * Summarizes total, working, and expired keys.
+   * @param {!Object} v Dialog state.
+   * @return {string} Summary text.
    */
   function summary(v) {
     var given = A.plural(v.keys.length, "key", "keys") + " given";
     var expired = v.groups.expired.length;
-    if (!expired) return given + ", all working.";
-    return given + ": " + (v.keys.length - expired) + " working, " + expired + " expired.";
+    return expired
+      ? given + ": " + (v.keys.length - expired) + " working, " + expired + " expired."
+      : given + ", all working.";
   }
 
   /**
-   * Draws the body about chosen registrations: where the one key ends,
-   * and how long to give.
-   *
-   * @param {!Object} v The dialog.
-   * @return {!Element} The body.
+   * Draws the dialog body for pre-selected registrations.
+   * @param {!Object} v Dialog state.
+   * @return {!Element} Body container.
    */
   function fixedBody(v) {
     var one = v.fixed.length === 1 ? v.fixed[0] : null;
-    var where = null;
-    if (one) {
-      where = h(
-        "p",
-        null,
-        "The key of ",
-        h("span", { class: "mono" }, one.ref),
-        one.expired
-          ? h("span", { class: "warn-text" }, " ended on " + A.day(one.keyExpires))
-          : " works until " + A.day(one.keyExpires),
-        ".",
-      );
-    }
+    var where = one
+      ? h(
+          "p",
+          null,
+          "The key of ",
+          h("span", { class: "mono" }, one.ref),
+          one.expired
+            ? h("span", { class: "warn-text" }, " ended on " + A.day(one.keyExpires))
+            : " works until " + A.day(one.keyExpires),
+          ".",
+        )
+      : null;
     return h(
       "div",
       { class: "l-stack extend-keys" },
@@ -179,10 +152,9 @@
   }
 
   /**
-   * Draws the body where the admin picks the keys.
-   *
-   * @param {!Object} v The dialog.
-   * @return {!Element} The body.
+   * Draws the dialog body where the admin chooses which keys to extend.
+   * @param {!Object} v Dialog state.
+   * @return {!Element} Body container.
    */
   function chooseBody(v) {
     A.paintKeyWhich(v);
@@ -201,21 +173,17 @@
   }
 
   /**
-   * Sends the extension and reports it.
-   *
-   * @param {!Object} v The dialog.
-   * @param {!Object} form The form.
-   * @param {function(!Array<!Object>)=} done Called with every key's new
-   *     state.
-   * @return {!Promise} Settles when it is saved.
+   * Sends the key-extension request and displays feedback.
+   * @param {!Object} v Dialog state.
+   * @param {!Object} form Active form.
+   * @param {function(!Array<!Object>)=} done Optional post-save callback.
+   * @return {!Promise} Settles when saved.
    */
   async function send(v, form, done) {
     var req = { slug: form.slug };
     if (v.fixed || v.which === "chosen" || v.which === "soon") {
       req.which = "chosen";
-      req.ids = picked(v).map(function (k) {
-        return k.id;
-      });
+      req.ids = picked(v).map((k) => k.id);
     } else req.which = v.which;
     if (v.choice.until) req.until = v.choice.until;
     else req.days = v.choice.days;
@@ -225,28 +193,17 @@
   }
 
   /**
-   * Makes the state of the dialog and its controls.
-   *
-   * @param {!Array<!Object>} keys Every key of the form.
-   * @param {?Array<string>} ids The registrations it is about, if chosen.
-   * @return {!Object} The dialog.
+   * Initializes the Extend keys dialog state and controls.
+   * @param {!Array<!Object>} keys All keys of the form.
+   * @param {?Array<string>} ids Optional fixed registration ids.
+   * @return {!Object} Dialog state.
    */
   function makeDialog(keys, ids) {
-    var groups = {
-      all: keys,
-      expired: keys.filter(function (k) {
-        return k.expired;
-      }),
-      soon: keys.filter(endsSoon),
-    };
+    var groups = { all: keys, expired: keys.filter((k) => k.expired), soon: keys.filter(endsSoon) };
     var v = {
-      keys: keys,
-      groups: groups,
-      fixed: ids
-        ? keys.filter(function (k) {
-            return ids.indexOf(k.id) !== -1;
-          })
-        : null,
+      keys,
+      groups,
+      fixed: ids ? keys.filter((k) => ids.indexOf(k.id) !== -1) : null,
       which: groups.expired.length ? "expired" : "all",
       chosen: [],
       search: "",
@@ -282,11 +239,9 @@
 
   /**
    * Opens the Extend keys dialog.
-   *
-   * @param {!Object} form The form.
-   * @param {!Object=} opts `ids`: the registrations it is about only;
-   *     `done(keys)`: runs after a change, with every key's new state.
-   * @return {!Promise<!Object>} The dialog.
+   * @param {!Object} form Active form.
+   * @param {!Object=} opts Optional `{ids, keys, done}`.
+   * @return {!Promise<!Object>} Dialog handle.
    */
   A.extendKeys = async function (form, opts) {
     var o = opts || {};
@@ -295,22 +250,16 @@
       : (await A.call("admin.keys.list", { slug: form.slug })).keys;
     var v = makeDialog(keys, o.ids);
     var body = v.fixed ? fixedBody(v) : chooseBody(v);
-
-    /**
-     * Sends the extension.
-     *
-     * @return {!Promise} Settles when it is saved.
-     */
-    function extend() {
-      return send(v, form, o.done);
-    }
-
     var dialog = A.modal(v.fixed ? "Extend the edit key" : "Extend edit keys", body, [
       { text: "Cancel", kind: "quiet" },
-      { text: "Extend", kind: "primary", onclick: extend },
+      {
+        text: "Extend",
+        kind: "primary",
+        name: "extend-go",
+        onclick: send.bind(null, v, form, o.done),
+      },
     ]);
-    v.goBtn = dialog.el.querySelector(".dialog-actions .btn-primary");
-    v.goBtn.name = "extend-go";
+    v.goBtn = dialog.el.querySelector('[name="extend-go"]');
     paintPreview(v);
     return dialog;
   };

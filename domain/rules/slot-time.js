@@ -45,7 +45,7 @@
   }
 
   /**
-   * Pads a non-negative integer below 100 to two digits.
+   * Pads an integer below 100 to two digits.
    * @param {number} n Non-negative integer.
    * @return {string} Two-digit string.
    */
@@ -54,7 +54,7 @@
   }
 
   /**
-   * Formats minutes after midnight as canonical 24h (`HH:MM`) or 12h AM/PM.
+   * Formats minutes after midnight as 24h (`HH:MM`) or 12h AM/PM.
    * @param {number} mins Minutes (may exceed 1440 for overnight slots).
    * @param {string=} style `'24h'` for HH:MM; anything else for 12h AM/PM.
    * @return {string} Formatted clock string.
@@ -64,61 +64,43 @@
     var h = Math.floor(w / 60);
     var mm = pad2(w % 60);
     if (style === "24h") return pad2(h) + ":" + mm;
-    var label = (h % CLOCK_HOURS || CLOCK_HOURS) + ":" + mm;
-    return label + (h < CLOCK_HOURS ? " AM" : " PM");
+    return (h % CLOCK_HOURS || CLOCK_HOURS) + ":" + mm + (h < CLOCK_HOURS ? " AM" : " PM");
   }
 
   /**
-   * Builds a range-analysis result descriptor.
-   * @param {boolean} valid True when the range is usable.
-   * @param {number} start Parsed start minutes.
-   * @param {number} end Parsed end minutes, or NaN.
-   * @param {{overnight: (boolean|undefined), overCutoff: (boolean|undefined),
-   *     neededCutoff: (number|undefined)}=} flags Extra classification flags.
-   * @return {!Object} Range analysis descriptor.
-   */
-  function rangeResult(valid, start, end, flags) {
-    var f = flags || {};
-    return {
-      valid: valid,
-      start: start,
-      end: end,
-      overnight: !!f.overnight,
-      overCutoff: !!f.overCutoff,
-      neededCutoff: f.neededCutoff || 0,
-    };
-  }
-
-  /**
-   * Single domain owner for classifying a start/end clock window: resolves
-   * midnight and overnight rollover within `dayCutoff`, and reports when
-   * raising `dayCutoff` would make the range valid.
+   * Classifies a start/end clock window, resolving midnight and overnight rollover.
    * @param {*} start Start HH:MM.
    * @param {*} end End HH:MM (or 24:00).
    * @param {*=} dayCutoff Allowed hours after midnight (0..6).
-   * @return {{valid: boolean, start: number, end: number, overnight: boolean,
-   *     overCutoff: boolean, neededCutoff: number}} Range classification.
+   * @return {!Object} Range classification.
    */
   function analyzeRange(start, end, dayCutoff) {
     var s = toMinutes(start);
     var e = toMinutes(end);
     var limit = normalizeCutoff(dayCutoff) * 60;
-    if (Number.isNaN(s) || Number.isNaN(e) || s >= MINUTES_PER_DAY || e === s) {
-      return rangeResult(false, s, NaN);
-    }
-    if (e > s) return rangeResult(true, s, e);
-    if (e === 0) return rangeResult(true, s, MINUTES_PER_DAY);
+    var out = {
+      valid: false,
+      start: s,
+      end: NaN,
+      overnight: false,
+      overCutoff: false,
+      neededCutoff: 0,
+    };
+    if (Number.isNaN(s) || Number.isNaN(e) || s >= MINUTES_PER_DAY || e === s) return out;
+    if (e > s) return Object.assign(out, { valid: true, end: e });
+    if (e === 0) return Object.assign(out, { valid: true, end: MINUTES_PER_DAY });
     if (e <= limit && s > limit) {
-      return rangeResult(true, s, e + MINUTES_PER_DAY, { overnight: true });
+      return Object.assign(out, { valid: true, end: e + MINUTES_PER_DAY, overnight: true });
     }
     var needed = Math.ceil(e / 60);
-    var over = e > limit && needed <= MAX_DAY_CUTOFF && s > needed * 60;
-    return rangeResult(false, s, NaN, { overCutoff: over, neededCutoff: over ? needed : 0 });
+    if (e > limit && needed <= MAX_DAY_CUTOFF && s > needed * 60) {
+      return Object.assign(out, { overCutoff: true, neededCutoff: needed });
+    }
+    return out;
   }
 
   /**
-   * Generates canonical 24-hour slots and records which slots start on the
-   * next calendar day (`overnightTimes`) directly at generation time.
+   * Generates canonical 24-hour slots and explicit post-midnight `overnightTimes`.
    * @param {!Object} o `{start, end, length, gap, dayCutoff}`.
    * @return {{times: !Array<string>, overnightTimes: !Array<string>}} Slots.
    */
@@ -135,13 +117,13 @@
       times.push(slot);
       if (t >= MINUTES_PER_DAY) overnightTimes.push(slot);
     }
-    return { times: times, overnightTimes: overnightTimes };
+    return { times, overnightTimes };
   }
 
   /**
    * Generates canonical 24-hour slot strings for a day window.
-   * @param {!Object} o `{start, end, length, gap, dayCutoff}`.
-   * @return {!Array<string>} Generated slot strings.
+   * @param {!Object} o Slot window options.
+   * @return {!Array<string>} Slot strings.
    */
   function generateSlots(o) {
     return generateDaySlots(o).times;
@@ -172,10 +154,8 @@
     var mins = toMinutes(hhmm);
     return Number.isNaN(mins) ? "" : fmtTime(mins, "12h");
   }
-
   /**
    * Parses a strict calendar YYYY-MM-DD at UTC midnight, shifted by `days`.
-   * Rejects impossible calendar dates such as 2026-02-31.
    * @param {*} date ISO date.
    * @param {number} days Days to shift.
    * @return {?Date} UTC Date, or null.
@@ -183,16 +163,13 @@
   function utcDate(date, days) {
     var m = ISO_DATE.exec(String(date || ""));
     if (!m) return null;
-    var y = +m[1];
-    var mo = +m[2] - 1;
-    var da = +m[3];
+    var [y, mo, da] = [+m[1], +m[2] - 1, +m[3]];
     var base = new Date(Date.UTC(y, mo, da));
     if (base.getUTCFullYear() !== y || base.getUTCMonth() !== mo || base.getUTCDate() !== da) {
       return null;
     }
     return days ? new Date(Date.UTC(y, mo, da + days)) : base;
   }
-
   /**
    * Names a dated day ("Sunday 14 Nov" for 2027-11-14).
    * @param {*} date ISO date.
@@ -202,7 +179,6 @@
     var d = utcDate(date, 0);
     return d ? WEEKDAYS[d.getUTCDay()] + " " + d.getUTCDate() + " " + MONTHS[d.getUTCMonth()] : "";
   }
-
   /**
    * Shifts a valid YYYY-MM-DD date by `days`.
    * @param {*} date ISO date.
@@ -213,7 +189,6 @@
     var d = utcDate(date, days);
     return d ? d.toISOString().slice(0, ISO_DATE_LENGTH) : "";
   }
-
   /**
    * Says whether a valid calendar date is strictly before today.
    * @param {*} date Day ISO date.
@@ -223,10 +198,8 @@
   function isPastDate(date, today) {
     return !!utcDate(date, 0) && String(date) < today;
   }
-
   /**
-   * Finds the smallest positive week shift (>= 1) so `date` lands on or after
-   * `today`, preserving weekday and capped at `MAX_WEEK_SHIFTS`.
+   * Finds the smallest positive week shift (>= 1) so `date` lands on or after `today`.
    * @param {*} date Starting ISO date.
    * @param {string} today Today ISO date.
    * @return {number} Weeks to shift forward.
@@ -239,7 +212,6 @@
     }
     return weeks;
   }
-
   /**
    * Formats a non-negative number of seconds as `HH:MM:SS`.
    * @param {number} seconds Duration in seconds.
@@ -250,21 +222,51 @@
     var mins = Math.floor(total / 60);
     return pad2(Math.floor(mins / 60)) + ":" + pad2(mins % 60) + ":" + pad2(total % 60);
   }
-
+  /**
+   * Says whether a slot was stored as post-midnight (next calendar day).
+   * @param {?Object} day Day object with optional `overnightTimes`.
+   * @param {string} time Slot string.
+   * @return {boolean} True when explicitly marked overnight.
+   */
+  function isOvernightSlot(day, time) {
+    return !!day && Array.isArray(day.overnightTimes) && day.overnightTimes.indexOf(time) !== -1;
+  }
+  /**
+   * Computes the calendar ISO date on which a slot actually occurs.
+   * @param {?Object} day Day object (`{date, overnightTimes}`) or viewer row.
+   * @param {string} time Slot string.
+   * @return {string} Effective ISO date, or ''.
+   */
+  function effectiveSlotDate(day, time) {
+    if (!day) return "";
+    if (day.overnight && day.effectiveDate) return String(day.effectiveDate);
+    if (!day.date) return "";
+    return isOvernightSlot(day, time) ? shiftDate(day.date, 1) : String(day.date);
+  }
+  /**
+   * Formats a slot in AM/PM and appends its calendar date when post-midnight.
+   * @param {?Object} day Day object or viewer row (`{effectiveDate, overnight}`).
+   * @param {string} time Stored 24-hour slot string.
+   * @param {?Object=} opts Optional `{display: '12h' | '24h'}`.
+   * @return {string} Formatted slot label.
+   */
+  function formatSlotLabel(day, time, opts) {
+    var text = formatSlot(time, opts);
+    var next =
+      day && (day.overnight || isOvernightSlot(day, time)) ? effectiveSlotDate(day, time) : "";
+    return next ? text + " (" + next + ")" : text;
+  }
   /**
    * Says whether a reservation payload has a day or booking dated `today`.
-   * @param {?Object} d Reservation data (`{kind, today, days, rows}`).
+   * @param {?Object} d Reservation data.
    * @return {boolean} True when today is among its days or effective dates.
    */
   function hasToday(d) {
     if (!d || d.kind !== "reservation" || !d.today) return false;
-    var dayHit = (d.days || []).some(function (x) {
-      return x.date && x.date === d.today;
-    });
-    if (dayHit) return true;
-    return (d.rows || []).some(function (r) {
-      return r.effectiveDate && r.effectiveDate === d.today;
-    });
+    return (
+      (d.days || []).some((x) => x.date === d.today) ||
+      (d.rows || []).some((r) => r.effectiveDate === d.today)
+    );
   }
 
   var api = {
@@ -285,6 +287,9 @@
     shiftDate,
     isPastDate,
     weeksForward,
+    isOvernightSlot,
+    effectiveSlotDate,
+    formatSlotLabel,
     hasToday,
   };
   if (node) module.exports = api;
