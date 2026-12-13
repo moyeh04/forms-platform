@@ -9,30 +9,45 @@
   var HOVER_PREFETCH_MS = 120;
   var prefetchBusy = false;
   var prefetchPaused = false;
-  var chunkPromises = {};
+  var chunkPromises = Object.create(null);
+  var assetPromises = Object.create(null);
 
   /**
-   * Appends a lazy `<link rel="stylesheet">` or `<script>` element once.
+   * Appends a lazy `<link rel="stylesheet">` or `<script>` element once per URL,
+   * caching succeeded assets so retries only re-fetch a failed sibling.
    *
    * @param {string} tag Either `'link'` or `'script'`.
    * @param {string} url Fingerprinted bundle URL.
    * @return {!Promise} Settles when the asset loads.
    */
   function loadChunkAsset(tag, url) {
-    return new Promise(function (resolve, reject) {
-      var attrs = tag === "link" ? { rel: "stylesheet", href: url } : { src: url, async: false };
-      var el = App.ui.h(
-        tag,
-        Object.assign(attrs, {
-          onload: resolve,
-          onerror: function () {
-            el.remove();
-            reject(new Error("Could not load " + url));
-          },
-        }),
+    var key = tag + ":" + url;
+    if (assetPromises[key]) return assetPromises[key];
+    var el = document.createElement(tag);
+    if (tag === "link") {
+      el.rel = "stylesheet";
+      el.href = url;
+    } else {
+      el.src = url;
+      el.async = false;
+    }
+    var p = new Promise(function (resolve, reject) {
+      el.addEventListener("load", resolve, { once: true });
+      el.addEventListener(
+        "error",
+        function () {
+          el.remove();
+          reject(new Error("Could not load " + url));
+        },
+        { once: true },
       );
-      document.head.appendChild(el);
+    }).catch(function (err) {
+      delete assetPromises[key];
+      throw err;
     });
+    assetPromises[key] = p;
+    document.head.appendChild(el);
+    return p;
   }
 
   /**

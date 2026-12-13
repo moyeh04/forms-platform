@@ -8,6 +8,10 @@
 
   /** The attributes set as a true or false property, not as text. */
   var FLAGS = ["checked", "disabled", "selected", "hidden", "readOnly"];
+  var CONTROL_CHAR_END = 32;
+  var DEL_CHAR_CODE = 127;
+  var HTTP_SCHEME = /^https?:\/\//i;
+  var WHITESPACE = /\s/;
 
   /**
    * Says whether a value stands for nothing to add.
@@ -111,8 +115,25 @@
     return h("bdi", { lang: "ar" }, text == null ? "" : String(text));
   }
 
+  /**
+   * Returns a safe HTTP(S) URL with no whitespace or control characters, or "".
+   *
+   * @param {*} raw Raw URL string.
+   * @return {string} Trimmed safe URL, or empty string when unsafe.
+   */
+  function safeHref(raw) {
+    var s = String(raw || "").trim();
+    if (!HTTP_SCHEME.test(s) || WHITESPACE.test(s)) return "";
+    for (var i = 0; i < s.length; i++) {
+      var c = s.charCodeAt(i);
+      if (c < CONTROL_CHAR_END || c === DEL_CHAR_CODE) return "";
+    }
+    return s;
+  }
+
   App.ui = App.ui || {};
   App.ui.h = h;
   App.ui.clear = clear;
   App.ui.bdi = bdi;
+  App.ui.safeHref = safeHref;
 })(window.App);

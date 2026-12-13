@@ -40,13 +40,14 @@
    * @return {!Element} The cell.
    */
   function titleCell(text, row) {
-    if (!row.titleLink) return h("td", { class: "col-title" }, text);
+    var href = ui.safeHref(row.titleLink);
+    if (!href) return h("td", { class: "col-title" }, text);
     return h(
       "td",
       { class: "col-title" },
       h(
         "a",
-        { href: row.titleLink, target: "_blank", rel: "noopener noreferrer" },
+        { href: href, target: "_blank", rel: "noopener noreferrer" },
         text || "Open link",
         ui.icon("link", LINK_ICON),
       ),
@@ -88,10 +89,11 @@
     if (col === "section") return h("td", { class: "col-section" }, text);
     if (col === "members") return h("td", { class: "col-members" }, memberNodes(text));
     if (col === "link") {
+      var href = ui.safeHref(text);
       return h(
         "td",
         { class: "col-link" },
-        text ? h("a", { href: text, target: "_blank", rel: "noopener noreferrer" }, "Open") : "",
+        href ? h("a", { href: href, target: "_blank", rel: "noopener noreferrer" }, "Open") : "",
       );
     }
     return h("td", { class: "col-" + col }, text);

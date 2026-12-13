@@ -10,10 +10,6 @@
   var h = ui.h;
 
   var WIDE_COLS = 8;
-  var CONTROL_CHAR_END = 32;
-  var DEL_CHAR_CODE = 127;
-  var HTTP_SCHEME = /^https?:\/\//i;
-  var WHITESPACE = /\s/;
   var MEMBER_COLS = [
     ["name", "Name"],
     ["section", "Section"],
@@ -33,12 +29,8 @@
    * @return {?Element} Anchor element, or null when URL is missing or unsafe.
    */
   function extLink(raw, label) {
-    var s = String(raw || "").trim();
-    if (!HTTP_SCHEME.test(s) || WHITESPACE.test(s)) return null;
-    for (var i = 0; i < s.length; i++) {
-      var c = s.charCodeAt(i);
-      if (c < CONTROL_CHAR_END || c === DEL_CHAR_CODE) return null;
-    }
+    var s = ui.safeHref(raw);
+    if (!s) return null;
     return h("a", { href: s, target: "_blank", rel: "noopener noreferrer" }, label);
   }
 

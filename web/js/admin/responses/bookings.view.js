@@ -24,13 +24,14 @@
    * @return {!Element} The cell.
    */
   function projectCell(s) {
-    if (!s.link) return h("td", { class: "col-title" }, s.title || "");
+    var href = App.ui.safeHref(s.link);
+    if (!href) return h("td", { class: "col-title" }, s.title || "");
     return h(
       "td",
       { class: "col-title" },
       h(
         "a",
-        { href: s.link, target: "_blank", rel: "noopener noreferrer" },
+        { href: href, target: "_blank", rel: "noopener noreferrer" },
         s.title || "Open link",
         icon("link", LINK_ICON),
       ),

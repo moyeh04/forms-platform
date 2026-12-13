@@ -124,7 +124,9 @@
     var group = FORM_PAGES.indexOf(r.name) === -1 ? r.name : "forms";
     root.appendChild(h("div", { class: "admin-page" }, bar(group), mount));
     try {
-      if (r.name === "settings" && r.args[1] === "timetable") await App.loadChunk("timetable");
+      if (r.name === "settings" && r.args[1] === "timetable") {
+        App.loadChunk("timetable").catch(function () {});
+      }
       if (!mount.isConnected) return;
       await A.views[r.name].apply(null, [mount].concat(r.args));
     } catch (e) {

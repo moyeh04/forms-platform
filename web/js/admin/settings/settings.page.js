@@ -291,7 +291,7 @@
       mountSettings(mount, A.settingsState(fresh, slug), cur.activeTab || startTab, ref);
     });
     if (!mount.isConnected) return;
-    if (initial.isReservation && !A.timetable) await App.loadChunk("timetable");
+    if (initial.isReservation) await App.loadChunk("timetable");
     if (!mount.isConnected) return;
     mountSettings(mount, initial, startTab, ref);
   };

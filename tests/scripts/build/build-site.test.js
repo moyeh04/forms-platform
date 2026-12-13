@@ -613,22 +613,38 @@ test(
       "timetable code absent from initial bundle",
     );
 
-    // App.loadChunk injects the fingerprinted stylesheet + script once and caches its Promise.
+    // Partial failure (CSS fails while JS succeeds) retries only the failed asset
+    // without re-injecting the already-loaded sibling, and scripts use async = false.
+    let failCssOnce = true;
     const appended = [];
     const origAppend = window.document.head.appendChild.bind(window.document.head);
     window.document.head.appendChild = (el) => {
       appended.push(el);
       origAppend(el);
+      if (el.tagName === "LINK" && failCssOnce) {
+        failCssOnce = false;
+        el.dispatchEvent(new window.Event("error"));
+        return el;
+      }
       if (el.tagName === "SCRIPT") window.eval(fs.readFileSync(ttJs, "utf8"));
       el.dispatchEvent(new window.Event("load"));
       return el;
     };
+    await assert.rejects(() => window.App.loadChunk("timetable"), /Could not load/);
+    assert.equal(appended.length, 2, "first attempt injects both stylesheet and script");
+    assert.equal(appended[1].async, false, "lazy script preserves ordered non-async execution");
+
     const p1 = window.App.loadChunk("timetable");
     const p2 = window.App.loadChunk("timetable");
     assert.equal(p1, p2, "concurrent calls share one cached chunk promise");
     await p1;
-    assert.equal(appended.length, 2, "injects stylesheet and script once");
-    assert.equal(appended[0].getAttribute("href"), ttChunk.css);
+    assert.equal(
+      appended.length,
+      3,
+      "retry only re-fetches failed stylesheet, never duplicates JS",
+    );
+    assert.equal(appended[2].tagName, "LINK");
+    assert.equal(appended[2].getAttribute("href"), ttChunk.css);
     assert.equal(appended[1].getAttribute("src"), ttChunk.js);
     assert.equal(
       typeof window.App.admin.timetable,
