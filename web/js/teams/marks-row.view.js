@@ -1,11 +1,10 @@
 /**
- * Criterion row DOM and inline field validation for the Setup Marks Criteria
- * Builder (`marks.view.js`).
+ * Criterion row DOM and inline field validation for the shared Marks Criteria
+ * Builder (used by Admin Setup and Viewer Configure Marks).
  */
 (function (App) {
   "use strict";
 
-  var A = App.admin;
   var ui = App.ui;
   var h = ui.h;
   var icon = ui.icon;
@@ -15,6 +14,9 @@
 
   /** Minimum input step hint for decimal maximums. */
   var MIN_MAX_ATTR = "0.5";
+
+  /** Size of the remove-row trash icon, in pixels. */
+  var TRASH_ICON = 16;
 
   /**
    * Shows or clears an inline criterion field error and its ARIA bindings.
@@ -105,7 +107,7 @@
 
   /**
    * Builds the `Team | Individual` segmented radio control for one criterion.
-   * @param {!Object} g Panel state.
+   * @param {!Object} g Builder state.
    * @param {!Object} c Criterion object mutated on pick.
    * @return {!Element} Segmented radio group element.
    */
@@ -156,19 +158,19 @@
 
   /**
    * Re-evaluates visible name alerts on sibling rows so resolved duplicates clear.
-   * @param {!Object} g Panel state.
+   * @param {!Object} g Builder state.
    * @param {?Object=} skip Optional row currently being typed into.
    */
   function refreshNameErrors(g, skip) {
     g.rows.forEach((other, idx) => {
       if (other === skip || !other.nameIn.hasAttribute("aria-invalid")) return;
-      setFieldError(other.nameIn, other.nameErr, nameError(g.f.marks.criteria, idx));
+      setFieldError(other.nameIn, other.nameErr, nameError(g.marks.criteria, idx));
     });
   }
 
   /**
    * Wires input, blur, move, and remove event listeners on a criterion row.
-   * @param {!Object} g Panel state.
+   * @param {!Object} g Builder state.
    * @param {!Object} row Row handle.
    */
   function wireRowEvents(g, row) {
@@ -180,7 +182,7 @@
       g.onChange();
     });
     row.nameIn.addEventListener("blur", () => {
-      setFieldError(row.nameIn, row.nameErr, nameError(g.f.marks.criteria, g.rows.indexOf(row)));
+      setFieldError(row.nameIn, row.nameErr, nameError(g.marks.criteria, g.rows.indexOf(row)));
     });
     row.maxIn.addEventListener("input", () => {
       var raw = row.maxIn.value.trim();
@@ -199,7 +201,7 @@
 
   /**
    * Builds one interactive criterion row (`<li>`) and returns its control handle.
-   * @param {!Object} g Panel state.
+   * @param {!Object} g Builder state.
    * @param {!Object} c Criterion object mutated in place.
    * @param {number} i Initial 0-based index.
    * @return {!Object} Row handle with DOM references.
@@ -232,7 +234,7 @@
     var remove = h(
       "button",
       { type: "button", class: "icon-btn sm danger" },
-      icon("trash", A.ICON_SIZE.LINE),
+      icon("trash", TRASH_ICON),
     );
     var maxLbl = h(
       "label",
@@ -251,20 +253,20 @@
     );
     var row = { el, c, num, nameIn, nameErr, scopeGroup, maxIn, maxErr, up, down, remove };
     wireRowEvents(g, row);
-    syncRowMeta(row, i, g.f.marks.criteria.length);
+    syncRowMeta(row, i, g.marks.criteria.length);
     return row;
   }
 
   /**
    * Validates every criterion row inline and reports whether all are valid.
-   * @param {!Object} g Panel state.
+   * @param {!Object} g Builder state.
    * @return {boolean} True when every enabled criterion is valid.
    */
   function validateAll(g) {
-    if (!g.f.marks.enabled) return true;
+    if (!g.marks.enabled) return true;
     var ok = g.rows.length > 0 && g.rows.length <= Rules.MARKS_MAX_CRITERIA;
     g.rows.forEach((row, i) => {
-      var nErr = nameError(g.f.marks.criteria, i);
+      var nErr = nameError(g.marks.criteria, i);
       var mErr = maxError(row.c.max);
       setFieldError(row.nameIn, row.nameErr, nErr);
       setFieldError(row.maxIn, row.maxErr, mErr);
@@ -273,5 +275,5 @@
     return ok;
   }
 
-  A.marksRow = { buildRow, syncRowMeta, validateAll, refreshNameErrors };
+  App.marksRow = { buildRow, syncRowMeta, validateAll, refreshNameErrors };
 })(window.App);

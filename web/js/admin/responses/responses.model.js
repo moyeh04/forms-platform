@@ -123,7 +123,7 @@
     if (!sizeField) return [];
     var min = Rules.teamSizeRange(form).min;
     return all.filter(function (s) {
-      return parseInt(s.data[sizeField.id], 10) < min;
+      return parseInt(s.data[sizeField.id], 10) < min && !s.sizeAccepted;
     });
   };
 

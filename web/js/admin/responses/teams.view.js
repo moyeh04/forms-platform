@@ -103,6 +103,58 @@
   }
 
   /**
+   * Draws an in-place small-team alert / acceptance slot for one team card.
+   *
+   * @param {!Object} form The form.
+   * @param {!Object} s The submission.
+   * @param {!Array<!Object>} members The members.
+   * @param {!Object} ctx Precomputed `{alerts, levels, page}`.
+   * @return {?Element} The slot, or null when the team is not small.
+   */
+  function sizeTagSlot(form, s, members, ctx) {
+    var alert = Rules.sizeAlertOf(ctx.alerts, members.length);
+    if (!alert) return null;
+    var slot = h("span", { class: "size-tag-slot" });
+
+    /** Saves acceptance or undo and refreshes the card slot and banner in place.
+     * @param {boolean} accepted True to accept, false to undo.
+     * @param {!Element} btn The clicked button.
+     */
+    function toggle(accepted, btn) {
+      A.busy(btn, async function () {
+        var out = await A.call("admin.submission.acceptSize", {
+          slug: form.slug,
+          submissionId: s.id,
+          accepted: accepted,
+        });
+        s.sizeAccepted = out.sizeAccepted;
+        if (s.data) {
+          if (out.sizeAccepted) s.data._sizeAccepted = out.sizeAccepted;
+          else delete s.data._sizeAccepted;
+        }
+        ctx.page?.syncSnap?.();
+        ctx.page?.refreshNeeds?.();
+        paint();
+        ui.toast(accepted ? "Small team accepted" : "Small team acceptance undone", "ok");
+      });
+    }
+
+    /** Paints the current tag/button inside `slot`. */
+    function paint() {
+      ui.clear(slot);
+      var node = App.sizeAlerts.tag(ctx.levels, alert, {
+        accepted: s.sizeAccepted,
+        canAccept: true,
+        onToggle: toggle,
+      });
+      if (node) slot.appendChild(node);
+    }
+
+    paint();
+    return slot;
+  }
+
+  /**
    * Draws the head of a team: its number, its title, its size with the
    * warning about small teams, its status and its Details button.
    *
@@ -124,7 +176,7 @@
         h("span", { class: "mono" }, s.ref),
         " · ",
         members.length === 1 ? "Solo" : members.length + " members",
-        App.sizeAlerts.tag(ctx.levels, Rules.sizeAlertOf(ctx.alerts, members.length)),
+        sizeTagSlot(form, s, members, ctx),
         ctx.progressOn
           ? h(
               "span",

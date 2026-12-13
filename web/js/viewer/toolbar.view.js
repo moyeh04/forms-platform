@@ -207,6 +207,37 @@
   }
 
   /**
+   * Draws the Configure marks button for links allowed to edit mark criteria.
+   *
+   * @param {!Object} d The data of the form.
+   * @return {!Element} The button.
+   */
+  function configureMarksButton(d) {
+    var btn = toolButton("configure-marks", "edit", "Configure marks", function () {
+      App.marks.openConfig({
+        title: "Configure marks",
+        subtitle: d.form.title,
+        marks: d.marksConfig || d.marks,
+        usage: d.marksUsage,
+        base: d.marksBase || "",
+        save: function (next, base) {
+          return V.call("viewer.marks.config", { slug: d.form.slug, marks: next, base: base });
+        },
+        onSaved: function () {
+          V.reload("Mark criteria saved", true);
+        },
+        onReload: function () {
+          V.reload("Loaded latest marks", true);
+        },
+      });
+    });
+    btn.addEventListener("pointerenter", () => App.loadChunk("marks").catch(() => {}), {
+      once: true,
+    });
+    return btn;
+  }
+
+  /**
    * Draws the toolbar of the open form.
    *
    * @param {!Object} d The data of the form.
@@ -242,12 +273,14 @@
     );
     var hasMarks = d.kind === "reservation" && d.columns.some((c) => c.id === "mark");
     if (hasMarks) filterItems.push(showMarksChip());
-    var actionItems = [
+    var actionItems = [];
+    if (d.kind === "reservation" && d.canConfigureMarks) actionItems.push(configureMarksButton(d));
+    actionItems.push(
       toolButton("refresh", "refresh", "Refresh", function () {
         V.reload("Updated", true);
       }),
       toolButton("print", "printer", "Print / PDF", V.print),
-    ];
+    );
     return h(
       "div",
       { class: "toolbar" },

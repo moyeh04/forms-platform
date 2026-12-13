@@ -563,3 +563,38 @@ test("Responses SWR: preserves WhatsApp paste input and syncs form header", asyn
     "onFresh replaces formHead so Status reflects latest server form",
   );
 });
+
+test("Responses: admin accepts and undoes small teams in place", async () => {
+  const w = boot();
+  const f = w.make("team_registration", "Projects", {
+    rules: {
+      teamSize: { min: 1, max: 5 },
+      sizeAlerts: { critical: { on: true, below: 2 }, warning: { on: true, below: 4 } },
+    },
+  });
+  submit(w, f, person({ title: "Solo Team", members: [] }));
+
+  const p = await openAdmin(w, `#/f/${f.slug}`);
+  assert.ok(p.$('[name="size-tag"]'));
+  assert.ok(p.$(".requests"), "small-team alert banner shown before approval");
+  const blockBefore = p.$(".block");
+
+  p.click('[name="size-accept"]');
+  await settle(10);
+  assert.equal(p.$(".block"), blockBefore, "card updates in place without rerendering list");
+  assert.ok(p.$('[name="size-accepted"]').textContent.includes("Small team accepted"));
+  assert.equal(p.$(".requests"), null, "banner clears once small team accepted");
+  assert.equal(
+    w.admin({ action: "admin.submissions", slug: f.slug }).submissions[0].sizeAccepted.by,
+    "admin",
+  );
+
+  p.click('[name="size-accept-undo"]');
+  await settle(10);
+  assert.ok(p.$('[name="size-tag"]'));
+  assert.ok(p.$(".requests"), "banner returns when acceptance is undone");
+  assert.equal(
+    w.admin({ action: "admin.submissions", slug: f.slug }).submissions[0].sizeAccepted,
+    null,
+  );
+});

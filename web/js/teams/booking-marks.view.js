@@ -154,6 +154,30 @@
   };
 
   /**
+   * Opens the Configure Marks criteria dialog, lazily loading the `marks`
+   * chunk on published pages when not yet loaded.
+   * @param {!Object} o Dialog options (`title`, `subtitle`, `marks`, `usage`, `base`, `save`,
+   *     `onSaved`, `onReload`).
+   * @return {!Promise|undefined} Chunk load promise when lazy-loading.
+   */
+  M.openConfig = function (o) {
+    if (App.marksConfigDialog) {
+      App.marksConfigDialog.open(o);
+      return undefined;
+    }
+    if (opening) return undefined;
+    opening = true;
+    return App.loadChunk("marks")
+      .then(() => {
+        if (App.marksConfigDialog) App.marksConfigDialog.open(o);
+      })
+      .catch(() => ui.toast("Could not open mark settings. Try again.", "err"))
+      .finally(() => {
+        opening = false;
+      });
+  };
+
+  /**
    * Draws the Mark cell of a booking: single-line `.mark-btn`, or plain `—`
    * when read-only with no marks entered.
    * @param {!Object} o As `M.open` takes it, with optional `onSync(view)`.

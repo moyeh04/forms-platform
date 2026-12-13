@@ -867,3 +867,114 @@ test("Instructor link: restricted links edit marks and recover conflicts safely"
     "viewer print sheet reflects Load latest marks after Cancel",
   );
 });
+
+test("Instructor link: Configure marks dialog edits rubric and reloads cleanly", async (t) => {
+  const w = boot();
+  const f = makeMarkedBookingForm(w);
+  const sub = w.api({
+    action: "submit",
+    slug: f.slug,
+    data: person({
+      leader_name: "أحمد محمد محمود علي",
+      leader_code: "4230001",
+      title: "Project 1",
+      slot: { day: "sun", time: "12:30 - 12:50" },
+      members: [],
+    }),
+  });
+  w.admin({
+    action: "admin.marks.save",
+    slug: f.slug,
+    submissionId: sub.id,
+    team: { demo: 9 },
+  });
+
+  // Link without canConfigureMarks hides the Configure marks toolbar button.
+  const noCfg = await openViewer(w, w.client({ canReview: true }), `&f=${f.slug}`);
+  t.after(() => noCfg.dom.window.close());
+  assert.equal(noCfg.$('[name="configure-marks"]'), null);
+
+  // Link with canConfigureMarks opens dialog, shows impact warning, adds criterion, and saves.
+  const tok = w.client({ canReview: true, canConfigureMarks: true });
+  const p = await openViewer(w, tok, `&f=${f.slug}`);
+  t.after(() => p.dom.window.close());
+  assert.ok(p.$('[name="configure-marks"]'), "Configure marks button shown for authorized link");
+  p.click('[name="configure-marks"]');
+  await settle(6);
+  const dlg = p.$("dialog.marks-config-dialog[open]");
+  assert.ok(dlg, "Configure marks dialog opens");
+
+  p.type('[name="crit-max-0"]', "6");
+  assert.equal(p.$('[name="marks-impact"]').hidden, false);
+  assert.ok(p.$('[name="marks-impact"]').textContent.includes("marks up to 9"));
+  p.type('[name="crit-max-0"]', "10");
+
+  p.click('[name="marks-add"]');
+  p.type('[name="crit-name-2"]', "Presentation");
+  p.type('[name="crit-max-2"]', "5");
+  p.click('[name="marks-config-save"]');
+  await settle(12);
+  assert.equal(p.$("dialog.marks-config-dialog[open]"), null);
+  const saved = w.admin({ action: "admin.forms.get", id: f.id }).form;
+  assert.equal(saved.marks.criteria.length, 3);
+  assert.equal(saved.marks.criteria[2].name, "Presentation");
+});
+
+test(
+  "Instructor link: accepts and undoes small teams in place with strict " + "permission gating",
+  async (t) => {
+    const w = boot();
+    const f = w.make("team_registration", "Projects", {
+      rules: {
+        teamSize: { min: 1, max: 5 },
+        sizeAlerts: { critical: { on: true, below: 2 }, warning: { on: true, below: 4 } },
+      },
+    });
+    const sub = w.api({
+      action: "submit",
+      slug: f.slug,
+      data: person({ team_size: "1", members: [], title: "Solo Project" }),
+    });
+    assert.equal(sub.ok, true);
+
+    // Unauthorized viewer sees alert without Accept, and read-only Accepted once approved.
+    const ro = await openViewer(
+      w,
+      w.client({ forms: [f.slug], showSizeAlerts: true, canAcceptSmallTeams: false }),
+      `&f=${f.slug}`,
+    );
+    t.after(() => ro.dom.window.close());
+    assert.ok(ro.$('[name="size-tag"]'));
+    assert.equal(ro.$('[name="size-accept"]'), null);
+
+    // Authorized viewer accepts in place (clearing alert banner), then undoes in place.
+    const rw = await openViewer(
+      w,
+      w.client({ forms: [f.slug], showSizeAlerts: true, canAcceptSmallTeams: true }),
+      `&f=${f.slug}`,
+    );
+    t.after(() => rw.dom.window.close());
+    assert.ok(rw.$(".size-alerts-slot .size-alerts"));
+    rw.click('[name="size-accept"]');
+    await settle(10);
+    assert.ok(rw.$('[name="size-accepted"]').textContent.includes("Small team accepted"));
+    assert.ok(rw.$('[name="size-accept-undo"]'));
+    assert.equal(
+      rw.$(".size-alerts-slot .size-alerts"),
+      null,
+      "banner clears once small team accepted",
+    );
+
+    // Read-only viewer refresh sees muted Accepted pill without Undo button.
+    ro.click('[name="refresh"]');
+    await settle(10);
+    assert.equal(ro.$('[name="size-accepted"]').textContent, "Accepted");
+    assert.equal(ro.$('[name="size-accept-undo"]'), null);
+
+    // Authorized viewer undoes acceptance and warning + banner return in place.
+    rw.click('[name="size-accept-undo"]');
+    await settle(10);
+    assert.ok(rw.$('[name="size-tag"]'));
+    assert.ok(rw.$(".size-alerts-slot .size-alerts"));
+  },
+);

@@ -1,8 +1,7 @@
 /**
- * The teams of a team or task form on the instructor page: the warnings
- * about small teams, then each team as a block with its members in a
- * table, or the progress board when the link sees progress and asks for
- * it. Only the columns the link shows are drawn.
+ * The teams of a team or task form on the instructor page: small-team alerts,
+ * per-team member tables (with optional small-team approval), or the progress
+ * board when the link sees progress.
  */
 (function (App) {
   "use strict";
@@ -19,15 +18,11 @@
 
   /**
    * Reads which member columns the link shows.
-   *
    * @param {!Object} d The data of the form.
-   * @return {{name: boolean, section: boolean, code: boolean,
-   *     phone: boolean}} The columns shown.
+   * @return {{name: boolean, section: boolean, code: boolean, phone: boolean}} Shown flags.
    */
   function shownColumns(d) {
-    var ids = d.columns.map(function (c) {
-      return c.id;
-    });
+    var ids = d.columns.map((c) => c.id);
     return {
       name: ids.indexOf("name") !== -1,
       section: ids.indexOf("section") !== -1,
@@ -38,7 +33,6 @@
 
   /**
    * Draws the head row of a team table.
-   *
    * @param {!Object} show The columns shown.
    * @return {!Element} The row.
    */
@@ -56,7 +50,6 @@
 
   /**
    * Draws the name of a member, with a tag when the member leads.
-   *
    * @param {!Object} m The member.
    * @return {!Element} The cell.
    */
@@ -71,7 +64,6 @@
 
   /**
    * Draws a member as a row of the team table.
-   *
    * @param {!Object} show The columns shown.
    * @param {!Object} m The member.
    * @param {number} k Where the member is in the team, from 0.
@@ -97,15 +89,12 @@
 
   /**
    * Draws the project or task of a team, when the link shows it.
-   *
    * @param {!Object} d The data of the form.
    * @param {!Object} g The team.
    * @return {!Element} The title.
    */
   function teamTitle(d, g) {
-    if (g.title === undefined && g.link === undefined) {
-      return h("div", { class: "block-title" });
-    }
+    if (g.title === undefined && g.link === undefined) return h("div", { class: "block-title" });
     var third = d.form.type === FormType.TASK_SUBMISSION ? "Task" : "Project";
     var href = App.ui.safeHref(g.link);
     return h(
@@ -124,21 +113,84 @@
   }
 
   /**
-   * Draws the block of a team.
-   *
+   * Repaints the small-team summary banner over the full form inside `slot`.
+   * @param {!Element} slot Summary host node.
    * @param {!Object} d The data of the form.
-   * @param {!Object} show The columns shown.
+   */
+  function paintSummary(slot, d) {
+    ui.clear(slot);
+    var warned = App.sizeAlerts.summary(
+      d.sizeAlerts,
+      d.groups.map((g) => ({
+        label: "Team " + g.number,
+        alert: g.alert,
+        sizeAccepted: g.sizeAccepted,
+      })),
+    );
+    if (warned) slot.appendChild(warned);
+  }
+
+  /**
+   * Draws an in-place small-team alert / acceptance slot for one team card.
+   * @param {!Object} ctx Card context (`d`, `sumSlot`).
+   * @param {!Object} g The team.
+   * @return {?Element} The slot, or null when the team is not small.
+   */
+  function sizeTagSlot(ctx, g) {
+    if (!g.alert) return null;
+    var slot = h("span", { class: "size-tag-slot" });
+
+    /**
+     * Saves acceptance or undo through `viewer.team.acceptSize` in place.
+     * @param {boolean} accepted True to accept, false to undo.
+     * @param {!Element} btn The clicked button.
+     */
+    async function toggle(accepted, btn) {
+      btn.disabled = true;
+      try {
+        var out = await V.call("viewer.team.acceptSize", {
+          slug: ctx.d.form.slug,
+          submissionId: g.id,
+          accepted: accepted,
+        });
+        g.sizeAccepted = out.sizeAccepted;
+        V.reindex(g);
+        paint();
+        paintSummary(ctx.sumSlot, ctx.d);
+        ui.toast(accepted ? "Small team accepted" : "Small team acceptance undone", "ok");
+      } catch (e) {
+        btn.disabled = false;
+        ui.toast(e?.message || "Could not update team.", "err");
+      }
+    }
+
+    /** Paints the current tag/button inside `slot`. */
+    function paint() {
+      ui.clear(slot);
+      var node = App.sizeAlerts.tag(ctx.d.sizeAlerts, g.alert, {
+        accepted: g.sizeAccepted,
+        canAccept: !!ctx.d.canAcceptSmallTeams,
+        onToggle: toggle,
+      });
+      if (node) slot.appendChild(node);
+    }
+
+    paint();
+    return slot;
+  }
+
+  /**
+   * Draws the block of a team.
+   * @param {{d: !Object, show: !Object, sumSlot: !Element}} ctx Card context.
    * @param {!Object} g The team.
    * @param {number} i Where it is on the page.
    * @return {!Element} The block.
    */
-  function teamCard(d, show, g, i) {
+  function teamCard(ctx, g, i) {
+    var d = ctx.d;
     return h(
       "article",
-      {
-        class: "block team-card " + (i % 2 ? "tint-b" : "tint-a"),
-        dataset: { ref: g.ref },
-      },
+      { class: "block team-card " + (i % 2 ? "tint-b" : "tint-a"), dataset: { ref: g.ref } },
       h(
         "header",
         { class: "block-head" },
@@ -148,7 +200,7 @@
           "span",
           { class: "block-meta" },
           g.members.length === 1 ? "Solo" : g.members.length + " members",
-          App.sizeAlerts.tag(d.sizeAlerts, g.alert),
+          sizeTagSlot(ctx, g),
           d.milestones
             ? h(
                 "span",
@@ -164,17 +216,15 @@
         h(
           "table",
           { class: "mini" },
-          h("thead", null, headRow(show)),
-          h("tbody", null, g.members.map(memberRow.bind(null, show))),
+          h("thead", null, headRow(ctx.show)),
+          h("tbody", null, g.members.map(memberRow.bind(null, ctx.show))),
         ),
       ),
     );
   }
 
   /**
-   * Draws the progress board of the teams shown. Only a link that may mark
-   * opens the states; any other sees the marks and their notes.
-   *
+   * Draws the progress board of the teams shown.
    * @param {!Object} d The data of the form.
    * @param {!Array<!Object>} groups The teams shown.
    * @return {!Element} The board.
@@ -189,12 +239,7 @@
         return V.call(
           "viewer.progress.mark",
           Object.assign(
-            {
-              slug: d.form.slug,
-              submissionId: team.id,
-              milestone: id,
-              baseAt: baseAt,
-            },
+            { slug: d.form.slug, submissionId: team.id, milestone: id, baseAt },
             change,
           ),
         ).then(function (out) {
@@ -207,9 +252,7 @@
   }
 
   /**
-   * Draws the teams that hold the search, after the warnings about small
-   * teams.
-   *
+   * Draws the teams that hold the search, after the small-team warnings.
    * @param {!Object} d The data of the form.
    * @return {!Element} The teams.
    */
@@ -218,27 +261,15 @@
     if (d.milestones && V.view() === "progress") {
       return groups.length ? board(d, groups) : h("div", { class: "empty" }, "No teams to show.");
     }
-    var show = shownColumns(d);
-    // The small teams are counted over the whole form, whatever the search
-    // shows.
-    var warned = App.sizeAlerts.summary(
-      d.sizeAlerts,
-      d.groups.map(function (g) {
-        return { label: "Team " + g.number, alert: g.alert };
-      }),
-    );
+    var sumSlot = h("div", { class: "size-alerts-slot" });
+    paintSummary(sumSlot, d);
+    var ctx = { d: d, show: shownColumns(d), sumSlot: sumSlot };
     return h(
       "div",
       null,
-      warned,
+      sumSlot,
       groups.length
-        ? h(
-            "div",
-            { class: "team-list" },
-            groups.map(function (g, i) {
-              return teamCard(d, show, g, i);
-            }),
-          )
+        ? h("div", { class: "team-list" }, groups.map(teamCard.bind(null, ctx)))
         : h("div", { class: "empty" }, "No teams to show."),
     );
   };
