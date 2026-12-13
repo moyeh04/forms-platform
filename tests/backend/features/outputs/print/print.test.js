@@ -452,3 +452,47 @@ test(
     );
   },
 );
+
+test(
+  "Print sheets: formula-like titles are neutralized in reservations, " + "marks, and team list",
+  () => {
+    const resW = boot("reservation", { slots, marks: { team: 20, individual: 5 } });
+    resW.api({
+      action: "submit",
+      slug: resW.form.slug,
+      data: person({
+        title: "=SUM(A1:A9)",
+        slot: { day: "week-11-sunday", time: "12:30 - 12:50" },
+      }),
+    });
+    const dayRes = resW.admin({
+      action: "admin.print.reservations",
+      slug: resW.form.slug,
+      dayId: "week-11-sunday",
+    });
+    assert.equal(
+      resW.view(dayRes.sheetName).rows()[3][4],
+      "'=SUM(A1:A9)",
+      "PrintReservations neutralizes leading =",
+    );
+    const marksRes = resW.admin({ action: "admin.print.teamList", slug: resW.form.slug });
+    assert.equal(
+      resW.view(marksRes.sheetName).rows()[3][6],
+      "'=SUM(A1:A9)",
+      "PrintMarks neutralizes leading =",
+    );
+
+    const teamW = boot("team_registration");
+    teamW.api({
+      action: "submit",
+      slug: teamW.form.slug,
+      data: person({ title: "+cmd|' /C calc'!A0", members: [] }),
+    });
+    const listRes = teamW.admin({ action: "admin.print.teamList", slug: teamW.form.slug });
+    assert.equal(
+      teamW.view(listRes.sheetName).rows()[3][3],
+      "'+cmd|' /C calc'!A0",
+      "PrintTeamList neutralizes leading +",
+    );
+  },
+);

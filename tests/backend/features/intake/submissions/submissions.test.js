@@ -553,3 +553,23 @@ test("Forms: a key-booking reservation keeps uniqueBy on the code field", () => 
   }).form;
   assert.equal(nonCode.rules.uniqueBy, "leader_code");
 });
+
+test("SubmissionsService.cancelResponse rejects blank keyHash even on keyless rows", () => {
+  const w = boot("team_registration", {
+    editKey: { enabled: false, days: 7, allowEdit: false, allowDelete: false },
+  });
+  const created = w.submit(team());
+  assert.equal(created.ok, true);
+  const fullForm = w.admin({ action: "admin.forms.get", id: w.form.id }).form;
+  const sub = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions[0];
+  assert.equal(
+    w.ctx.SubmissionsService.cancelResponse(fullForm, sub.id, ""),
+    null,
+    "blank keyHash must never authorize cancellation",
+  );
+  assert.equal(
+    w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions.length,
+    1,
+    "submission remains live after rejected blank-keyHash call",
+  );
+});

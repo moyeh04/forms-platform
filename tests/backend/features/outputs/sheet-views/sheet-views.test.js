@@ -541,3 +541,91 @@ test(
     );
   },
 );
+
+test(
+  "Sheet views: formula-like user inputs are neutralized across Responses, " +
+    "Bookings, Team List, Registrations, and hyperlink helpers",
+  () => {
+    const teamW = boot("team_registration");
+    teamW.api({
+      action: "submit",
+      slug: teamW.form.slug,
+      data: person({
+        email: "+evil@example.com",
+        title: '=HYPERLINK("http://evil.test","Click")',
+        members: [],
+      }),
+    });
+    const rawRows = teamW.sheet(teamW.form.sheetId, "Responses").rows();
+    const emailIdx = rawRows[0].indexOf("email");
+    const titleIdx = rawRows[0].indexOf("title");
+    assert.equal(
+      rawRows[1][emailIdx],
+      "'+evil@example.com",
+      "Responses sheet neutralizes leading +",
+    );
+    assert.equal(
+      rawRows[1][titleIdx],
+      '\'=HYPERLINK("http://evil.test","Click")',
+      "Responses sheet neutralizes leading =",
+    );
+    const teamRows = teamW.view("Team Members List").rows();
+    assert.equal(
+      teamRows[1][3],
+      '\'=HYPERLINK("http://evil.test","Click")',
+      "Team Members List neutralizes formula titles without a link",
+    );
+
+    const resW = boot("reservation", {
+      slots: {
+        days: [{ label: "Sunday", date: "2027-11-14", times: ["12:30 - 12:50"] }],
+        capacity: 1,
+      },
+    });
+    resW.api({
+      action: "submit",
+      slug: resW.form.slug,
+      data: person({
+        title: "@SUM(A1:A5)",
+        slot: { day: "sunday", time: "12:30 - 12:50" },
+      }),
+    });
+    assert.equal(
+      resW.view("Bookings").rows()[1][5],
+      "'@SUM(A1:A5)",
+      "Bookings view neutralizes @ formula title",
+    );
+
+    const waW = boot("whatsapp_registration");
+    waW.api({
+      action: "submit",
+      slug: waW.form.slug,
+      data: {
+        email: "-drop@example.com",
+        name: "أحمد محمد محمود أحمد",
+        phone: "01012345678",
+        code: "4230001",
+        level: "صفر / الأولى",
+        major: "حاسبات",
+        group: "A",
+        section: "21",
+        schedule: `https://drive.google.com/file/d/${ID("f")}/view`,
+      },
+    });
+    assert.equal(
+      waW.sheet(waW.form.sheetId, "Responses").rows()[1][6],
+      "'-drop@example.com",
+      "WA Responses neutralizes leading -",
+    );
+    assert.equal(
+      waW.ctx.SheetViewsLayout.hyperlink("javascript:alert(1)", "=1+1"),
+      "'=1+1",
+      "non-http(s) hyperlink falls back to neutralized plain text",
+    );
+    assert.equal(
+      waW.ctx.SheetViewsLayout.hyperlink("https://example.com/a\nb", "ok"),
+      '=HYPERLINK("https://example.com/ab","ok")',
+      "newlines are stripped from hyperlink formulas",
+    );
+  },
+);

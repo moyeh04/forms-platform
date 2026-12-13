@@ -649,3 +649,109 @@ test("Transfer: no email unless the form switches transfer emails on", () => {
   );
   assert.ok(w.mail.length >= before, "registration confirmations are a separate setting");
 });
+
+test(
+  "Transfer: edits dropping a student close outgoing requests and stale " +
+    "approvals never steal a member from a third team",
+  () => {
+    const w = boot({ teamSize: { min: 1, max: 3 } });
+    const a = send(w, team(4230001, [4230002, 4230003]));
+    const b = send(w, team(4230011, [4230002, 4230004], { transfer: ["4230002"] }));
+    assert.equal(b.ok, true);
+    assert.equal(rows(w).transfers.length, 1);
+
+    // Student edit removing 4230002 closes the pending outgoing transfer automatically.
+    assert.equal(
+      send(w, { action: "update", key: a.key, data: team(4230001, [4230003]).data }).ok,
+      true,
+    );
+    assert.deepEqual(rows(w).transfers, [], "student edit auto-closes unheld transfer");
+
+    // Admin edit removing 4230003 also closes a pending outgoing transfer automatically.
+    assert.equal(
+      send(w, {
+        action: "update",
+        key: b.key,
+        data: team(4230011, [4230004, 4230003]).data,
+        transfer: ["4230003"],
+      }).ok,
+      true,
+    );
+    assert.equal(rows(w).transfers.length, 1);
+    const teamA = rows(w).submissions.find((s) => s.ref === a.ref);
+    assert.equal(
+      w.admin({
+        action: "admin.submission.update",
+        slug: w.slug,
+        submissionId: teamA.id,
+        patch: { data: team(4230001, []).data },
+      }).ok,
+      true,
+    );
+    assert.deepEqual(rows(w).transfers, [], "admin edit auto-closes unheld transfer");
+
+    // Probe: even if a stale pending transfer from Team A -> Team B remains on disk after
+    // 4230002 moved to Team C (as teammate or as leader), Team A approving it fails
+    // transfer_gone, closes the transfer, and leaves Team C untouched.
+    const c = send(w, team(4230031, [4230002]));
+    const d = send(w, team(4230003, [4230042]));
+    assert.equal(c.ok, true);
+    assert.equal(d.ok, true);
+    const fullForm = w.admin({ action: "admin.forms.get", id: w.slug }).form;
+    const sh = w.sheet(fullForm.sheetId, "Transfers");
+    const teamB = rows(w).submissions.find((s) => s.ref === b.ref);
+    sh.appendRow([
+      "tr-stale-member",
+      "2027-09-01T00:00:00Z",
+      "2027-09-01T00:00:00Z",
+      "pending",
+      "4230002",
+      JSON.stringify(member("4230002")),
+      teamA.id,
+      teamA.ref,
+      teamB.id,
+      teamB.ref,
+      "",
+    ]);
+    sh.appendRow([
+      "tr-stale-leader",
+      "2027-09-01T00:00:00Z",
+      "2027-09-01T00:00:00Z",
+      "pending",
+      "4230003",
+      JSON.stringify(member("4230003")),
+      teamA.id,
+      teamA.ref,
+      teamB.id,
+      teamB.ref,
+      "",
+    ]);
+    assert.equal(
+      send(w, { action: "transfer.decide", key: a.key, id: "tr-stale-member", approve: true }).error
+        .code,
+      "transfer_gone",
+    );
+    assert.equal(
+      send(w, { action: "transfer.decide", key: a.key, id: "tr-stale-leader", approve: true }).error
+        .code,
+      "transfer_gone",
+    );
+    const allAfter = rows(w);
+    assert.deepEqual(allAfter.transfers, [], "both stale transfers are closed");
+    assert.deepEqual(
+      codesOf(allAfter.submissions.find((s) => s.ref === c.ref)),
+      ["4230002"],
+      "Team C teammate is untouched",
+    );
+    assert.equal(
+      allAfter.submissions.find((s) => s.ref === d.ref).data.leader_code,
+      "4230003",
+      "Team D leader is untouched",
+    );
+    assert.deepEqual(
+      codesOf(allAfter.submissions.find((s) => s.ref === b.ref)),
+      ["4230004"],
+      "Team B received neither student",
+    );
+  },
+);

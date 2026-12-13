@@ -122,3 +122,95 @@ test(
     assert.equal(p.$(".print-sheet"), null, "print provider cleared on admin sign-out");
   },
 );
+
+test(
+  "Security: CSV export neutralizes formula cells, DOM href enforces URL " +
+    "allowlist, and Details view sanitizes links",
+  async () => {
+    const w = boot();
+    const f = w.make("team_registration", "Projects");
+    const p = await openAdmin(w, `#/f/${f.slug}`);
+    const { h } = p.win.App.ui;
+    const R = p.win.App.admin.responses;
+
+    // CSV formula neutralization.
+    assert.equal(R.csvCell("=SUM(A1:A5)"), '"\'=SUM(A1:A5)"');
+    assert.equal(R.csvCell("+cmd"), '"\'+cmd"');
+    assert.equal(R.csvCell("  -1+1"), '"\'  -1+1"');
+    assert.equal(R.csvCell("@SUM(A1)"), '"\'@SUM(A1)"');
+    assert.equal(R.csvCell("Normal Title"), '"Normal Title"');
+
+    // DOM h("a", { href }) scheme allowlist.
+    for (const bad of [
+      "javascript:alert(1)",
+      "JAVASCRIPT:alert(1)",
+      "java\nscript:alert(1)",
+      "data:text/html,<script>alert(1)</script>",
+      "vbscript:msgbox(1)",
+      "//evil.example/path",
+    ]) {
+      assert.equal(
+        h("a", { href: bad }, "x").getAttribute("href"),
+        null,
+        `disallowed href ${JSON.stringify(bad)} must be dropped`,
+      );
+    }
+    for (const good of [
+      "https://drive.google.com/file/d/abc/view",
+      "http://example.com/a",
+      "tel:+201012345678",
+      "mailto:a@example.com",
+      "blob:https://example.com/123",
+      "#/f/projects",
+      "viewer.html?t=abc",
+    ]) {
+      assert.equal(
+        h("a", { href: good }, "x").getAttribute("href"),
+        good,
+        `allowed href ${good} must stay intact`,
+      );
+    }
+
+    // Details modal strips javascript: links from drive_link answers and inherited s.link.
+    const safeUrl = "https://drive.google.com/drive/folders/" + "a".repeat(33);
+    const formWithLink = {
+      ...f,
+      fields: [
+        ...(f.fields || []),
+        { id: "proj_link", type: "drive_link", label: { en: "Link", ar: "رابط" } },
+      ],
+    };
+    R.details(
+      formWithLink,
+      {
+        id: "s1",
+        ref: "TR-1",
+        created: "2027-09-01T00:00:00Z",
+        status: "new",
+        link: "javascript:alert(1)",
+        data: { proj_link: "javascript:alert(2)" },
+      },
+      () => {},
+    );
+    const unsafeDlg = p.$("dialog[open]");
+    assert.equal(unsafeDlg.querySelector("a"), null, "javascript: links render no anchors");
+    unsafeDlg.close();
+    unsafeDlg.remove();
+
+    R.details(
+      f,
+      {
+        id: "s2",
+        ref: "TR-2",
+        created: "2027-09-01T00:00:00Z",
+        status: "new",
+        link: safeUrl,
+        data: {},
+      },
+      () => {},
+    );
+    const safeA = p.$("dialog[open] a");
+    assert.equal(safeA.getAttribute("href"), safeUrl);
+    assert.equal(safeA.getAttribute("rel"), "noopener noreferrer");
+  },
+);
