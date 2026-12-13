@@ -1,6 +1,7 @@
 /** The Forms tab: reading, finding and saving form rows. */
 
 var FormsRepository = (function () {
+  var [C, SC, RM, T, FM] = [Constants, SheetCache, RequestMemo, Table, FormMetadata];
   /** The columns of the Forms tab, in order. */
   var FORM_COLS = [
     "id",
@@ -46,7 +47,7 @@ var FormsRepository = (function () {
    * @return {?SpreadsheetApp.Sheet} The tab, or null before setup.
    */
   function formsSheet() {
-    return RegistryRepository.registry().getSheetByName(Constants.TABS.forms);
+    return RegistryRepository.registry().getSheetByName(C.TABS.forms);
   }
 
   /**
@@ -57,10 +58,9 @@ var FormsRepository = (function () {
    */
   function rowToForm_(row) {
     var form = Json.parseJson(row.config, {});
-    FORM_BASE_.forEach(function (k) {
-      form[k] = row[k] === undefined ? "" : String(row[k]);
-    });
-    Object.assign(form, FormMetadata.read(form));
+    FORM_BASE_.forEach((k) => (form[k] = row[k] === undefined ? "" : String(row[k])));
+    Object.assign(form, FM.read(form));
+    if (form.category !== undefined) form.category = FM.category(form.category);
     return form;
   }
 
@@ -72,13 +72,11 @@ var FormsRepository = (function () {
    */
   function formToRow_(form) {
     var config = Json.clone(form);
-    FORM_BASE_.forEach(function (k) {
-      delete config[k];
-    });
+    FORM_BASE_.forEach((k) => delete config[k]);
+    if (config.category) config.category = FM.category(config.category);
+    else delete config.category;
     var row = {};
-    FORM_BASE_.forEach(function (k) {
-      row[k] = form[k];
-    });
+    FORM_BASE_.forEach((k) => (row[k] = form[k]));
     row.config = JSON.stringify(config);
     return row;
   }
@@ -89,21 +87,16 @@ var FormsRepository = (function () {
    * @return {!Array<!Object>} The forms.
    */
   function readForms() {
-    return RequestMemo.getTable(FORMS_CACHE_KEY_, function () {
-      var rev = SheetCache.readRevision(Constants.PROPS.REV_FORMS);
-      if (SheetCache.canCache()) {
-        var cached = SheetCache.getVersioned(Constants.CACHE.SC_FORMS, rev);
+    return RM.getTable(FORMS_CACHE_KEY_, function () {
+      var rev = SC.readRevision(C.PROPS.REV_FORMS);
+      if (SC.canCache()) {
+        var cached = SC.getVersioned(C.CACHE.SC_FORMS, rev);
         if (cached) return cached;
       }
       var sh = formsSheet();
-      var forms = sh ? Table.readTable(sh, FORM_COLS).map(rowToForm_) : [];
-      if (sh && SheetCache.canCache()) {
-        SheetCache.putLongVersioned(
-          Constants.CACHE.SC_FORMS,
-          Constants.PROPS.REV_FORMS,
-          rev,
-          forms,
-        );
+      var forms = sh ? T.readTable(sh, FORM_COLS).map(rowToForm_) : [];
+      if (sh && SC.canCache()) {
+        SC.putLongVersioned(C.CACHE.SC_FORMS, C.PROPS.REV_FORMS, rev, forms);
       }
       return forms;
     });
@@ -166,13 +159,11 @@ var FormsRepository = (function () {
     form.updatedAt = Time.nowIso();
     var sh = formsSheet();
     var at = formRow_(sh, form.id);
-    if (at) Table.writeRow(sh, at, FORM_COLS, formToRow_(form));
-    else Table.appendPlain(sh, Table.rowValues(FORM_COLS, formToRow_(form)));
-    RequestMemo.clearTable(FORMS_CACHE_KEY_);
-    SheetCache.invalidate(Constants.CACHE.SC_FORMS, Constants.PROPS.REV_FORMS);
-    if (form.id) {
-      SheetCache.invalidate(Constants.CACHE.SC_STATS_PREFIX + form.id, Constants.PROPS.REV_STATS);
-    }
+    if (at) T.writeRow(sh, at, FORM_COLS, formToRow_(form));
+    else T.appendPlain(sh, T.rowValues(FORM_COLS, formToRow_(form)));
+    RM.clearTable(FORMS_CACHE_KEY_);
+    SC.invalidate(C.CACHE.SC_FORMS, C.PROPS.REV_FORMS);
+    if (form.id) SC.invalidate(C.CACHE.SC_STATS_PREFIX + form.id, C.PROPS.REV_STATS);
     return form;
   }
 
@@ -184,11 +175,9 @@ var FormsRepository = (function () {
   function deleteForm(id) {
     var sh = formsSheet();
     sh.deleteRow(formRow_(sh, id));
-    RequestMemo.clearTable(FORMS_CACHE_KEY_);
-    SheetCache.invalidate(Constants.CACHE.SC_FORMS, Constants.PROPS.REV_FORMS);
-    if (id) {
-      SheetCache.invalidate(Constants.CACHE.SC_STATS_PREFIX + id, Constants.PROPS.REV_STATS);
-    }
+    RM.clearTable(FORMS_CACHE_KEY_);
+    SC.invalidate(C.CACHE.SC_FORMS, C.PROPS.REV_FORMS);
+    if (id) SC.invalidate(C.CACHE.SC_STATS_PREFIX + id, C.PROPS.REV_STATS);
   }
 
   return {

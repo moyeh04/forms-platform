@@ -615,6 +615,8 @@ test(
     const subs = admin({ action: "admin.submissions", slug: kbForm.slug });
     assert.equal(subs.ok, true);
     assert.equal(subs.submissions.length, SEED_TEAMS);
+    assert.deepEqual(subs.unbooked, [], "exposes unbooked list on key-booked reservation");
+    assert.equal(subs.parentForm.id, teamForm.id, "exposes parentForm metadata");
     assert.equal(subs.submissions[0].teamMembers.length, 2, "hydrates parent team members");
     assertWithin(
       "warm admin.submissions (keyBooking 20)",

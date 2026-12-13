@@ -18,3 +18,11 @@ test("Term: season academic years, custom terms, and legacy WhatsApp batchYear",
     "2026/2027",
   );
 });
+
+test("Category: trims, squashes whitespace, and caps length at 48 characters", () => {
+  assert.equal(read.normalizeCategory(""), "");
+  assert.equal(read.normalizeCategory(null), "");
+  assert.equal(read.normalizeCategory("   Database   Systems  "), "Database Systems");
+  const long = "A".repeat(read.MAX_CATEGORY_LENGTH + 15);
+  assert.equal(read.normalizeCategory(long).length, read.MAX_CATEGORY_LENGTH);
+});

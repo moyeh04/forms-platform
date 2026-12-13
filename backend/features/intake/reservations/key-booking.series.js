@@ -4,6 +4,8 @@
  */
 
 var KeyBookingSeries = (function () {
+  var [R, FM, AE] = [Rules, FormMetadata, ApiError];
+
   /**
    * Lists the reservations that are booked with the keys of a form, oldest
    * first.
@@ -13,16 +15,14 @@ var KeyBookingSeries = (function () {
    */
   function bookingsOf_(source) {
     return FormsService.listForms()
-      .filter(function (f) {
-        return (
+      .filter(
+        (f) =>
           f.type === FormType.RESERVATION &&
-          !!f.keyBooking?.enabled &&
-          f.keyBooking.source === source.id
-        );
-      })
-      .sort(function (a, b) {
-        return String(a.createdAt).localeCompare(String(b.createdAt));
-      });
+          f.keyBooking &&
+          f.keyBooking.enabled &&
+          f.keyBooking.source === source.id,
+      )
+      .sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt)));
   }
 
   /**
@@ -47,10 +47,11 @@ var KeyBookingSeries = (function () {
    * @return {string} The new name.
    */
   function nextDayLabel_(d, date, weeks) {
-    if (d.label === Rules.dayLabel(d.date)) return Rules.dayLabel(date);
-    return String(d.label).replace(/(week\s*)(\d+)/i, function (_all, word, n) {
-      return word + (parseInt(n, 10) + weeks);
-    });
+    if (d.label === R.dayLabel(d.date)) return R.dayLabel(date);
+    return String(d.label).replace(
+      /(week\s*)(\d+)/i,
+      (_all, word, n) => word + (parseInt(n, 10) + weeks),
+    );
   }
 
   /**
@@ -60,34 +61,23 @@ var KeyBookingSeries = (function () {
    * @return {!Object} The new timetable, cleaned.
    */
   function nextWeekSlots_(slots) {
-    var rawDays = slots?.days || [];
+    var s = slots || {};
+    var rawDays = s.days || [];
     var dates = rawDays
-      .map(function (d) {
-        return d.date;
-      })
+      .map((d) => d.date)
       .filter(Boolean)
-      .sort(function (a, b) {
-        return a.localeCompare(b);
-      });
-    var weeks = dates.length ? Rules.weeksForward(dates[0], Time.todayIso()) : 1;
-    var days = rawDays.map(function (d) {
-      var date = Rules.shiftDate(d.date, weeks * Rules.WEEK_DAYS);
-      var next = {
-        label: nextDayLabel_(d, date, weeks),
-        date: date,
-        times: d.times.slice(),
-      };
-      if (d.overnightTimes?.length) next.overnightTimes = d.overnightTimes.slice();
+      .sort((a, b) => a.localeCompare(b));
+    var weeks = dates.length ? R.weeksForward(dates[0], Time.todayIso()) : 1;
+    var days = rawDays.map((d) => {
+      var date = R.shiftDate(d.date, weeks * R.WEEK_DAYS);
+      var next = { label: nextDayLabel_(d, date, weeks), date: date, times: d.times.slice() };
+      if (d.overnightTimes && d.overnightTimes.length)
+        next.overnightTimes = d.overnightTimes.slice();
       if (d.hours) next.hours = Object.assign({}, d.hours);
       return next;
     });
-    var nextSlots = {
-      days: days,
-      capacity: slots?.capacity,
-      pattern: slots?.pattern,
-      format: "24h",
-    };
-    if (slots?.dayCutoff !== undefined) nextSlots.dayCutoff = slots.dayCutoff;
+    var nextSlots = { days: days, capacity: s.capacity, pattern: s.pattern, format: "24h" };
+    if (s.dayCutoff !== undefined) nextSlots.dayCutoff = s.dayCutoff;
     return SlotsRules.normalizeSlots(nextSlots);
   }
 
@@ -99,10 +89,10 @@ var KeyBookingSeries = (function () {
    * @return {boolean} True when that parent registration already has a booking.
    */
   function hasSourceBooking_(live, sourceMeta) {
-    if (!sourceMeta?.ref) return false;
-    return live.some(function (r) {
-      var src = r.data?._source;
-      return src?.ref === sourceMeta.ref && (!src.form || src.form === sourceMeta.form);
+    if (!sourceMeta || !sourceMeta.ref) return false;
+    return live.some((r) => {
+      var src = r.data && r.data._source;
+      return !!(src && src.ref === sourceMeta.ref && (!src.form || src.form === sourceMeta.form));
     });
   }
 
@@ -114,13 +104,13 @@ var KeyBookingSeries = (function () {
    * @return {!Array<!Object>} Candidate child reservation forms.
    */
   function linkedReservations_(source) {
-    return FormsService.listForms().filter(function (f) {
-      return (
+    return FormsService.listForms().filter(
+      (f) =>
         f.type === FormType.RESERVATION &&
         f.status !== FormStatus.DRAFT &&
-        f.keyBooking?.source === source.id
-      );
-    });
+        f.keyBooking &&
+        f.keyBooking.source === source.id,
+    );
   }
 
   /**
@@ -133,11 +123,12 @@ var KeyBookingSeries = (function () {
    * @return {boolean} True when `b` must be cancelled.
    */
   function matchesCancelledParent_(b, ctx) {
-    var src = b.data?._source;
-    if (src?.ref) {
+    var d = b.data;
+    var src = d && d._source;
+    if (src && src.ref) {
       return src.ref === ctx.reg.ref && (!src.form || src.form === ctx.source.id);
     }
-    if (b.data?._manual) return false;
+    if (d && d._manual) return false;
     if (ctx.expectedHash) return !!b.keyHash && b.keyHash === ctx.expectedHash;
     return ctx.codeFallback && b.code === ctx.reg.code;
   }
@@ -155,19 +146,24 @@ var KeyBookingSeries = (function () {
    */
   function cancelChildBookings_(source, reg, opts) {
     if (source.type === FormType.RESERVATION) return [];
-    var parentKey = opts?.parentKey || "";
-    var sharedCode = !!opts?.sharedCode;
+    var o = opts || {};
+    var parentKey = o.parentKey || "";
+    var sharedCode = !!o.sharedCode;
     var affected = [];
-    linkedReservations_(source).forEach(function (child) {
+    linkedReservations_(source).forEach((child) => {
       try {
         var ctx = {
           source: source,
           reg: reg,
           expectedHash: parentKey ? KeysService.keyHash(child, parentKey) : "",
-          codeFallback: !!child.keyBooking?.enabled && !parentKey && !sharedCode && !!reg.code,
+          codeFallback:
+            !!(child.keyBooking && child.keyBooking.enabled) &&
+            !parentKey &&
+            !sharedCode &&
+            !!reg.code,
         };
         var changed = false;
-        ResponsesRepository.readResponses(child).forEach(function (b) {
+        ResponsesRepository.readResponses(child).forEach((b) => {
           if (!matchesCancelledParent_(b, ctx)) return;
           b.deleted = true;
           b.keyHash = "";
@@ -193,33 +189,30 @@ var KeyBookingSeries = (function () {
    * @throws {ApiError} `bad_key_booking` or `title_required`.
    */
   function createNext_(source, rawTitle) {
-    if (!Rules.issuesKeys(source)) {
-      ApiError.fail(
-        "bad_key_booking",
-        "Only a form that gives its students a key can have bookings.",
-      );
+    if (!R.issuesKeys(source)) {
+      AE.fail("bad_key_booking", "Only a form that gives its students a key can have bookings.");
     }
     var series = bookingsOf_(source);
     var last = series[series.length - 1];
     var title = String(rawTitle || "").trim();
     var form;
+    var cat = FM.category(source.category);
     if (last) {
       form = FormsService.duplicateForm(
         last.id,
-        { title: title || nextTitle_(last.title) },
-        function (copy) {
-          if (copy.slots?.days.length) copy.slots = nextWeekSlots_(copy.slots);
+        { title: title || nextTitle_(last.title), category: cat || FM.category(last.category) },
+        (copy) => {
+          if (copy.slots && copy.slots.days.length) copy.slots = nextWeekSlots_(copy.slots);
+          copy.keyBooking = { enabled: true, source: source.id };
           copy.opensAt = "";
           copy.closesAt = "";
         },
       );
     } else {
-      if (!title) ApiError.fail("title_required", "Give the booking a title.");
+      if (!title) AE.fail("title_required", "Give the booking a title.");
       form = FormsService.createForm(
-        Object.assign({ type: FormType.RESERVATION, title: title }, FormMetadata.read(source)),
-        function (made) {
-          made.keyBooking = { enabled: true, source: source.id };
-        },
+        Object.assign({ type: FormType.RESERVATION, title: title, category: cat }, FM.read(source)),
+        (made) => (made.keyBooking = { enabled: true, source: source.id }),
       );
     }
     return { form: form, copied: !!last, number: series.length + 1 };

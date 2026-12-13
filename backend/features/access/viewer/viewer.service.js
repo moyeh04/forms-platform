@@ -7,7 +7,7 @@ var ViewerService = (function () {
   var UNKNOWN_DAY_ = 999;
   /** The sort weight of one day, larger than the number of times a day has. */
   var DAY_WEIGHT_ = 1000;
-  var R = Rules;
+  var [R, AE] = [Rules, ApiError];
 
   /**
    * Says whether `client` is allowed to read live data of `form`.
@@ -43,7 +43,7 @@ var ViewerService = (function () {
   function requireClientForm_(client, slug) {
     var form = FormsService.requireForm(String(slug || ""));
     if (!clientCanSee_(client, form)) {
-      ApiError.fail("forbidden", "You do not have access to this form.");
+      AE.fail("forbidden", "You do not have access to this form.");
     }
     return form;
   }
@@ -279,7 +279,7 @@ var ViewerService = (function () {
   function reviewSubmission_(form, submissionId, stepId, status) {
     Lock.withLock(() => {
       var r = ResponsesRepository.readResponses(form).find((x) => x.id === submissionId);
-      if (!r) ApiError.fail("submission_not_found", "That submission does not exist.");
+      if (!r) AE.fail("submission_not_found", "That submission does not exist.");
       ResponsesReview.setReviewStep(form, r, stepId, status);
       ResponsesRepository.saveResponse(form, r);
     });

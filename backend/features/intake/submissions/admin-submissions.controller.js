@@ -12,12 +12,16 @@ var AdminSubmissionsController = (function () {
    */
   function submissions(req) {
     var form = FormsService.requireForm(req.slug || req.id);
-    var rows = AdminSubmissionsService.adminRows(form, !!req.includeDeleted);
+    var loaded = AdminSubmissionsService.adminSubmissions(form, !!req.includeDeleted);
     var out = {
       form: form,
-      submissions: rows,
-      transfers: TransfersView.adminTransfers(form, rows),
+      submissions: loaded.rows,
+      transfers: TransfersView.adminTransfers(form, loaded.rows),
     };
+    if (loaded.parentForm) {
+      out.unbooked = loaded.unbooked;
+      out.parentForm = loaded.parentForm;
+    }
     if (form.matching?.enabled) {
       var match = MatchingService.matchList(form);
       out.matching = {

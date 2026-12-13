@@ -827,3 +827,139 @@ test(
     );
   },
 );
+
+test(
+  "Key booking: admin.submissions lists unbooked teams with zero extra RPCs " +
+    "and admin.bookings.bookForTeam creates live _source bookings",
+  () => {
+    const w = boot();
+    assert.equal(w.book(w.keyA, slot(0)).ok, true);
+
+    // Warm caches, then measure RPC budget of admin.submissions with unbooked teams.
+    const first = w.admin({ action: "admin.submissions", slug: w.form.slug });
+    assert.equal(first.ok, true);
+    w.resetMetrics();
+    const res = w.admin({ action: "admin.submissions", slug: w.form.slug });
+    assert.equal(res.ok, true);
+    assert.ok(w.metrics.openById <= 2, `openById ${w.metrics.openById} <= 2`);
+    assert.ok(w.metrics.getValues <= 2, `getValues ${w.metrics.getValues} <= 2`);
+    assert.deepEqual(res.parentForm, {
+      id: w.teams.id,
+      slug: w.teams.slug,
+      title: w.teams.title,
+    });
+    assert.equal(res.unbooked.length, 1);
+    const u = res.unbooked[0];
+    assert.equal(u.code, "4230002");
+    assert.equal(u.title, "Clinic Booking");
+    assert.equal(u.number, 2);
+    assert.equal(u.members.length, 2);
+
+    // Refuses missing parent, duplicate team, and full slot.
+    const parentA = w.admin({ action: "admin.submissions", slug: w.teams.slug }).submissions[0];
+    assert.equal(
+      w.admin({
+        action: "admin.bookings.bookForTeam",
+        slug: w.form.slug,
+        parentRef: "NOPE-999",
+        slot: slot(1),
+      }).error.code,
+      "parent_not_found",
+    );
+    assert.equal(
+      w.admin({
+        action: "admin.bookings.bookForTeam",
+        slug: w.form.slug,
+        parentRef: parentA.ref,
+        slot: slot(1),
+      }).error.code,
+      "already_booked",
+    );
+    assert.equal(
+      w.admin({
+        action: "admin.bookings.bookForTeam",
+        slug: w.form.slug,
+        parentRef: u.ref,
+        slot: slot(0),
+      }).error.code,
+      "slot_taken",
+    );
+
+    // Books unbooked team with live _source pointer, reuses parent key, and optionally emails.
+    const mailBefore = w.mail.length;
+    const booked = w.admin({
+      action: "admin.bookings.bookForTeam",
+      slug: w.form.slug,
+      parentRef: u.ref,
+      slot: slot(1),
+      sendEmail: true,
+    });
+    assert.equal(booked.ok, true, JSON.stringify(booked));
+    assert.equal(booked.emailed, true);
+    assert.equal(w.mail.length, mailBefore + 1);
+    assert.deepEqual(booked.submission.data._source, { form: w.teams.id, ref: u.ref });
+    assert.equal(booked.submission.data._manual, undefined);
+    assert.equal(
+      w.api({ action: "lookup", slug: w.form.slug, key: w.keyB }).ok,
+      true,
+      "reuses parent registration key on admin booking",
+    );
+    const after = w.admin({ action: "admin.submissions", slug: w.form.slug });
+    assert.equal(after.unbooked.length, 0);
+
+    // Live parent edit flows through immediately onto the admin-booked row.
+    const parentB = w
+      .admin({ action: "admin.submissions", slug: w.teams.slug })
+      .submissions.find((s) => s.ref === u.ref);
+    w.admin({
+      action: "admin.submission.update",
+      slug: w.teams.slug,
+      submissionId: parentB.id,
+      patch: { data: { ...parentB.data, title: "Live Clinic V2" } },
+    });
+    const refreshed = w
+      .admin({ action: "admin.submissions", slug: w.form.slug })
+      .submissions.find((s) => s.id === booked.submission.id);
+    assert.equal(refreshed.title, "Live Clinic V2");
+
+    // Slot-only admin.submission.update moves booking while preserving _source.
+    const day = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots.days[0];
+    day.times.push("13:20 - 13:40");
+    w.update({ slots: { days: [day], capacity: 1 } });
+    const moved = w.admin({
+      action: "admin.submission.update",
+      slug: w.form.slug,
+      submissionId: booked.submission.id,
+      patch: { data: { slot: { day: "sunday", time: "13:20 - 13:40" } } },
+    });
+    assert.equal(moved.ok, true);
+    const movedRow = w
+      .admin({ action: "admin.submissions", slug: w.form.slug })
+      .submissions.find((s) => s.id === booked.submission.id);
+    assert.equal(movedRow.slot, "sunday|13:20 - 13:40");
+    assert.deepEqual(movedRow.data._source, { form: w.teams.id, ref: u.ref });
+  },
+);
+
+test("Key booking: admin.bookings.next always enables keyBooking and inherits category", () => {
+  const w = boot();
+  w.admin({ action: "admin.forms.update", id: w.teams.id, patch: { category: "Database" } });
+  const freshParent = w.admin({
+    action: "admin.forms.create",
+    type: "team_registration",
+    title: "SW Teams",
+    term: "Fall 2027",
+    category: "Software Eng",
+  }).form;
+  const first = w.admin({
+    action: "admin.bookings.next",
+    source: freshParent.id,
+    title: "SW Discussion 1",
+  }).form;
+  assert.deepEqual(first.keyBooking, { enabled: true, source: freshParent.id });
+  assert.equal(first.category, "Software Eng");
+
+  const next = w.admin({ action: "admin.bookings.next", source: w.teams.id }).form;
+  assert.deepEqual(next.keyBooking, { enabled: true, source: w.teams.id });
+  assert.equal(next.category, "Database");
+});

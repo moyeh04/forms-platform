@@ -190,7 +190,7 @@ var TemplateFields = (function () {
     var notice = members.notice
       ? Rules.normalizeSizeNotice(members.notice, members.min, members.max)
       : null;
-    if (notice?.sizes.length) members.notice = notice;
+    if (notice && notice.sizes.length) members.notice = notice;
     else delete members.notice;
   }
 
@@ -212,9 +212,7 @@ var TemplateFields = (function () {
     }
     clampTeammates_(members);
     cleanTeammatesNotice_(members);
-    var project = form.steps.find(function (step) {
-      return step.id === "project";
-    });
+    var project = form.steps.find((step) => step.id === "project");
     if (project && project.fields.indexOf(members.id) === -1) project.fields.push(members.id);
     return form;
   }

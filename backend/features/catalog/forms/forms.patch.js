@@ -4,6 +4,7 @@
  */
 
 var FormsPatch = (function () {
+  var [FM, AE] = [FormMetadata, ApiError];
   /** Injected lifecycle hooks wired from the composition root (`routes.js`). */
   var hooks_ = { onSlugChanging: null };
 
@@ -31,6 +32,7 @@ var FormsPatch = (function () {
   var PATCHABLE_ = [
     "title",
     "slug",
+    "category",
     "status",
     "opensAt",
     "closesAt",
@@ -58,7 +60,7 @@ var FormsPatch = (function () {
    */
   function checkStatus_(status) {
     if (Object.values(FormStatus).indexOf(status) === -1) {
-      ApiError.fail("bad_status", "Status must be draft, open, closed, or archived.");
+      AE.fail("bad_status", "Status must be draft, open, closed, or archived.");
     }
   }
 
@@ -73,7 +75,7 @@ var FormsPatch = (function () {
     var wanted = Text.slugify(slug);
     var clash = FormsRepository.findForm(wanted);
     if (clash && clash.id !== form.id) {
-      ApiError.fail("slug_taken", "Another form already uses that link name.");
+      AE.fail("slug_taken", "Another form already uses that link name.");
     }
     if (wanted !== form.slug) requireHook_("onSlugChanging")();
     form.slug = wanted;
@@ -88,21 +90,15 @@ var FormsPatch = (function () {
    */
   function applyKey_(form, k, patch) {
     if (k === "status") checkStatus_(patch.status);
-    if (k === "rules") {
-      form.rules = FormsRules.normalizeRules(form.rules, patch.rules);
-    } else if (k === "slots") {
-      form.slots = SlotsRules.normalizeSlots(patch.slots, form.slots);
-    } else if (k === "keyBooking") {
+    if (k === "rules") form.rules = FormsRules.normalizeRules(form.rules, patch.rules);
+    else if (k === "slots") form.slots = SlotsRules.normalizeSlots(patch.slots, form.slots);
+    else if (k === "keyBooking") {
       form.keyBooking = FormsBooking.normalizeKeyBooking(form, patch.keyBooking);
-    } else if (k === "marks") {
-      form.marks = FormsRules.normalizeMarks(form, patch.marks);
-    } else if (k === "progress") {
-      form.progress = FormsRules.normalizeProgress(form, patch.progress);
-    } else if (k === "slug") {
-      setSlug_(form, patch.slug);
-    } else {
-      form[k] = patch[k];
-    }
+    } else if (k === "marks") form.marks = FormsRules.normalizeMarks(form, patch.marks);
+    else if (k === "progress") form.progress = FormsRules.normalizeProgress(form, patch.progress);
+    else if (k === "category") form.category = FM.category(patch.category);
+    else if (k === "slug") setSlug_(form, patch.slug);
+    else form[k] = patch[k];
   }
 
   /**
@@ -116,19 +112,19 @@ var FormsPatch = (function () {
    */
   function applyFormPatch_(form, patch, base) {
     if (base && String(base) !== form.updatedAt) {
-      ApiError.fail(
+      AE.fail(
         "stale",
         "This form was changed in another window since you opened it. " +
           "Press Discard to load the latest, then make your change again.",
       );
     }
-    FormMetadata.update(form, patch);
-    PATCHABLE_.forEach(function (k) {
+    FM.update(form, patch);
+    PATCHABLE_.forEach((k) => {
       if (patch[k] !== undefined) applyKey_(form, k, patch);
     });
-    if (form.keyBooking?.enabled) {
+    if (form.keyBooking && form.keyBooking.enabled) {
       var codeField = Rules.fieldByRole(form, "code");
-      if (codeField && form.rules?.uniqueBy !== codeField.id) {
+      if (codeField && (!form.rules || form.rules.uniqueBy !== codeField.id)) {
         form.rules = Object.assign({}, form.rules || {}, { uniqueBy: codeField.id });
       }
     }
@@ -136,6 +132,7 @@ var FormsPatch = (function () {
       FormsQuestions.normalizeQuestions(form);
       TemplateFields.normalizeReservationMembers(form);
     }
+    form.category = FM.category(form.category);
     return FormsRepository.saveForm(form);
   }
 
@@ -150,10 +147,13 @@ var FormsPatch = (function () {
    * @return {!Object} The saved form.
    */
   function updateForm(id, patch, base) {
-    return Lock.withLock(function () {
-      var form = TemplateFields.normalizeReservationMembers(FormsRepository.requireForm(id));
-      return applyFormPatch_(form, patch, base);
-    });
+    return Lock.withLock(() =>
+      applyFormPatch_(
+        TemplateFields.normalizeReservationMembers(FormsRepository.requireForm(id)),
+        patch,
+        base,
+      ),
+    );
   }
 
   return { configure, updateForm };

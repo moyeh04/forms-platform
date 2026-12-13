@@ -97,11 +97,10 @@ var TemplatesService = (function () {
    * @return {!Array<!Object>} The fields.
    */
   function teamFields_(last) {
-    return TemplateFields.personFields().concat(
-      TemplateFields.studyFields(),
-      [TemplateFields.teamSizeField(), TemplateFields.membersField()],
-      last,
-    );
+    var tf = TemplateFields;
+    return tf
+      .personFields()
+      .concat(tf.studyFields(), [tf.teamSizeField(), tf.membersField()], last);
   }
 
   /**
@@ -110,18 +109,19 @@ var TemplatesService = (function () {
    * @return {!Object} The form settings.
    */
   function teamTemplate_() {
+    var tf = TemplateFields;
     var cfg = commonConfig_("team", "leader_code");
     cfg.rules.uniqueAcrossForm = true;
     cfg.rules.teamSize = { min: 1, max: TEAM_MAX_ };
     cfg.rules.folderName = { enabled: true, subject: "" };
     cfg.fields = teamFields_([
-      TemplateFields.field(
+      tf.field(
         "title",
         "english_text",
         { en: "Project title", ar: "اسم المشروع (بالإنجليزي)" },
         { role: "title", help: { en: "In English", ar: "بالإنجليزي" } },
       ),
-      TemplateFields.field(
+      tf.field(
         "link",
         "drive_link",
         { en: "Project Drive folder link", ar: "لينك فولدر المشروع على Drive" },
@@ -138,16 +138,17 @@ var TemplatesService = (function () {
    * @return {!Object} The form settings.
    */
   function taskTemplate_() {
+    var tf = TemplateFields;
     var cfg = commonConfig_("task", "leader_code");
     cfg.rules.teamSize = { min: 1, max: TASK_TEAM_MAX_ };
     cfg.fields = teamFields_([
-      TemplateFields.field(
+      tf.field(
         "title",
         "english_text",
         { en: "Task name", ar: "اسم التاسك (بالإنجليزي)" },
         { role: "title", help: { en: "In English", ar: "بالإنجليزي" } },
       ),
-      TemplateFields.field(
+      tf.field(
         "link",
         "drive_link",
         { en: "Task slides link", ar: "لينك التاسك (Drive أو Google Slides)" },
@@ -171,22 +172,20 @@ var TemplatesService = (function () {
    * @return {!Object} The form settings.
    */
   function reservationTemplate_() {
+    var tf = TemplateFields;
     var cfg = commonConfig_("calendar", "leader_code");
-    cfg.fields = TemplateFields.personFields().concat(TemplateFields.studyFields(), [
-      TemplateFields.field(
-        "title",
-        "english_text",
-        { en: "Project title", ar: "اسم المشروع (بالإنجليزي)" },
-        { role: "title" },
-      ),
-      TemplateFields.reservationMembersField(),
-      TemplateFields.field(
-        "slot",
-        "slot",
-        { en: "Booking slot", ar: "ميعاد المناقشة" },
-        { role: "slot" },
-      ),
-    ]);
+    cfg.fields = tf
+      .personFields()
+      .concat(tf.studyFields(), [
+        tf.field(
+          "title",
+          "english_text",
+          { en: "Project title", ar: "اسم المشروع (بالإنجليزي)" },
+          { role: "title" },
+        ),
+        tf.reservationMembersField(),
+        tf.field("slot", "slot", { en: "Booking slot", ar: "ميعاد المناقشة" }, { role: "slot" }),
+      ]);
     cfg.slots = { days: [], capacity: 1 };
     cfg.editKey.allowEdit = false;
     cfg.steps = [
@@ -204,14 +203,15 @@ var TemplatesService = (function () {
    * @return {!Object} The form settings.
    */
   function whatsappTemplate_() {
+    var tw = TemplateWhatsapp;
     var cfg = commonConfig_("chat", "code");
-    cfg.fields = TemplateWhatsapp.personFields().concat(TemplateWhatsapp.studyFields());
+    cfg.fields = tw.personFields().concat(tw.studyFields());
     cfg.steps = [
       step_("you", ["email", "name", "phone", "code"]),
       step_("study", ["level", "major", "group", "section"]),
       step_("schedule", ["schedule"]),
     ];
-    cfg.review = TemplateWhatsapp.reviewConfig();
+    cfg.review = tw.reviewConfig();
     cfg.matching = { enabled: true, field: "phone" };
     return cfg;
   }

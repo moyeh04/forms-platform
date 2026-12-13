@@ -1,6 +1,7 @@
 /** Creating, reading, copying and deleting forms with their sheets. */
 
 var FormsService = (function () {
+  var [FM, AE] = [FormMetadata, ApiError];
   /** The number the second form with the same link name gets. */
   var FIRST_SUFFIX_ = 2;
 
@@ -38,9 +39,7 @@ var FormsService = (function () {
    */
   function uniqueSlug_(wanted) {
     var taken = Object.create(null);
-    FormsRepository.readForms().forEach(function (f) {
-      taken[f.slug] = true;
-    });
+    FormsRepository.readForms().forEach((f) => (taken[f.slug] = true));
     var base = Text.slugify(wanted);
     var slug = base;
     var n = FIRST_SUFFIX_;
@@ -55,7 +54,7 @@ var FormsService = (function () {
    */
   function attachSheet_(form) {
     var cols = Constants.RESPONSE_COLS;
-    var metadata = FormMetadata.sheet(form);
+    var metadata = FM.sheet(form);
     var ss = SheetStyle.createSpreadsheet(form.title + (metadata ? " - " + metadata : ""));
     var first = ss.getSheets()[0];
     first.setName("Responses");
@@ -85,7 +84,7 @@ var FormsService = (function () {
     form.createdAt = Time.nowIso();
     attachSheet_(form);
     return Lock.withLock(function () {
-      form.slug = uniqueSlug_(wantedSlug || form.title + " " + FormMetadata.slug(form));
+      form.slug = uniqueSlug_(wantedSlug || form.title + " " + FM.slug(form));
       if (adjust) adjust(form);
       return FormsRepository.saveForm(form);
     });
@@ -103,14 +102,15 @@ var FormsService = (function () {
    */
   function createForm(o, adjust) {
     if (Object.values(FormType).indexOf(o.type) === -1) {
-      ApiError.fail("unknown_type", "Unknown form type.");
+      AE.fail("unknown_type", "Unknown form type.");
     }
     var title = String(o.title || "").trim();
-    if (!title) ApiError.fail("title_required", "Give the form a title.");
+    if (!title) AE.fail("title_required", "Give the form a title.");
     var form = TemplatesService.templateFor(o.type);
     form.type = o.type;
     form.title = title;
-    Object.assign(form, FormMetadata.create(form.type, o));
+    form.category = FM.category(o.category);
+    Object.assign(form, FM.create(form.type, o));
     form.opensAt = "";
     form.closesAt = "";
     return addForm_(form, o.slug, adjust);
@@ -128,13 +128,12 @@ var FormsService = (function () {
   function duplicateForm(id, o, adjust) {
     var src = requireForm(id);
     var copy = Json.clone(src);
-    copy.title = o?.title || src.title;
-    var metadata = FormMetadata.duplicate(src, o || {});
-    FormMetadata.legacyFields(src.type).forEach(function (key) {
-      delete copy[key];
-    });
+    copy.title = (o && o.title) || src.title;
+    copy.category = FM.category(o && o.category !== undefined ? o.category : src.category);
+    var metadata = FM.duplicate(src, o || {});
+    FM.legacyFields(src.type).forEach((key) => delete copy[key]);
     Object.assign(copy, metadata);
-    return addForm_(copy, o?.slug, adjust);
+    return addForm_(copy, o && o.slug, adjust);
   }
 
   /**
@@ -191,36 +190,47 @@ var FormsService = (function () {
   }
 
   /**
-   * Deletes a form when the request names its link name as well, so a
-   * stray call cannot delete a form.
+   * Deletes a form when the request names its link name as well.
    *
    * @param {string} id The id of the form.
    * @param {*} confirm The link name the page sent back.
-   * @return {{deleted: boolean, sheetTrashed: boolean, title: string}} What
-   *     was done.
+   * @return {{deleted: boolean, sheetTrashed: boolean, title: string}} Result.
    * @throws {ApiError} `confirm_required` when the name does not match.
    */
   function deleteConfirmed(id, confirm) {
     var form = FormsRepository.requireForm(id);
     if (String(confirm || "") !== form.slug) {
-      ApiError.fail("confirm_required", "Confirm by sending the form link name.");
+      AE.fail("confirm_required", "Confirm by sending the form link name.");
     }
     return deleteForm(form.id);
   }
 
   /**
-   * Normalizes a loaded form (ensuring legacy reservations have teammate metadata).
-   *
+   * Normalizes a loaded form (teammate metadata and optional category).
    * @param {!Object} form The form.
    * @return {!Object} The normalized form.
    */
   function normalizeForm_(form) {
-    return TemplateFields.normalizeReservationMembers(form);
+    var out = TemplateFields.normalizeReservationMembers(form);
+    out.category = FM.category(out.category);
+    return out;
+  }
+
+  /**
+   * Lists distinct non-empty categories across all forms, sorted alphabetically.
+   * @return {!Array<string>} Category names.
+   */
+  function categoriesOf_() {
+    var seen = Object.create(null);
+    FormsRepository.readForms().forEach((f) => {
+      var c = FM.category(f.category);
+      if (c) seen[c] = true;
+    });
+    return Object.keys(seen).sort((a, b) => a.localeCompare(b));
   }
 
   /**
    * Reads every form.
-   *
    * @return {!Array<!Object>} The forms.
    */
   function listForms() {
@@ -229,7 +239,6 @@ var FormsService = (function () {
 
   /**
    * Reads a form by its slug or id, for the controllers of every feature.
-   *
    * @param {*} slugOrId The slug or id of the form.
    * @return {!Object} The form.
    * @throws {ApiError} `form_not_found` when there is no such form.
@@ -239,11 +248,7 @@ var FormsService = (function () {
   }
 
   /**
-   * Shows a form to the admin editor, with the lists, the bookings of the
-   * timetable, the forms whose keys can book, and the counts of saved
-   * answers that a new team size range would leave outside, and for a team
-   * registration how many teams have marks on each milestone.
-   *
+   * Shows a form to the admin editor with lists, slots, key sources, and stats.
    * @param {string} id The id of the form.
    * @return {!Object} The form and what its editor needs.
    */
@@ -253,15 +258,19 @@ var FormsService = (function () {
       form: form,
       lists: ListsRepository.readLists(),
       listInfo: ListsRepository.readListInfo(),
+      categories: categoriesOf_(),
     };
     var reservation = form.type === FormType.RESERVATION;
     if (reservation) {
       out.taken = requireHook_("slotAvailability")(form);
       out.today = Time.todayIso();
       out.clockNow = Time.clockNow();
-      out.keySources = FormsBooking.keyBookingSources(form).map(function (s) {
-        return { id: s.id, title: s.title, term: FormMetadata.slug(s) };
-      });
+      out.keySources = FormsBooking.keyBookingSources(form).map((s) => ({
+        id: s.id,
+        slug: s.slug,
+        title: s.title,
+        term: FM.slug(s),
+      }));
     }
     return Object.assign(out, requireHook_("formStats")(form));
   }

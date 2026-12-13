@@ -177,6 +177,8 @@
   }
 
   var api = {
+    MAX_CATEGORY_LENGTH: reading.MAX_CATEGORY_LENGTH,
+    category: reading.normalizeCategory,
     forType: forType,
     create: create,
     duplicate: duplicate,

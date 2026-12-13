@@ -196,3 +196,79 @@ test(
     assert.deepEqual(w.admin({ action: "admin.clients.list" }).clients[0].forms, [a.id]);
   },
 );
+
+test("Forms: normalizes category across create, update, duplicate, list, get, and viewer", () => {
+  const w = boot();
+  const db = w.admin({
+    action: "admin.forms.create",
+    type: "team_registration",
+    title: "DB Teams",
+    term: "Fall 2027",
+    category: "  Database   Systems  ",
+  }).form;
+  const general = w.admin({
+    action: "admin.forms.create",
+    type: "reservation",
+    title: "General Office Hours",
+    term: "Fall 2027",
+  }).form;
+  assert.equal(db.category, "Database Systems");
+  assert.equal(general.category, "");
+
+  const sheet = w.registry.getSheetByName("Forms");
+  const cfgOf = (id) => JSON.parse(sheet.rows().find((r) => r[0] === id)[10]);
+  assert.equal(cfgOf(db.id).category, "Database Systems");
+  assert.equal("category" in cfgOf(general.id), false, "empty category omitted from config JSON");
+
+  // Duplicate inherits parent category by default and allows overriding.
+  const dupInherit = w.admin({
+    action: "admin.forms.duplicate",
+    id: db.id,
+    term: "Spring 2028",
+  }).form;
+  assert.equal(dupInherit.category, "Database Systems");
+  const dupOverride = w.admin({
+    action: "admin.forms.duplicate",
+    id: db.id,
+    title: "HW Teams",
+    category: "  Hardware ",
+  }).form;
+  assert.equal(dupOverride.category, "Hardware");
+
+  // Update edits category, and clearing omits it from sheet config JSON.
+  const updated = w.admin({
+    action: "admin.forms.update",
+    id: general.id,
+    patch: { status: "open", category: "Software Eng" },
+  }).form;
+  assert.equal(updated.category, "Software Eng");
+  const got = w.admin({ action: "admin.forms.get", id: db.id });
+  assert.deepEqual(got.categories, ["Database Systems", "Hardware", "Software Eng"]);
+
+  // Viewer endpoints expose normalized category for open forms.
+  w.admin({ action: "admin.forms.update", id: db.id, patch: { status: "open" } });
+  const link = w.admin({
+    action: "admin.clients.create",
+    name: "Dr. Cat",
+    forms: [db.slug, general.slug],
+    withKey: false,
+  });
+  const me = w.api({ action: "viewer.me", token: link.token });
+  assert.deepEqual(
+    me.forms.map((f) => [f.slug, f.category]),
+    [
+      [db.slug, "Database Systems"],
+      [general.slug, "Software Eng"],
+    ],
+  );
+  const opened = w.api({ action: "viewer.open", token: link.token, slug: db.slug });
+  assert.equal(opened.data.form.category, "Database Systems");
+
+  const cleared = w.admin({
+    action: "admin.forms.update",
+    id: general.id,
+    patch: { category: "   " },
+  }).form;
+  assert.equal(cleared.category, "");
+  assert.equal("category" in cfgOf(general.id), false, "cleared category omitted from config");
+});
