@@ -77,7 +77,10 @@ async function openPage(file, world, { query = "", hash = "", lang } = {}) {
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms));
 const nextTurn = () => new Promise((r) => setImmediate(r));
 async function settle(n = 6) {
-  for (let i = 0; i < n; i++) await nextTurn();
+  const half = Math.floor(n / 2);
+  for (let i = 0; i < half; i++) await nextTurn();
+  await tick(0);
+  for (let i = half; i < n; i++) await nextTurn();
 }
 
 function helpers(window) {
