@@ -107,3 +107,6 @@
 .form-icon {
   color: var(--accent);
 }
+.print-sheet {
+  display: none;
+}

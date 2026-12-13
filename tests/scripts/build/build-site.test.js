@@ -157,7 +157,7 @@ test(
 
     const expectations = [
       { page: "index.html", name: "index", hasPrint: true },
-      { page: "admin.html", name: "admin", hasPrint: false },
+      { page: "admin.html", name: "admin", hasPrint: true },
       { page: "viewer.html", name: "viewer", hasPrint: true },
     ];
     for (const { page, name, hasPrint } of expectations) {
@@ -264,6 +264,7 @@ test(
     const bundlesDir = path.join(output, "assets/bundles");
     const files = fs.readdirSync(bundlesDir).toSorted();
     assert.deepEqual(files, [
+      "admin-print.css",
       "admin.css",
       "admin.js",
       "index-print.css",

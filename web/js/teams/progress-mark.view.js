@@ -216,6 +216,24 @@
   }
 
   /**
+   * Finds the live trigger button for a team and milestone inside the board
+   * so focus returns cleanly even after in-place cell or line replacement.
+   *
+   * @param {!Object} b Board state.
+   * @param {!Object} team Team row.
+   * @param {string} milestoneId Milestone id.
+   * @return {?Element} Live button element, or null.
+   */
+  function liveTrigger(b, team, milestoneId) {
+    if (!b.node?.isConnected) return null;
+    var row = P.byData(b.node, "tr[data-team]", "team", String(team.number));
+    var td = row ? P.byData(row, "td[data-milestone]", "milestone", milestoneId) : null;
+    if (td) return td.querySelector("button.pcell");
+    var li = P.byData(b.node, "li[data-team]", "team", String(team.number));
+    return li ? li.querySelector("button.icon-btn") : null;
+  }
+
+  /**
    * Opens the box of one team on one milestone. Escape, a click outside
    * it or Done closes it.
    *
@@ -224,6 +242,7 @@
    * @param {!Object} milestone The milestone.
    */
   P.open = function (b, team, milestone) {
+    var opener = document.activeElement;
     var m = { b: b, team: team, id: milestone.id, body: h("div") };
     m.paint = syncBox.bind(null, m, false);
     m.said = said.bind(null, m);
@@ -247,7 +266,11 @@
       className: "mark-box",
       body: m.body,
       actions: [done],
-      initialFocus: '[aria-checked="true"]',
+      initialFocus: b.canMark ? '[aria-checked="true"]' : done,
+      onClose: function () {
+        if (opener?.isConnected || document.querySelector("dialog[open]")) return;
+        liveTrigger(b, team, milestone.id)?.focus?.();
+      },
     });
     m.setError = dlg.setError;
   };

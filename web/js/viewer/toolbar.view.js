@@ -15,9 +15,6 @@
   /** The size of a toolbar icon. */
   var TOOL_ICON = 16;
 
-  /** Storage key matching `App.marks.shown()` in `booking-marks.view.js`. */
-  var SHOW_MARKS_KEY = "forms.marks.show";
-
   /**
    * Draws a select.
    *
@@ -86,6 +83,7 @@
           if (m[0] === "day" && !S.dayId && d.days[0]) S.dayId = d.days[0].id;
           V.applyView();
           V.render();
+          document.querySelector('.seg-btn[data-mode="' + m[0] + '"]')?.focus?.();
         },
       },
       m[1],
@@ -148,7 +146,7 @@
         "aria-pressed": shown ? "true" : "false",
         onclick: function () {
           shown = !shown;
-          App.storage.set(SHOW_MARKS_KEY, shown ? "show" : "hide");
+          App.marks.setShown(shown);
           btn.setAttribute("aria-pressed", shown ? "true" : "false");
           document.querySelectorAll(".marks-host").forEach((el) => {
             el.classList.toggle("marks-hidden", !shown);
@@ -200,6 +198,7 @@
         App.progress.viewSwitch(S.slug, V.view(), function (v) {
           S.views[S.slug] = v;
           V.render();
+          document.querySelector('.seg-btn[name="view-' + v + '"]')?.focus?.();
         }),
       );
     }

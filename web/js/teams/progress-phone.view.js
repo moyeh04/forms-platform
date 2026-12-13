@@ -143,7 +143,10 @@
     if (!m) return false;
     var li = P.byData(node, "li[data-team]", "team", String(team.number));
     if (!li) return false;
-    li.replaceWith(phoneLine(b, team, m));
+    var activeName = li.contains(document.activeElement) ? document.activeElement.name : "";
+    var next = phoneLine(b, team, m);
+    li.replaceWith(next);
+    if (activeName) next.querySelector('[name="' + activeName + '"]')?.focus?.();
     return true;
   };
 })(window.App);

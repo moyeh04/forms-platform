@@ -95,6 +95,7 @@
    *     down and the two buttons.
    */
   function messageLines(error, close) {
+    var title = h("h2", { class: "sr-only", id: "locked-title" }, "Dashboard locked");
     var img = h("img", {
       class: "locked-image t-stagger-line",
       alt: "",
@@ -118,7 +119,7 @@
       return h("button", { type: "button", class: cls, onclick: close }, label);
     });
     var actions = h("div", { class: "dialog-actions t-stagger-line locked-late" }, sorry);
-    return { lines: [img].concat(said, [time, actions]), time, sorry };
+    return { lines: [title, img].concat(said, [time, actions]), time, sorry };
   }
 
   /**

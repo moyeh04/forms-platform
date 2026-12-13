@@ -12,9 +12,6 @@
   var h = ui.h;
   var icon = ui.icon;
 
-  /** Storage key matching `App.marks.shown()` in `booking-marks.view.js`. */
-  var SHOW_MARKS_KEY = "forms.marks.show";
-
   /**
    * Draws a small quiet button with an icon.
    * @param {string} iconName Icon name.
@@ -47,7 +44,7 @@
         "aria-pressed": shown ? "true" : "false",
         onclick: function () {
           shown = !shown;
-          App.storage.set(SHOW_MARKS_KEY, shown ? "show" : "hide");
+          App.marks.setShown(shown);
           btn.setAttribute("aria-pressed", shown ? "true" : "false");
           document.querySelectorAll(".marks-host").forEach((el) => {
             el.classList.toggle("marks-hidden", !shown);
@@ -107,9 +104,10 @@
    * Builds Google Sheet & Drive PDF export menu items available for the form.
    * @param {!Object} form Active form.
    * @param {!Element} details Parent `<details>` closed on pick.
+   * @param {!Element} busyBtn Visible split button marked busy while exporting.
    * @return {!Array<!Element>} Export menu items.
    */
-  function sheetExportItems(form, details) {
+  function sheetExportItems(form, details, busyBtn) {
     var days = form.slots?.days || [];
     var suffix = " (Google Sheet & PDF)";
     var items = [];
@@ -123,17 +121,17 @@
     }
     if (Rules.marksOn(form)) {
       items.push(
-        menuAction("export-marks-sheet", "Marks sheet" + suffix, (e) => {
+        menuAction("export-marks-sheet", "Marks sheet" + suffix, () => {
           details.open = false;
-          R.printOut(e.currentTarget, "admin.print.teamList", form);
+          R.printOut(busyBtn, "admin.print.teamList", form);
         }),
       );
     }
     if (form.type === FormType.TEAM_REGISTRATION || form.type === FormType.TASK_SUBMISSION) {
       items.push(
-        menuAction("export-team-sheet", "Team list" + suffix, (e) => {
+        menuAction("export-team-sheet", "Team list" + suffix, () => {
           details.open = false;
-          R.printOut(e.currentTarget, "admin.print.teamList", form);
+          R.printOut(busyBtn, "admin.print.teamList", form);
         }),
       );
     }
@@ -180,22 +178,6 @@
    * @return {!Element} Split action container.
    */
   function splitPrintAction(p) {
-    var menu = h("div", { class: "more-menu", role: "menu" });
-    var details = h(
-      "details",
-      { class: "more split-more" },
-      h(
-        "summary",
-        { class: "btn btn-quiet sm split-toggle", "aria-label": "More print and export options" },
-        h("span", { class: "split-caret", "aria-hidden": "true" }),
-      ),
-      menu,
-    );
-    menu.append(...instantExportItems(p, details));
-    var sheets = sheetExportItems(p.form, details);
-    if (sheets.length) {
-      menu.append(h("span", { class: "menu-group-label" }, "Google Sheet & Drive PDF"), ...sheets);
-    }
     var mainBtn = h(
       "button",
       {
@@ -207,6 +189,26 @@
       icon("printer", A.ICON_SIZE.LINE),
       "Print / PDF",
     );
+    var menu = h("div", { class: "more-menu", role: "menu" });
+    var details = h(
+      "details",
+      { class: "more split-more" },
+      h(
+        "summary",
+        {
+          class: "btn btn-quiet sm split-toggle",
+          "aria-label": "More print and export options",
+          "aria-haspopup": "menu",
+        },
+        h("span", { class: "split-caret", "aria-hidden": "true" }),
+      ),
+      menu,
+    );
+    menu.append(...instantExportItems(p, details));
+    var sheets = sheetExportItems(p.form, details, mainBtn);
+    if (sheets.length) {
+      menu.append(h("span", { class: "menu-group-label" }, "Google Sheet & Drive PDF"), ...sheets);
+    }
     return h("div", { class: "split-action" }, mainBtn, details);
   }
 
@@ -223,6 +225,7 @@
         App.progress.viewSwitch(form.slug, p.state.view, function (v) {
           p.state.view = v;
           p.toolbar.replaceWith(R.toolbar(p));
+          p.toolbar.querySelector('.seg-btn[name="view-' + v + '"]')?.focus?.();
           p.paint();
         }),
       );

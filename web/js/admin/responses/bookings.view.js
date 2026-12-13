@@ -30,7 +30,7 @@
       { class: "col-title" },
       h(
         "a",
-        { href: s.link, target: "_blank", rel: "noopener" },
+        { href: s.link, target: "_blank", rel: "noopener noreferrer" },
         s.title || "Open link",
         icon("link", LINK_ICON),
       ),
@@ -86,11 +86,11 @@
    *
    * @param {!Object} form The form.
    * @param {!Object} s The submission.
-   * @param {boolean} showTeammates Whether the form asks for teammates.
+   * @param {{teammates: boolean, marks: boolean}} cols Optional columns to show.
    * @param {(!Object|function())} page Responses page state or reload callback.
    * @return {!Element} The row.
    */
-  function bookingRow(form, s, showTeammates, page) {
+  function bookingRow(form, s, cols, page) {
     var L = R.labelled;
     var slot = s.data?.slot || {};
     var day = (form.slots?.days || []).find((d) => d.id === slot.day);
@@ -113,8 +113,8 @@
         ),
       ),
       L("Project", projectCell(s)),
-      showTeammates ? L("Teammates", teammatesCell(mateList)) : null,
-      L("Mark", markCell(form, s)),
+      cols.teammates ? L("Teammates", teammatesCell(mateList)) : null,
+      cols.marks ? L("Mark", markCell(form, s)) : null,
       L("Status", h("td", { class: "col-status" }, R.statusSelect(form, s, page?.onStatusChange))),
       h("td", { class: "col-actions" }, R.detailsButton(form, s, page)),
     );
@@ -123,10 +123,10 @@
   /**
    * Draws the head of the table of a day.
    *
-   * @param {boolean} showTeammates Whether the form asks for teammates.
+   * @param {{teammates: boolean, marks: boolean}} cols Optional columns to show.
    * @return {!Element} The head.
    */
-  function tableHead(showTeammates) {
+  function tableHead(cols) {
     return h(
       "thead",
       null,
@@ -138,8 +138,8 @@
         h("th", { scope: "col", class: "col-code" }, "Code"),
         h("th", { scope: "col", class: "col-phone" }, "Phone"),
         h("th", { scope: "col", class: "col-title" }, "Project"),
-        showTeammates ? h("th", { scope: "col", class: "col-members" }, "Teammates") : null,
-        h("th", { scope: "col", class: "col-mark" }, "Mark"),
+        cols.teammates ? h("th", { scope: "col", class: "col-members" }, "Teammates") : null,
+        cols.marks ? h("th", { scope: "col", class: "col-mark" }, "Mark") : null,
         h("th", { scope: "col", class: "col-status" }, "Status"),
         h("th", { scope: "col", class: "col-actions" }),
       ),
@@ -157,8 +157,9 @@
    */
   R.bookings = function (form, rows, page) {
     var members = Rules.fieldByRole(form, "members");
-    var showTeammates = !!members && members.enabled !== false;
-    var hostCls = "marks-host" + (App.marks.shown() ? "" : " marks-hidden");
+    var showMarks = Rules.marksOn(form);
+    var cols = { teammates: !!members && members.enabled !== false, marks: showMarks };
+    var hostCls = "marks-host" + (showMarks && !App.marks.shown() ? " marks-hidden" : "");
     return h(
       "div",
       { class: hostCls },
@@ -181,11 +182,11 @@
             h(
               "table",
               { class: "mini booking-table" },
-              tableHead(showTeammates),
+              tableHead(cols),
               h(
                 "tbody",
                 null,
-                g.rows.map((s) => bookingRow(form, s, showTeammates, page)),
+                g.rows.map((s) => bookingRow(form, s, cols, page)),
               ),
             ),
           ),

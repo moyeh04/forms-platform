@@ -56,8 +56,14 @@
         onclick: function (e) {
           var dlg = getDlg();
           if (!b.onclick) return dlg.close();
+          dlg.setError("");
           A.busy(e.currentTarget, async function () {
-            if ((await b.onclick(dlg.close, dlg)) !== false) dlg.close();
+            try {
+              if ((await b.onclick(dlg.close, dlg)) !== false) dlg.close();
+            } catch (err) {
+              if (dlg.isOpen()) dlg.setError(A.message(err));
+              else A.fail(err);
+            }
           });
         },
       },

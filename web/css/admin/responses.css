@@ -493,6 +493,7 @@
   }
   .booking-table td.col-name {
     grid-column: 1 / -1;
+    grid-row: 2;
     min-width: 0;
     font-size: 1.1rem;
     line-height: 1.45;
@@ -500,6 +501,7 @@
   }
   .booking-table td.col-title {
     grid-column: 1 / -1;
+    grid-row: 3;
     min-width: 0;
     font-size: 0.95rem;
     margin-top: -2px;
@@ -543,7 +545,8 @@
   }
   .booking-table td.col-actions {
     grid-column: 2;
-    place-self: end;
+    align-items: flex-end;
+    justify-content: flex-end;
     padding-top: 8px;
     margin-top: 4px;
     border-top: 1px dashed var(--line);
@@ -585,6 +588,9 @@
     min-height: 44px;
     justify-content: center;
   }
+  .toolbar-actions > .split-action {
+    grid-column: 1 / -1;
+  }
   .split-action {
     display: flex;
     flex-wrap: wrap;
@@ -599,5 +605,9 @@
   }
   .split-action .split-more[open] {
     flex-basis: 100%;
+  }
+  .split-action .more-menu {
+    min-width: 0;
+    width: 100%;
   }
 }

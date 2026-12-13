@@ -258,7 +258,10 @@
           expires: A.linkEnd(st.end),
         }),
       );
+      A.applyClient(r.client);
+      if (ref.dlg) ref.dlg.close();
       A.revealAccess("Link for " + r.client.name, r.token, r.accessKey);
+      return false;
     }
     A.applyClient(r.client);
   }

@@ -7,11 +7,6 @@
 .step-title:focus {
   outline: none;
 }
-@media screen {
-  .print-sheet {
-    display: none;
-  }
-}
 
 /* Fields: ruled lines, like writing on a map. */
 .field {

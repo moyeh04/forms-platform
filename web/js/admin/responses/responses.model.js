@@ -137,7 +137,13 @@
    */
   R.dayGroups = function (form, rows) {
     var groups = (form.slots?.days || []).map(function (d) {
-      return { id: d.id, label: d.label, date: d.date, times: d.times };
+      return {
+        id: d.id,
+        label: d.label,
+        date: d.date,
+        times: d.times,
+        overnightTimes: d.overnightTimes,
+      };
     });
     groups.forEach(function (g) {
       g.rows = [];
@@ -153,6 +159,7 @@
           label: "Slot no longer on the timetable",
           date: "",
           times: [],
+          overnightTimes: [],
           rows: [],
         };
         groups.push(g);

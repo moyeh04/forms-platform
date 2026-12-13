@@ -46,7 +46,7 @@
       { class: "col-title" },
       h(
         "a",
-        { href: row.titleLink, target: "_blank", rel: "noopener" },
+        { href: row.titleLink, target: "_blank", rel: "noopener noreferrer" },
         text || "Open link",
         ui.icon("link", LINK_ICON),
       ),
@@ -91,7 +91,7 @@
       return h(
         "td",
         { class: "col-link" },
-        text ? h("a", { href: text, target: "_blank", rel: "noopener" }, "Open") : "",
+        text ? h("a", { href: text, target: "_blank", rel: "noopener noreferrer" }, "Open") : "",
       );
     }
     return h("td", { class: "col-" + col }, text);

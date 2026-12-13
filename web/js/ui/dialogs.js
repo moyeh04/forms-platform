@@ -12,7 +12,8 @@
   var dialogSeq = 0;
 
   /**
-   * Shows a short message that disappears automatically.
+   * Shows a short message that disappears automatically, promoting `#toasts`
+   * above open modal `<dialog>` elements via manual popover when supported.
    * @param {string} message The message.
    * @param {string=} kind Tone suffix, such as `'ok'` or `'err'`.
    */
@@ -20,11 +21,27 @@
     var host = document.getElementById("toasts");
     if (!host) {
       host = h("div", { id: "toasts", class: "toasts", role: "status", "aria-live": "polite" });
+      if ("showPopover" in host) host.setAttribute("popover", "manual");
       document.body.appendChild(host);
     }
     var t = h("div", { class: "toast" + (kind ? " toast-" + kind : "") }, message);
     host.appendChild(t);
-    setTimeout(() => t.remove(), TOAST_MS);
+    if ("showPopover" in host) {
+      try {
+        host.hidePopover?.();
+      } catch {}
+      try {
+        host.showPopover();
+      } catch {}
+    }
+    setTimeout(() => {
+      t.remove();
+      if (!host.childElementCount && "hidePopover" in host) {
+        try {
+          host.hidePopover();
+        } catch {}
+      }
+    }, TOAST_MS);
   }
 
   /**
@@ -54,9 +71,7 @@
       downOutside = false;
       if (closeIt) dismiss();
     });
-    dialog.addEventListener("pointercancel", () => {
-      downOutside = false;
-    });
+    dialog.addEventListener("pointercancel", () => (downOutside = false));
   }
 
   /**
@@ -103,12 +118,11 @@
    */
   function dialogHead(o, titleId, dismiss) {
     if (!o.title) return null;
-    var sub = o.subtitle ? h("p", { class: "dialog-sub" }, o.subtitle) : null;
     var box = h(
       "div",
       { class: "dialog-head-text" },
       h("h2", { id: titleId, class: "dialog-title" }, o.title),
-      sub,
+      o.subtitle ? h("p", { class: "dialog-sub" }, o.subtitle) : null,
     );
     var x =
       o.showClose === false
@@ -168,29 +182,23 @@
 
   /**
    * Creates the public handle returned by `App.ui.dialog`.
-   * @param {!HTMLDialogElement} dialog Mounted dialog element.
-   * @param {!Element} bodyEl Scrollable body node.
+   * @param {!HTMLDialogElement} el Mounted dialog element.
+   * @param {!Element} body Scrollable body node.
    * @param {!Element} errorEl Inline alert node.
    * @param {function(string=)} close Closes the dialog.
    * @return {!Object} Dialog handle.
    */
-  function makeHandle(dialog, bodyEl, errorEl, close) {
-    /**
-     * Shows or clears the inline error message in the dialog footer.
-     * @param {string} msg Error message, or ''.
-     */
-    function setError(msg) {
-      errorEl.textContent = msg ? String(msg) : "";
-      errorEl.hidden = !errorEl.textContent;
-    }
-    /**
-     * Says whether this dialog is still mounted and open.
-     * @return {boolean} True while open.
-     */
-    function isOpen() {
-      return !!dialog.parentNode && (dialog.open || dialog.hasAttribute("open"));
-    }
-    return { el: dialog, body: bodyEl, errorEl: errorEl, setError: setError, close: close, isOpen };
+  function makeHandle(el, body, errorEl, close) {
+    return Object.assign(
+      { el, body, errorEl, close },
+      {
+        setError: (msg) => {
+          errorEl.textContent = msg ? String(msg) : "";
+          errorEl.hidden = !errorEl.textContent;
+        },
+        isOpen: () => !!el.parentNode && (el.open || el.hasAttribute("open")),
+      },
+    );
   }
 
   /**
@@ -202,11 +210,12 @@
     var o = opts || {};
     var opener = o.restoreFocus?.nodeType ? o.restoreFocus : document.activeElement;
     var errorEl = h("p", { class: "error dialog-error", role: "alert", hidden: true });
-    var bodyCls = "dialog-body" + (o.bodyClass ? " " + o.bodyClass : "");
-    var bodyEl = h("div", { class: bodyCls }, o.body || null);
-    var closed = false;
-    var unlisten = null;
-    var dialog = null;
+    var bodyEl = h(
+      "div",
+      { class: "dialog-body" + (o.bodyClass ? " " + o.bodyClass : "") },
+      o.body || null,
+    );
+    var [closed, unlisten, dialog] = [false, null, null];
 
     /**
      * Cleans up once, restores opener focus when topmost, and calls `onClose`.
@@ -249,11 +258,9 @@
   /** Closes every open `<dialog class="dialog">` on the page. */
   function closeAllDialogs() {
     document.querySelectorAll("dialog.dialog[open]").forEach((d) => {
-      if (typeof d.close === "function") d.close("no");
-      else {
-        d.removeAttribute("open");
-        d.dispatchEvent(new window.Event("close"));
-      }
+      if (typeof d.close === "function") return d.close("no");
+      d.removeAttribute("open");
+      d.dispatchEvent(new window.Event("close"));
     });
   }
 
@@ -269,14 +276,11 @@
       var no = btn("btn btn-quiet", o.cancelText || "Cancel", () => dlg.close("no"), {
         autofocus: true,
       });
-      var yesCls = "btn " + (o.danger ? "btn-danger" : "btn-primary");
       var yes = btn(
-        yesCls,
+        "btn " + (o.danger ? "btn-danger" : "btn-primary"),
         o.confirmText || "OK",
         () => (!o.ready || o.ready()) && dlg.close("yes"),
-        {
-          name: "confirm-yes",
-        },
+        { name: "confirm-yes" },
       );
       dlg = openShell({
         title: o.title,
@@ -290,8 +294,5 @@
     });
   }
 
-  App.ui.toast = toast;
-  App.ui.dialog = openShell;
-  App.ui.closeAllDialogs = closeAllDialogs;
-  App.ui.confirm = confirmDialog;
+  Object.assign(App.ui, { toast, dialog: openShell, closeAllDialogs, confirm: confirmDialog });
 })(window.App);

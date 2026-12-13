@@ -60,6 +60,7 @@
    * Signs this window out and draws the PIN screen.
    */
   function logOut() {
+    App.printSheet?.register(null);
     App.api.setPin("");
     void render();
   }
@@ -112,6 +113,7 @@
   async function render() {
     var root = document.getElementById("app");
     A.unsaved = false;
+    App.printSheet?.register(null);
     App.ui.clear(root);
     if (!App.api.getPin()) {
       closeDialogs();
@@ -213,6 +215,21 @@
   }
 
   /**
+   * Closes any open More menu on Escape and returns focus to its `<summary>`.
+   *
+   * @param {!KeyboardEvent} e The key event.
+   */
+  function closeMenusOnKey(e) {
+    if (e.key !== "Escape") return;
+    var last = null;
+    document.querySelectorAll("details.more[open]").forEach(function (d) {
+      d.open = false;
+      last = d;
+    });
+    if (last) last.querySelector("summary")?.focus?.();
+  }
+
+  /**
    * Changes the address without drawing the page again.
    *
    * @param {string} hash The new address.
@@ -234,6 +251,7 @@
       shown = window.location.hash;
       window.addEventListener("hashchange", onHashChange);
       document.addEventListener("click", closeMenus);
+      document.addEventListener("keydown", closeMenusOnKey);
     }
     return render();
   };

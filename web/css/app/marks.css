@@ -47,7 +47,7 @@
   background: var(--tint-a);
   color: var(--ink);
 }
-dialog.dialog.marks-dialog {
+dialog.dialog.marks-dialog[open] {
   --dialog-w: 680px;
   display: block;
   padding: 22px;

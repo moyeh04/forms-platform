@@ -177,6 +177,7 @@
   P.board = function (o) {
     var b = Object.assign({ queue: {}, view: {} }, o);
     var node = h("div", { class: "progress-board" });
+    b.node = node;
     var mq = ensureListeners();
     pruneBoards();
 

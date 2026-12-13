@@ -37,7 +37,11 @@
    * @return {!Element} Anchor element.
    */
   function openLink(cls, href, text) {
-    return h("a", { class: "btn " + cls, href, target: "_blank", rel: "noopener" }, text);
+    return h(
+      "a",
+      { class: "btn " + cls, href, target: "_blank", rel: "noopener noreferrer" },
+      text,
+    );
   }
 
   /**
@@ -175,7 +179,7 @@
             dayId: g.id,
             dayLabel: g.label,
             date: g.date,
-            overnight: g.overnight,
+            overnightTimes: g.overnightTimes,
             time: s.data?.slot?.time || "",
             titleLink: s.link || "",
             members: mates
