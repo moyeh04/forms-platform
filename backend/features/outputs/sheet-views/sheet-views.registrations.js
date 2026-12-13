@@ -108,7 +108,7 @@ var SheetViewsRegistrations = (function () {
       "Timetable",
       "Review",
     ]);
-    SheetViewsLayout.setWidths(sh, WIDTHS_);
+    SheetStyle.setWidths(sh, WIDTHS_);
     var rows = ResponsesRepository.readResponses(form).sort(byGroup_);
     if (!rows.length) {
       SheetViewsLayout.emptyView(sh, COLS_, "No registrations yet.");

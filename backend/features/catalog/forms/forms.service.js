@@ -30,14 +30,14 @@ var FormsService = (function () {
   function attachSheet_(form) {
     var cols = ResponsesRepository.RESPONSE_COLS;
     var metadata = FormMetadata.sheet(form);
-    var ss = SpreadsheetApp.create(form.title + (metadata ? " - " + metadata : ""));
+    var ss = SheetStyle.createSpreadsheet(form.title + (metadata ? " - " + metadata : ""));
     var first = ss.getSheets()[0];
     first.setName("Responses");
     first.getRange(1, 1, 1, cols.length).setValues([cols]).setFontWeight("bold");
     first.getRange(1, 1, first.getMaxRows(), cols.length).setNumberFormat("@");
     first.setFrozenRows(1);
     SheetStyle.styleDataTab(first, cols);
-    DriveApp.getFileById(ss.getId()).moveTo(RegistryRepository.rootFolder());
+    Drive.moveFileTo(ss.getId(), RegistryRepository.rootFolder());
     form.sheetId = ss.getId();
     form.sheetUrl = ss.getUrl();
   }
@@ -120,7 +120,7 @@ var FormsService = (function () {
   function trashSheet_(form) {
     if (!form.sheetId) return false;
     try {
-      DriveApp.getFileById(form.sheetId).setTrashed(true);
+      Drive.trashFile(form.sheetId);
       return true;
     } catch (e) {
       Logger.log("Sheet not trashed: " + e.message);

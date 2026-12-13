@@ -8,7 +8,7 @@
 var MenuService = (function () {
   /** Adds the menu to the spreadsheet when it opens. */
   function onOpen() {
-    SpreadsheetApp.getUi()
+    SheetStyle.ui()
       .createMenu("Forms Platform")
       .addItem("1. First-time setup", "menuSetup")
       .addItem("2. Set admin PIN...", "menuSetPin")
@@ -31,7 +31,7 @@ var MenuService = (function () {
    * @return {{registryUrl: string, folderId: ?string}} What setup made.
    */
   function menuSetup() {
-    var ui = SpreadsheetApp.getUi();
+    var ui = SheetStyle.ui();
     var r = RegistrySetup.setup();
     ui.alert(
       "Setup finished",
@@ -44,7 +44,7 @@ var MenuService = (function () {
 
   /** Asks for a new admin PIN and saves it. */
   function menuSetPin() {
-    var ui = SpreadsheetApp.getUi();
+    var ui = SheetStyle.ui();
     var res = ui.prompt(
       "Admin PIN",
       "Choose a PIN with at least 4 characters. You will type it on the admin page.",
@@ -61,7 +61,7 @@ var MenuService = (function () {
 
   /** Unlocks the admin page after too many wrong PINs. */
   function menuUnlockAdmin() {
-    var ui = SpreadsheetApp.getUi();
+    var ui = SheetStyle.ui();
     if (AuthService.unlockAdmin())
       ui.alert(
         "Unlocked",
@@ -79,7 +79,7 @@ var MenuService = (function () {
 
   /** Asks how many days a trusted device stays trusted, and saves it. */
   function menuSetDeviceDays() {
-    var ui = SpreadsheetApp.getUi();
+    var ui = SheetStyle.ui();
     var n;
     var res = ui.prompt(
       "Trusted device days",
@@ -100,7 +100,7 @@ var MenuService = (function () {
 
   /** Forgets every trusted device; each needs the PIN again. */
   function menuForgetDevices() {
-    var ui = SpreadsheetApp.getUi();
+    var ui = SheetStyle.ui();
     var n = AuthDevices.forgetAll();
     ui.alert(
       "Trusted devices forgotten",
@@ -118,7 +118,7 @@ var MenuService = (function () {
 
   /** Asks for the address of the forms website and saves it. */
   function menuSetSiteUrl() {
-    var ui = SpreadsheetApp.getUi();
+    var ui = SheetStyle.ui();
     var res = ui.prompt(
       "Website address",
       "Paste the address of your forms website, for example " +
@@ -162,7 +162,7 @@ var MenuService = (function () {
    * budgeted view processor (booking a continuation trigger if time runs out).
    */
   function menuRebuildViews() {
-    var ui = SpreadsheetApp.getUi();
+    var ui = SheetStyle.ui();
     RegistrySetup.styleRegistryTabs();
     SheetViewsScheduler.markAllDirty();
     var res = SheetViewsScheduler.processDirtyViews();

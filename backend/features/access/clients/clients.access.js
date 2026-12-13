@@ -22,15 +22,20 @@ var ClientsAccess = (function () {
   /**
    * Reads the shared count of unknown tokens and refuses once full.
    *
-   * @param {!Object} cache The script cache.
    * @return {number} The current count of unknown tokens.
    * @throws {ApiError} `too_many_attempts`.
    */
-  function readBadTokens_(cache) {
-    var fails = parseInt(cache.get(Constants.CACHE.BAD_TOKENS) || "0", 10);
-    if (fails >= TOKEN_TRIES_)
-      ApiError.fail("too_many_attempts", "Too many tries. Wait a minute and open the link again.");
-    return fails;
+  function readBadTokens_() {
+    var fails = RateLimit.read(Constants.CACHE.BAD_TOKENS);
+    if (fails.count >= TOKEN_TRIES_) {
+      var details = RateLimit.details(fails.untilMs);
+      ApiError.fail(
+        "too_many_attempts",
+        "Too many tries. Try again in " + Time.clockText(details.seconds) + ".",
+        details,
+      );
+    }
+    return fails.count;
   }
 
   /**
@@ -53,20 +58,25 @@ var ClientsAccess = (function () {
    * Checks the access key of a link that asks for one. Wrong keys lock the
    * link for a while.
    *
-   * @param {!Object} cache The script cache.
    * @param {!Object} link The link.
    * @param {*} accessKey The key as sent.
    * @throws {ApiError} `key_locked`, `key_needed` or `bad_access_key`.
    */
-  function checkAccessKey_(cache, link, accessKey) {
+  function checkAccessKey_(link, accessKey) {
     var tag = Constants.CACHE.CLIENT_KEY_PREFIX + link.id;
-    var wrong = parseInt(cache.get(tag) || "0", 10);
-    if (wrong >= CLIENT_KEY_TRIES_)
-      ApiError.fail("key_locked", "Too many wrong keys. Wait ten minutes and try again.");
+    var wrong = RateLimit.read(tag);
+    if (wrong.count >= CLIENT_KEY_TRIES_) {
+      var details = RateLimit.details(wrong.untilMs);
+      ApiError.fail(
+        "key_locked",
+        "Too many wrong keys. Try again in " + Time.clockText(details.seconds) + ".",
+        details,
+      );
+    }
     var key = String(accessKey || "").replace(/\D/g, "");
     if (!key) ApiError.fail("key_needed", "This link needs its access key.");
     if (ClientsService.clientKeyHash(link, key) !== link.keyHash) {
-      cache.put(tag, String(wrong + 1), KEY_WINDOW_S_);
+      RateLimit.record(tag, wrong.count + 1, KEY_WINDOW_S_);
       ApiError.fail("bad_access_key", "That access key is not right.");
     }
   }
@@ -82,10 +92,9 @@ var ClientsAccess = (function () {
    *     its key is wrong.
    */
   function requireClient_(req) {
-    var cache = CacheService.getScriptCache();
-    readBadTokens_(cache);
+    readBadTokens_();
     return Lock.withLock(function () {
-      return checkClient_(cache, req);
+      return checkClient_(req);
     });
   }
 
@@ -93,16 +102,15 @@ var ClientsAccess = (function () {
    * Checks the token and key of one request against their counts of wrong
    * tries and the current Clients sheet. Call it inside Lock.withLock.
    *
-   * @param {!Object} cache The script cache.
    * @param {?Object} req The request body, with `token` and `accessKey`.
    * @return {!Object} The link.
    * @throws {ApiError} As requireClient_.
    */
-  function checkClient_(cache, req) {
-    var fails = readBadTokens_(cache);
+  function checkClient_(req) {
+    var fails = readBadTokens_();
     var hit = findClient_(String(req?.token || ""));
     if (!hit) {
-      cache.put(Constants.CACHE.BAD_TOKENS, String(fails + 1), TOKEN_WINDOW_S_);
+      RateLimit.record(Constants.CACHE.BAD_TOKENS, fails + 1, TOKEN_WINDOW_S_);
       ApiError.fail("bad_token", "This link is not valid.");
     }
     if (!hit.active) ApiError.fail("revoked", "This link was turned off.");
@@ -113,7 +121,7 @@ var ClientsAccess = (function () {
           hit.expires.slice(0, ISO_DATE_LENGTH_) +
           ". Ask whoever sent it to extend it.",
       );
-    if (hit.keyHash) checkAccessKey_(cache, hit, req?.accessKey);
+    if (hit.keyHash) checkAccessKey_(hit, req?.accessKey);
     return hit;
   }
 

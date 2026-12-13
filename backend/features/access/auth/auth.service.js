@@ -15,9 +15,6 @@ var AuthService = (function () {
   /** The shortest PIN the admin may set. */
   var MIN_PIN_LENGTH_ = 4;
 
-  /** The milliseconds in a second. */
-  var MS_PER_SECOND_ = 1000;
-
   /**
    * Reads the message set from the sheet menu, kept in a script property so
    * it lives with the owner and not in the source.
@@ -71,34 +68,6 @@ var AuthService = (function () {
   }
 
   /**
-   * Reads a counter of wrong PINs. It is kept as `count|untilMs`: the cache
-   * cannot say when an entry ends, so the counter carries that instant.
-   *
-   * @param {!CacheService.Cache} cache The script cache.
-   * @param {string} key The counter.
-   * @return {{count: number, untilMs: number}} The wrong tries remembered
-   *     now, and when they are forgotten.
-   */
-  function readFails_(cache, key) {
-    var parts = (cache.get(key) || "0").split("|");
-    return { count: parseInt(parts[0], 10) || 0, untilMs: Number(parts[1]) || 0 };
-  }
-
-  /**
-   * Counts one more wrong PIN, which starts the lock time again.
-   *
-   * @param {!CacheService.Cache} cache The script cache.
-   * @param {string} key The counter.
-   * @param {number} count The wrong tries, this one included.
-   * @return {{count: number, untilMs: number}} The counter as stored.
-   */
-  function countFail_(cache, key, count) {
-    var untilMs = Date.now() + ADMIN_LOCK_SECONDS * MS_PER_SECOND_;
-    cache.put(key, count + "|" + untilMs, ADMIN_LOCK_SECONDS);
-    return { count, untilMs };
-  }
-
-  /**
    * Refuses a request because its counter is full. The details carry the
    * time left, so the page counts it down and a script reads it.
    *
@@ -107,9 +76,8 @@ var AuthService = (function () {
    * @throws {ApiError} `device_locked` for a trusted device, else `locked`.
    */
   function failLocked_(device, untilMs) {
-    var seconds = Math.max(0, Math.ceil((untilMs - Date.now()) / MS_PER_SECOND_));
-    var details = { seconds, until: new Date(untilMs).toISOString() };
-    var left = Time.clockText(seconds);
+    var details = RateLimit.details(untilMs);
+    var left = Time.clockText(details.seconds);
     if (device) {
       ApiError.fail(
         "device_locked",
@@ -154,14 +122,11 @@ var AuthService = (function () {
    */
   function unlockAdmin() {
     return Lock.withLock(function () {
-      var cache = CacheService.getScriptCache();
       var keys = [failKey_(null)].concat(AuthDevices.hashes().map(failKey_));
       var locked = keys.some(function (k) {
-        return readFails_(cache, k).count >= ADMIN_MAX_FAILS;
+        return RateLimit.read(k).count >= ADMIN_MAX_FAILS;
       });
-      keys.forEach(function (k) {
-        cache.remove(k);
-      });
+      keys.forEach(RateLimit.clear);
       return locked;
     });
   }
@@ -202,15 +167,14 @@ var AuthService = (function () {
    */
   function checkPin_(device, valid) {
     var key = failKey_(device);
-    var cache = CacheService.getScriptCache();
-    var fails = readFails_(cache, key);
+    var fails = RateLimit.read(key);
     if (fails.count >= ADMIN_MAX_FAILS) failLocked_(device, fails.untilMs);
     if (!valid) {
-      fails = countFail_(cache, key, fails.count + 1);
+      fails = RateLimit.record(key, fails.count + 1, ADMIN_LOCK_SECONDS);
       if (fails.count >= ADMIN_MAX_FAILS) failLocked_(device, fails.untilMs);
       ApiError.fail("bad_pin", "That PIN is not correct.");
     }
-    if (fails.count > 0) cache.remove(key);
+    if (fails.count > 0) RateLimit.clear(key);
     return true;
   }
 

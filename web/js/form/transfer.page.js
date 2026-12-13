@@ -135,7 +135,7 @@
     } catch (e) {
       S.banner = {
         kind: "err",
-        text: App.i18n.err({ error: e.code }) || e.message,
+        text: App.i18n.err(e) || e.message,
       };
       await reloadTransfers();
       return P.render();
@@ -196,7 +196,7 @@
     } catch (e) {
       S.banner = {
         kind: "err",
-        text: App.i18n.err({ error: e.code }) || e.message,
+        text: App.i18n.err(e) || e.message,
       };
     }
     P.render();

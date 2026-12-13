@@ -112,10 +112,7 @@ var PrintDialog = (function () {
    * @param {string} title The title of the dialog.
    */
   function showPrintDialog_(kind, title) {
-    var html = HtmlService.createHtmlOutput(printDialogHtml_(kind))
-      .setWidth(WIDTH_PX_)
-      .setHeight(HEIGHT_PX_);
-    SpreadsheetApp.getUi().showModalDialog(html, title);
+    SheetStyle.showModalDialog(printDialogHtml_(kind), title, WIDTH_PX_, HEIGHT_PX_);
   }
 
   return {

@@ -75,25 +75,13 @@ var PrintLayout = (function () {
   }
 
   /**
-   * Sets the width of each column, from the first one.
-   *
-   * @param {!SpreadsheetApp.Sheet} sh The tab.
-   * @param {!Array<number>} widths The widths, in pixels.
-   */
-  function setWidths(sh, widths) {
-    widths.forEach(function (w, i) {
-      sh.setColumnWidth(i + 1, w);
-    });
-  }
-
-  /**
    * Draws solid lines around and inside a block of cells.
    *
    * @param {!SpreadsheetApp.Range} range The cells.
    * @param {string} colour The colour of the lines.
    */
   function frame(range, colour) {
-    range.setBorder(true, true, true, true, true, true, colour, SpreadsheetApp.BorderStyle.SOLID);
+    range.setBorder(true, true, true, true, true, true, colour, SheetStyle.borderStyle(false));
   }
 
   /**
@@ -132,7 +120,6 @@ var PrintLayout = (function () {
     BLACK,
     sheetName,
     paintHeader,
-    setWidths,
     frame,
     emptyNote,
     printed,

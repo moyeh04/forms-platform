@@ -6,26 +6,14 @@
  */
 
 var SheetViewsScheduler = (function () {
-  /** How long after a change the run starts. */
-  var VIEW_DELAY_MS_ = 60000;
-
   /**
    * How long a run starts new forms, well inside Google's six minutes; then
    * it books another.
    */
   var VIEW_RUN_BUDGET_MS_ = 240000;
 
-  /** How long the note that a run is booked lasts, in seconds. */
-  var BOOKED_NOTE_S_ = 300;
-
-  /** How long the running-lease guard lasts, in seconds (Apps Script 6m cap). */
-  var RUNNING_LEASE_S_ = 360;
-
   /** Per-execution counter making each run's lease token unique. */
   var LEASE_SEQ_ = 0;
-
-  /** The function the booked run calls. */
-  var RUN_HANDLER_ = "processDirtyViews";
 
   /**
    * Paints the views now, and gives the form's data tabs their look when
@@ -51,41 +39,7 @@ var SheetViewsScheduler = (function () {
    * @param {!Object} form The form.
    */
   function refreshViews(form) {
-    Properties.setProp(Constants.PROPS.DIRTY_PREFIX + form.id, Time.nowIso());
-    bookViewRun_();
-  }
-
-  /**
-   * Says whether a run is booked.
-   *
-   * @return {boolean} True when a trigger calls the run.
-   */
-  function viewRunBooked_() {
-    return ScriptApp.getProjectTriggers().some(function (t) {
-      return t.getHandlerFunction() === RUN_HANDLER_;
-    });
-  }
-
-  /**
-   * Books one run of processDirtyViews. The cache note saves looking at the
-   * triggers on every change.
-   */
-  function bookViewRun_() {
-    var cache = CacheService.getScriptCache();
-    if (cache.get(Constants.CACHE.VIEWS_BOOKED)) return;
-    Lock.withLock(function () {
-      if (viewRunBooked_()) return;
-      ScriptApp.newTrigger(RUN_HANDLER_).timeBased().after(VIEW_DELAY_MS_).create();
-    });
-    cache.put(Constants.CACHE.VIEWS_BOOKED, "1", BOOKED_NOTE_S_);
-  }
-
-  /** Removes the trigger of the run and the note that it is booked. */
-  function unbookRun_() {
-    ScriptApp.getProjectTriggers().forEach(function (t) {
-      if (t.getHandlerFunction() === RUN_HANDLER_) ScriptApp.deleteTrigger(t);
-    });
-    CacheService.getScriptCache().remove(Constants.CACHE.VIEWS_BOOKED);
+    Triggers.scheduleDirtyView(form.id);
   }
 
   /**
@@ -117,58 +71,7 @@ var SheetViewsScheduler = (function () {
     }
   }
 
-  /**
-   * Deletes existing triggers and books a fresh follow-up run unconditionally.
-   * Call inside `Lock.withLock`.
-   *
-   * @param {!CacheService.Cache} cache The script cache.
-   */
-  function rebookRun_(cache) {
-    ScriptApp.getProjectTriggers().forEach(function (t) {
-      if (t.getHandlerFunction() === RUN_HANDLER_) ScriptApp.deleteTrigger(t);
-    });
-    ScriptApp.newTrigger(RUN_HANDLER_).timeBased().after(VIEW_DELAY_MS_).create();
-    cache.put(Constants.CACHE.VIEWS_BOOKED, "1", BOOKED_NOTE_S_);
-  }
-
-  /**
-   * Acquires the running lease and unbooks the spent trigger atomically so
-   * overlapping triggers never race or lose wakeups. When another run already
-   * holds the lease, books a fresh follow-up trigger unconditionally.
-   *
-   * @param {string} lease Unique token identifying this execution.
-   * @return {boolean} True when this run holds the lease.
-   */
-  function acquireLease_(lease) {
-    return Lock.withLock(function () {
-      var cache = CacheService.getScriptCache();
-      if (cache.get(Constants.CACHE.VIEWS_RUNNING)) {
-        rebookRun_(cache);
-        return false;
-      }
-      cache.put(Constants.CACHE.VIEWS_RUNNING, lease, RUNNING_LEASE_S_);
-      unbookRun_();
-      return true;
-    });
-  }
-
-  /**
-   * Releases the running lease only if this execution still owns it.
-   *
-   * @param {string} lease Unique token identifying this execution.
-   */
-  function releaseLease_(lease) {
-    Lock.withLock(function () {
-      var cache = CacheService.getScriptCache();
-      if (cache.get(Constants.CACHE.VIEWS_RUNNING) === lease) {
-        cache.remove(Constants.CACHE.VIEWS_RUNNING);
-      }
-    });
-  }
-
-  /**
-   * Marks every form's views as out of date in one batched property write.
-   */
+  /** Marks every form's views as out of date in one batched property write. */
   function markAllDirty() {
     var now = Time.nowIso();
     var batch = {};
@@ -178,8 +81,7 @@ var SheetViewsScheduler = (function () {
       any = true;
     });
     if (!any) return;
-    PropertiesService.getScriptProperties().setProperties(batch, false);
-    RequestMemo.clearProps();
+    Properties.setProps(batch);
   }
 
   /**
@@ -187,8 +89,8 @@ var SheetViewsScheduler = (function () {
    * and repaints a marked form, dropping its mark unless a change came
    * meanwhile.
    *
-   * @param {!Object} run The run: `store`, the `marks` it read, the
-   *     `forms` by id, when it `started` and how many were `rebuilt`.
+   * @param {!Object} run The run: the `marks` it read, the `forms` by id,
+   *     when it `started` and how many were `rebuilt`.
    * @param {string} k The key of the mark.
    * @return {boolean} True when another run is needed.
    */
@@ -203,7 +105,7 @@ var SheetViewsScheduler = (function () {
     if (Date.now() - run.started > VIEW_RUN_BUDGET_MS_) return true;
     if (!tryRebuild_(form)) return false;
     run.rebuilt++;
-    if (run.store.getProperty(k) !== run.marks[k]) return true;
+    if (Properties.getPropFresh(k) !== run.marks[k]) return true;
     Properties.deleteProp(k);
     return false;
   }
@@ -219,13 +121,11 @@ var SheetViewsScheduler = (function () {
    */
   function processDirtyViews() {
     var lease = Date.now() + ":" + ++LEASE_SEQ_;
-    if (!acquireLease_(lease)) {
+    if (!Triggers.acquireLease(lease)) {
       return { rebuilt: 0, more: true };
     }
     try {
-      var store = PropertiesService.getScriptProperties();
       var run = {
-        store: store,
         marks: Properties.getAllProps(),
         forms: formsById_(),
         started: Date.now(),
@@ -235,10 +135,10 @@ var SheetViewsScheduler = (function () {
       Object.keys(run.marks).forEach(function (k) {
         again = handleMark_(run, k) || again;
       });
-      if (again) bookViewRun_();
+      if (again) Triggers.bookRun();
       return { rebuilt: run.rebuilt, more: again };
     } finally {
-      releaseLease_(lease);
+      Triggers.releaseLease(lease);
     }
   }
 

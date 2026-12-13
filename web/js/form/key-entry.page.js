@@ -13,6 +13,39 @@
   /** The digits of a registration key. */
   var KEY_DIGITS = Rules.editKeyDigits();
 
+  /** Milliseconds per second for lockout countdown ticks. */
+  var MS_PER_SECOND = 1000;
+
+  /** Active lockout countdown state for the key-entry screen. */
+  var lockState = { code: "", endMs: 0, timer: 0 };
+
+  /** Stops any running lockout countdown timer. */
+  function stopLockCountdown() {
+    if (lockState.timer) clearTimeout(lockState.timer);
+    lockState.timer = 0;
+  }
+
+  /**
+   * Starts updating an alert node every second until a lockout expires.
+   *
+   * @param {!Element} node The error element.
+   */
+  function bindLockCountdown(node) {
+    stopLockCountdown();
+    if (!lockState.code || !lockState.endMs) return;
+    /** Recomputes remaining seconds and schedules the next tick. */
+    function tick() {
+      var left = Math.max(0, Math.ceil((lockState.endMs - Date.now()) / MS_PER_SECOND));
+      var text = App.i18n.err({ error: lockState.code, details: { seconds: left } });
+      S.keyError = text;
+      node.textContent = text;
+      if (left > 0 && node.isConnected) lockState.timer = setTimeout(tick, MS_PER_SECOND);
+      else lockState.timer = 0;
+    }
+    var remaining = Math.max(0, Math.ceil((lockState.endMs - Date.now()) / MS_PER_SECOND));
+    if (remaining > 0) lockState.timer = setTimeout(tick, MS_PER_SECOND);
+  }
+
   /**
    * Says whether a text is a whole registration key.
    *
@@ -67,6 +100,9 @@
           type: "button",
           class: "btn btn-quiet",
           onclick: function () {
+            stopLockCountdown();
+            lockState.code = "";
+            lockState.endMs = 0;
             S.view = S.state === "open" ? "form" : "closed";
             P.render();
           },
@@ -89,6 +125,7 @@
       "aria-label": t("keyLabel"),
     });
     var error = h("p", { class: "error", role: "alert", hidden: !S.keyError }, S.keyError);
+    bindLockCountdown(error);
     var f = h(
       "form",
       {
@@ -164,9 +201,15 @@
     } catch (e) {
       if (e.code === "key_expired") await P.loadExpiredProgress(key);
       S.busy = false;
-      S.keyError = App.i18n.err({ error: e.code }) || e.message;
+      var secs = Number(e?.details?.seconds) || 0;
+      lockState.code = secs > 0 ? e.code : "";
+      lockState.endMs = secs > 0 ? Date.now() + secs * MS_PER_SECOND : 0;
+      S.keyError = App.i18n.err(e) || e.message;
       return P.render();
     }
+    stopLockCountdown();
+    lockState.code = "";
+    lockState.endMs = 0;
     S.busy = false;
     takeRegistration(key, res);
     var sf = P.slotField();

@@ -121,7 +121,7 @@ var ClientsLinks = (function () {
     var key = on ? ClientsService.newClientKey() : "";
     return ClientsRepository.changeClient(id, function (c) {
       ClientsService.setClientKey(c, key);
-      CacheService.getScriptCache().remove(Constants.CACHE.CLIENT_KEY_PREFIX + c.id);
+      RateLimit.clear(Constants.CACHE.CLIENT_KEY_PREFIX + c.id);
       return { client: ClientsService.publicClient(c), accessKey: key };
     });
   }

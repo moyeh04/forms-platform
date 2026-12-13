@@ -99,7 +99,7 @@ var TransfersMail = (function () {
       if (form.rules?.transferEmails !== true) return;
       to = toOverride || recipient_(form, t, kind);
       if (!to) return;
-      MailApp.sendEmail({
+      Mailer.send({
         to: to,
         subject: "[" + form.title + "] " + subjectOf_(kind),
         body: linesOf_(form, t, kind).join("\n"),

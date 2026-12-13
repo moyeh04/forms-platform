@@ -23,7 +23,6 @@ var KeysService = (function () {
 
   /**
    * Hashes a key of a form.
-   *
    * @param {!Object} form The form.
    * @param {string} key The key.
    * @return {string} The hash stored in the `keyHash` column.
@@ -37,7 +36,6 @@ var KeysService = (function () {
    * key can be opened only by this script, so the admin can look a lost key
    * up. Each digit is shifted by a pad made from the private pepper, the form
    * and the registration: the sheet alone reveals nothing.
-   *
    * @param {!Object} form The form.
    * @param {string} responseId The id of the registration.
    * @return {string} The pad, as hex digits.
@@ -48,7 +46,6 @@ var KeysService = (function () {
 
   /**
    * Seals the key of a registration.
-   *
    * @param {!Object} form The form.
    * @param {string} responseId The id of the registration.
    * @param {string} key The key.
@@ -60,7 +57,6 @@ var KeysService = (function () {
 
   /**
    * Opens the sealed key of a registration.
-   *
    * @param {!Object} form The form.
    * @param {string} responseId The id of the registration.
    * @param {*} seal The sealed key.
@@ -72,7 +68,6 @@ var KeysService = (function () {
 
   /**
    * Makes a key no live registration of the form holds.
-   *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} rows The responses of the form.
    * @return {{key: string, hash: string}} The key and its hash.
@@ -80,15 +75,12 @@ var KeysService = (function () {
    */
   function issueKey_(form, rows) {
     var used = {};
-    var i;
-    var key;
-    var h;
-    rows.forEach(function (r) {
+    rows.forEach((r) => {
       if (!r.deleted && r.keyHash) used[r.keyHash] = true;
     });
-    for (i = 0; i < ISSUE_TRIES_; i++) {
-      key = Crypto.randomDigits(KEY_DIGITS_);
-      h = keyHash_(form, key);
+    for (var i = 0; i < ISSUE_TRIES_; i++) {
+      var key = Crypto.randomDigits(KEY_DIGITS_);
+      var h = keyHash_(form, key);
       if (!used[h]) return { key: key, hash: h };
     }
     ApiError.fail("keys_exhausted", "No free edit keys are left for this form.");
@@ -137,16 +129,21 @@ var KeysService = (function () {
   /**
    * Reads the wrong-key count of a form and refuses once full.
    *
-   * @param {!Object} cache The script cache.
    * @param {string} tag The cache key for the form.
    * @return {number} The current count of wrong keys.
    * @throws {ApiError} `too_many_attempts`.
    */
-  function readBadKeys_(cache, tag) {
-    var fails = parseInt(cache.get(tag) || "0", 10);
-    if (fails >= MAX_BAD_KEYS_)
-      ApiError.fail("too_many_attempts", "Too many wrong keys. Wait a minute and try again.");
-    return fails;
+  function readBadKeys_(tag) {
+    var fails = RateLimit.read(tag);
+    if (fails.count >= MAX_BAD_KEYS_) {
+      var details = RateLimit.details(fails.untilMs);
+      ApiError.fail(
+        "too_many_attempts",
+        "Too many wrong keys. Try again in " + Time.clockText(details.seconds) + ".",
+        details,
+      );
+    }
+    return fails.count;
   }
 
   /**
@@ -163,17 +160,16 @@ var KeysService = (function () {
    */
   function findByKey_(form, key, anyAge) {
     requireKeyEnabled_(form);
-    var cache = CacheService.getScriptCache();
     var tag = Constants.CACHE.BAD_KEY_PREFIX + form.id;
-    readBadKeys_(cache, tag);
+    readBadKeys_(tag);
     var trimmed = String(key || "").trim();
     var validFormat = Rules.isEditKey(trimmed);
     var hit = Lock.withLock(function () {
-      var fails = readBadKeys_(cache, tag);
+      var fails = readBadKeys_(tag);
       var h = validFormat ? keyHash_(form, trimmed) : "";
       var found = h ? ResponsesRepository.findByKeyHash(form, h) : null;
       if (!found) {
-        cache.put(tag, String(fails + 1), BAD_KEY_WINDOW_S_);
+        RateLimit.record(tag, fails + 1, BAD_KEY_WINDOW_S_);
         ApiError.fail("bad_key", "That key is not right.");
       }
       return found;

@@ -132,7 +132,7 @@
       });
     } catch (e) {
       S.busy = false;
-      S.teamError = App.i18n.err({ error: e.code }) || e.message;
+      S.teamError = App.i18n.err(e) || e.message;
       P.render();
       return P.focusFirstError();
     }

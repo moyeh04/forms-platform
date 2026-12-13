@@ -230,7 +230,10 @@
       key_expired:
         "This key has expired. Ask your instructor to extend it, or to make " +
         "the change for you.",
-      too_many_attempts: "Too many tries. Wait a minute and try again.",
+      too_many_attempts: "Too many tries. Try again later.",
+      too_many_attempts_wait: "Too many tries. Try again in {time}.",
+      key_locked: "Too many wrong keys. Try again later.",
+      key_locked_wait: "Too many wrong keys. Try again in {time}.",
       key_disabled: "Editing with a key is turned off.",
       edit_disabled: "Editing is turned off for this form.",
       delete_disabled: "Cancelling is turned off for this form.",

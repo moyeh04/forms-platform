@@ -91,11 +91,8 @@ var PrintService = (function () {
     var prior;
     var created;
     try {
-      SpreadsheetApp.flush();
-      resp = UrlFetchApp.fetch(pdfLink_(form, printed), {
-        headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
-        muteHttpExceptions: true,
-      });
+      SheetStyle.flush();
+      resp = Fetch.fetchAuthorized(pdfLink_(form, printed));
       if (resp.getResponseCode() !== HTTP_OK_) return null;
       name = form.slug + " - " + printed.sheetName.replace(/^Print - /, "") + ".pdf";
       folder = exportsFolder_();

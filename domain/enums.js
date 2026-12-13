@@ -63,6 +63,21 @@
     MARK: "mark",
   });
 
+  /** Where a submission stands in the admin's workflow. */
+  var SubmissionStatus = Object.freeze({
+    NEW: "new",
+    IN_REVIEW: "in_review",
+    APPROVED: "approved",
+    REJECTED: "rejected",
+    DONE: "done",
+  });
+
+  /** Whether a booking mark is shared by the team or given to each member. */
+  var MarkScope = Object.freeze({
+    TEAM: "team",
+    INDIVIDUAL: "individual",
+  });
+
   return {
     FormType: FormType,
     FormStatus: FormStatus,
@@ -70,5 +85,7 @@
     ListKind: ListKind,
     ProgressState: ProgressState,
     ProgressAccess: ProgressAccess,
+    SubmissionStatus: SubmissionStatus,
+    MarkScope: MarkScope,
   };
 });

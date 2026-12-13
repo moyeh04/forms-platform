@@ -94,7 +94,7 @@ var DownloadsFiles = (function () {
       } catch (e) {
         busy = BUSY_.test(String(e.message));
         if (!busy || i >= RETRIES_) throw e;
-        Utilities.sleep(wait);
+        Zip.sleep(wait);
         wait *= 2;
       }
     }
@@ -120,10 +120,7 @@ var DownloadsFiles = (function () {
    */
   function exportBlob_(file, ex) {
     var resp = retry(function () {
-      var r = UrlFetchApp.fetch(ex[1].replace("{id}", file.getId()), {
-        headers: { Authorization: "Bearer " + ScriptApp.getOAuthToken() },
-        muteHttpExceptions: true,
-      });
+      var r = Fetch.fetchAuthorized(ex[1].replace("{id}", file.getId()));
       if (busyStatus(r.getResponseCode())) throw new Error(BUSY_MESSAGE);
       return r;
     });

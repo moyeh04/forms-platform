@@ -159,7 +159,7 @@ var DownloadsService = (function () {
     var i = partIndex_(job, part);
     var root = DownloadsFiles.safeName(form.title, form.slug);
     var files = job.parts[i].map(function (id) {
-      return DriveApp.getFileById(id);
+      return Drive.getFileById(id);
     });
     var blobs = files.map(function (f) {
       return f.getBlob().setName(root + "/" + f.getName());
@@ -167,7 +167,7 @@ var DownloadsService = (function () {
     var count = job.parts.length;
     var suffix = count > 1 ? " - part " + (i + 1) + " of " + count : "";
     var name = root + suffix + ".zip";
-    var zip = job.folder.createFile(Utilities.zip(blobs, name));
+    var zip = job.folder.createFile(Zip.zip(blobs, name));
     files.forEach(function (f) {
       f.setTrashed(true);
     });
@@ -187,15 +187,9 @@ var DownloadsService = (function () {
    */
   function readRange_(fileId, from, to) {
     return DownloadsFiles.retry(function () {
-      var r = UrlFetchApp.fetch(
+      var r = Fetch.fetchAuthorized(
         "https://www.googleapis.com/drive/v3/files/" + fileId + "?alt=media",
-        {
-          headers: {
-            Authorization: "Bearer " + ScriptApp.getOAuthToken(),
-            Range: "bytes=" + from + "-" + (to - 1),
-          },
-          muteHttpExceptions: true,
-        },
+        { Range: "bytes=" + from + "-" + (to - 1) },
       );
       var code = r.getResponseCode();
       if (DownloadsFiles.busyStatus(code)) {
@@ -227,12 +221,12 @@ var DownloadsService = (function () {
     if (job.zips.indexOf(fileId) === -1) {
       ApiError.fail("bad_part", "That part does not exist.");
     }
-    var size = DriveApp.getFileById(fileId).getSize();
+    var size = Drive.getFileById(fileId).getSize();
     var from = Math.max(0, parseInt(offset, DECIMAL_) || 0);
     var to = Math.min(size, from + DownloadsJobs.CHUNK_BYTES);
     var resp = readRange_(fileId, from, to);
     return {
-      data: Utilities.base64Encode(resp.getContent()),
+      data: Zip.base64Encode(resp.getContent()),
       size: size,
       next: to < size ? to : null,
     };
