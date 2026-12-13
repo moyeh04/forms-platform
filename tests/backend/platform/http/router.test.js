@@ -10,35 +10,13 @@ function boot() {
   return w;
 }
 
-test("Router: unknown actions and bad JSON return clean errors", () => {
+test("Router: returns clean errors on bad input and enforces guards before handlers", () => {
   const w = boot();
   assert.equal(w.api({ action: "nope" }).error.code, "unknown_action");
   const out = w.ctx.doPost({ postData: { contents: "{bad" } });
   assert.equal(JSON.parse(out.getContent()).error.code, "bad_json");
   assert.equal(w.api({ action: "getForm", slug: "missing" }).error.code, "form_not_found");
-});
 
-test("Router: a route that could open an action stops the load", () => {
-  const w = boot();
-  const { Router, Access } = w.ctx;
-  const handler = () => ({});
-  const guards = {};
-  const refused = (routes, message) =>
-    assert.throws(() => Router.create(routes, guards), { message });
-  refused([{ action: "a", handler }], "The route a names no valid access.");
-  refused([{ action: "a", access: "anyone", handler }], "The route a names no valid access.");
-  refused([{ action: "a", access: Access.PUBLIC }], "The route a has no handler.");
-  refused(
-    [
-      { action: "a", access: Access.PUBLIC, handler },
-      { action: "a", access: Access.ADMIN, handler },
-    ],
-    "The route a is listed twice.",
-  );
-});
-
-test("Router: link and admin checks run before the handler", () => {
-  const w = boot();
   const { Router, Access } = w.ctx;
   const calls = [];
   const router = Router.create(
@@ -69,4 +47,23 @@ test("Router: link and admin checks run before the handler", () => {
   assert.equal(router.reply({ action: "pin" }).error.code, "bad_pin");
   assert.deepEqual(calls, ["check"]);
   assert.deepEqual([...router.actions()], ["link", "pin"]);
+});
+
+test("Router: a route that could open an action stops the load", () => {
+  const w = boot();
+  const { Router, Access } = w.ctx;
+  const handler = () => ({});
+  const guards = {};
+  const refused = (routes, message) =>
+    assert.throws(() => Router.create(routes, guards), { message });
+  refused([{ action: "a", handler }], "The route a names no valid access.");
+  refused([{ action: "a", access: "anyone", handler }], "The route a names no valid access.");
+  refused([{ action: "a", access: Access.PUBLIC }], "The route a has no handler.");
+  refused(
+    [
+      { action: "a", access: Access.PUBLIC, handler },
+      { action: "a", access: Access.ADMIN, handler },
+    ],
+    "The route a is listed twice.",
+  );
 });

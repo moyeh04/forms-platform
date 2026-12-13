@@ -52,27 +52,26 @@ async function openWithKey(w, key) {
   return p;
 }
 
-test("Student: a key shows the progress above the answers", async () => {
-  const { w, key } = registered();
-  const p = await openWithKey(w, key);
-  const block = p.$(".progress-mine");
-  assert.ok(block, "the summary shows it");
-  assert.ok(block.textContent.includes("Your progress"));
-  assert.deepEqual(
-    p.$$(".progress-mine-list > li").map((li) => li.dataset.milestone),
-    ["m_a", "m_b"],
-  );
-  assert.ok(block.textContent.includes("Discussed"));
-  assert.ok(block.textContent.includes("Good work"));
-  assert.ok(!block.textContent.includes("Check the code"), "not the private");
-});
+test(
+  "Student: key shows progress and team note without private notes, or hides " + "when disabled",
+  async () => {
+    const { w, key } = registered(true);
+    const p = await openWithKey(w, key);
+    const block = p.$(".progress-mine");
+    assert.ok(block && block.textContent.includes("Your progress"));
+    assert.deepEqual(
+      p.$$(".progress-mine-list > li").map((li) => li.dataset.milestone),
+      ["m_a", "m_b"],
+    );
+    assert.ok(block.textContent.includes("Discussed") && block.textContent.includes("Good work"));
+    assert.equal(block.textContent.includes("Check the code"), false);
 
-test("Student: no progress block when teams do not see it", async () => {
-  const { w, key } = registered(false);
-  const p = await openWithKey(w, key);
-  assert.ok(p.text().includes("Your registration"));
-  assert.equal(p.$(".progress-mine"), null);
-});
+    const hidden = registered(false);
+    const hp = await openWithKey(hidden.w, hidden.key);
+    assert.ok(hp.text().includes("Your registration"));
+    assert.equal(hp.$(".progress-mine"), null);
+  },
+);
 
 test("Student: an ended key still shows the progress, read only", async () => {
   const { w, key } = registered();

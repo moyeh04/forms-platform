@@ -78,34 +78,27 @@ const plain = (sheet) => {
   sheet.frozenRows = 0;
 };
 
-test("Data tabs: the registry and a new form get the header, the widths and the row tints", () => {
-  const w = boot("team_registration");
-  const tinted = (cols) => ({
-    head: true,
-    frozen: 1,
-    bands: [[1000, cols, INK, "#FFFFFF", "#F8F1DE"]],
-  });
-  assert.deepEqual(looks(w.registry.getSheetByName("Forms"), 13), tinted(13));
-  assert.deepEqual(looks(w.registry.getSheetByName("Clients"), 13), tinted(13));
-  assert.deepEqual(looks(w.registry.getSheetByName("Lists"), 2), tinted(2));
-  const responses = w.sheet(w.form.sheetId, "Responses");
-  assert.deepEqual(looks(responses, 22), tinted(22));
-  assert.equal(responses.widths.get(8), 240, "the name column is wide");
-  assert.equal(responses.widths.get(20), 80, "the number column is narrow");
-  assert.deepEqual(
-    responses.rows()[0].slice(0, 3),
-    ["id", "ref", "created"],
-    "the header still holds the column names",
-  );
-});
-
 test(
-  "Data tabs: a sheet made before the look existed gets it on the next " +
-    "repaint, and no value changes",
+  "Data tabs: registry/new forms get headers, widths, and row tints, and " +
+    "legacy tabs dress cleanly on repaint",
   () => {
     const w = boot("whatsapp_registration", {
       matching: { enabled: true, step: "group" },
     });
+    const tinted = (cols) => ({
+      head: true,
+      frozen: 1,
+      bands: [[1000, cols, INK, "#FFFFFF", "#F8F1DE"]],
+    });
+    assert.deepEqual(looks(w.registry.getSheetByName("Forms"), 13), tinted(13));
+    assert.deepEqual(looks(w.registry.getSheetByName("Clients"), 13), tinted(13));
+    assert.deepEqual(looks(w.registry.getSheetByName("Lists"), 2), tinted(2));
+    const responses = w.sheet(w.form.sheetId, "Responses");
+    assert.deepEqual(looks(responses, 22), tinted(22));
+    assert.equal(responses.widths.get(8), 240);
+    assert.equal(responses.widths.get(20), 80);
+    assert.deepEqual(responses.rows()[0].slice(0, 3), ["id", "ref", "created"]);
+
     w.api({
       action: "submit",
       slug: w.form.slug,
@@ -118,13 +111,8 @@ test(
         section: "4C-TH1",
       },
     });
-    w.admin({
-      action: "admin.matching.import",
-      slug: w.form.slug,
-      text: "01012345678 Ahmed",
-    });
-    const responses = w.sheet(w.form.sheetId, "Responses"),
-      requests = w.sheet(w.form.sheetId, "Requests");
+    w.admin({ action: "admin.matching.import", slug: w.form.slug, text: "01012345678 Ahmed" });
+    const requests = w.sheet(w.form.sheetId, "Requests");
     w.runTriggers();
     plain(responses);
     plain(requests);
@@ -132,11 +120,7 @@ test(
 
     w.admin({ action: "admin.views.rebuild", slug: w.form.slug });
     assert.equal(looks(responses, 22).head, true);
-    assert.deepEqual(
-      looks(requests, 7),
-      { head: true, frozen: 1, bands: [[1000, 7, INK, "#FFFFFF", "#F8F1DE"]] },
-      "a tab only some forms have is dressed too",
-    );
+    assert.deepEqual(looks(requests, 7), tinted(7));
     assert.equal(
       JSON.stringify([responses.rows(), requests.rows(), [...responses.formats]]),
       before,

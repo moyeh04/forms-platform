@@ -90,7 +90,8 @@ function boot(patch = {}) {
 }
 
 test(
-  "Key booking: the setting needs a form that " + "issues keys, and only a reservation takes it",
+  "Key booking: validates source settings, exposes minimal public metadata, " +
+    "and previews team without PII",
   () => {
     const w = boot();
     assert.deepEqual(
@@ -113,78 +114,34 @@ test(
       }).error.code,
       "bad_key_booking",
     );
-    assert.equal(w.update({ keyBooking: { enabled: false } }).ok, true);
-    assert.equal(w.api({ action: "getForm", slug: w.form.slug }).form.keyBooking, undefined);
-  },
-);
 
-test("Key booking: the public form names the registration form and nothing else about it", () => {
-  const w = boot();
-  const pub = w.api({ action: "getForm", slug: w.form.slug }).form;
-  assert.deepEqual(pub.keyBooking, { title: "Database Teams" });
-});
+    const pub = w.api({ action: "getForm", slug: w.form.slug }).form;
+    assert.deepEqual(pub.keyBooking, { title: "Database Teams" });
 
-test(
-  "Key booking: a key shows the team to confirm, with the names of its " +
-    "teammates and no contact details",
-  () => {
-    const w = boot();
-    const res = w.api({
-      action: "bookingTeam",
-      slug: w.form.slug,
-      key: w.keyA,
-    });
-    assert.deepEqual(res.team, {
-      ref: res.team.ref,
+    const preview = w.api({ action: "bookingTeam", slug: w.form.slug, key: w.keyA });
+    assert.deepEqual(preview.team, {
+      ref: preview.team.ref,
       leader: "أحمد محمد محمود علي",
       code: "4230001",
       title: "Library System",
       size: 2,
       teammates: ["سارة خالد حسن علي"],
     });
-    assert.equal(res.booked, false);
-    assert.equal(JSON.stringify(res).includes("0101"), false);
-    assert.equal(JSON.stringify(res).includes("example.com"), false);
+    assert.equal(preview.booked, false);
+    assert.equal(JSON.stringify(preview).includes("0101"), false);
+    assert.equal(JSON.stringify(preview).includes("example.com"), false);
     assert.equal(
       w.api({ action: "bookingTeam", slug: w.form.slug, key: "00000" }).error.code,
       "bad_key",
     );
+
+    assert.equal(w.update({ keyBooking: { enabled: false } }).ok, true);
+    assert.equal(w.api({ action: "getForm", slug: w.form.slug }).form.keyBooking, undefined);
   },
 );
 
-test("Key booking: the booking carries the registration answers and only the slot is sent", () => {
-  const w = boot();
-  const res = w.book(w.keyA, slot(0));
-  assert.equal(res.ok, true);
-  const row = w.rows()[0];
-  assert.equal(row.data.leader_name, "أحمد محمد محمود علي");
-  assert.equal(row.data.leader_code, "4230001");
-  assert.equal(row.data.title, "Library System");
-  assert.equal(row.data.section, "4C-TH2");
-  assert.deepEqual(row.data.slot, slot(0));
-  assert.equal(row.data._source.form, w.teams.id);
-  assert.equal(row.slot, "sunday|12:30 - 12:50");
-  assert.deepEqual(
-    row.data.members || [],
-    [],
-    "teammates stay out while the form does not ask for them",
-  );
-});
-
-test("Key booking: teammates are copied when the reservation asks for them", () => {
-  const w = boot();
-  const form = w.admin({ action: "admin.forms.get", id: w.form.id }).form;
-  form.fields.find((f) => f.role === "members").enabled = true;
-  w.update({ fields: form.fields });
-  assert.equal(w.book(w.keyA, slot(0)).ok, true);
-  assert.deepEqual(
-    w.rows()[0].data.members.map((m) => m.code),
-    ["4230501"],
-  );
-});
-
 test(
-  "Key booking: answers typed by hand are ignored, " + "a wrong key and a bad slot are refused",
+  "Key booking: copies registration data and optional teammates while " + "ignoring forged input",
   () => {
     const w = boot();
     const forged = w.api({
@@ -198,7 +155,19 @@ test(
       },
     });
     assert.equal(forged.ok, true);
-    assert.equal(w.rows()[0].data.leader_code, "4230001");
+    const row = w.rows()[0];
+    assert.equal(row.data.leader_name, "أحمد محمد محمود علي");
+    assert.equal(row.data.leader_code, "4230001");
+    assert.equal(row.data.title, "Library System");
+    assert.equal(row.data.section, "4C-TH2");
+    assert.deepEqual(row.data.slot, slot(0));
+    assert.equal(row.data._source.form, w.teams.id);
+    assert.equal(row.slot, "sunday|12:30 - 12:50");
+    assert.deepEqual(
+      row.data.members || [],
+      [],
+      "teammates stay out while the form does not ask for them",
+    );
     assert.equal(
       w.api({ action: "submit", slug: w.form.slug, data: { slot: slot(1) } }).error.code,
       "bad_key",
@@ -206,30 +175,41 @@ test(
     assert.equal(w.book("00000", slot(1)).error.code, "bad_key");
     assert.equal(w.book(w.keyB, { day: "sunday", time: "9:00 - 9:10" }).error.code, "invalid");
     assert.equal(w.book(w.keyB, slot(0)).error.code, "slot_taken");
+
+    // Enabling teammates copies member rows on new bookings.
+    const form = w.admin({ action: "admin.forms.get", id: w.form.id }).form;
+    form.fields.find((f) => f.role === "members").enabled = true;
+    w.update({ fields: form.fields });
+    assert.equal(w.book(w.keyB, slot(1)).ok, true);
+    const rowB = w.rows().find((r) => r.code === "4230002");
+    assert.deepEqual(
+      rowB.data.members.map((m) => m.code),
+      ["4230502"],
+    );
   },
 );
 
-test("Key booking: one booking per team, opened and cancelled by the same key", () => {
-  const w = boot();
-  const first = w.book(w.keyA, slot(0));
-  assert.equal(first.key, w.keyA, "the booking answers to the registration key");
-  assert.equal(w.book(w.keyA, slot(1)).error.code, "already_booked");
-  assert.equal(w.api({ action: "bookingTeam", slug: w.form.slug, key: w.keyA }).booked, true);
-  assert.equal(
-    w.api({ action: "lookup", slug: w.form.slug, key: w.keyA }).submission.data.title,
-    "Library System",
-  );
-  assert.equal(w.api({ action: "remove", slug: w.form.slug, key: w.keyA }).removed, true);
-  assert.equal(w.book(w.keyA, slot(1)).ok, true, "a cancelled team can book again");
-});
-
 test(
-  "Key booking: with editing on, a booking can " + "move to another slot and nothing else changes",
+  "Key booking: enforces one booking per team, slot-only moves, " +
+    "cancel/rebook, and permission flags",
   () => {
-    const w = boot({
-      editKey: { enabled: true, days: 7, allowEdit: true, allowDelete: true },
-    });
-    assert.equal(w.book(w.keyA, slot(0)).ok, true);
+    const w = boot();
+    const first = w.book(w.keyA, slot(0));
+    assert.equal(first.key, w.keyA, "the booking answers to the registration key");
+    assert.equal(w.book(w.keyA, slot(1)).error.code, "already_booked");
+
+    const teamA = w.api({ action: "bookingTeam", slug: w.form.slug, key: w.keyA });
+    assert.deepEqual([teamA.booked, teamA.slot.time, teamA.canMove], [true, slot(0).time, true]);
+    assert.equal(
+      w.api({ action: "bookingTeam", slug: w.form.slug, key: w.keyB }).slot,
+      undefined,
+      "a team with no booking has no time",
+    );
+    const looked = w.api({ action: "lookup", slug: w.form.slug, key: w.keyA });
+    assert.equal(looked.submission.data.title, "Library System");
+    assert.equal(looked.slotOnly, true);
+
+    // Moving changes only the slot and ignores forged team fields.
     const before = w.rows()[0];
     const moved = w.api({
       action: "update",
@@ -260,84 +240,52 @@ test(
       }).error.code,
       "invalid",
     );
-    assert.equal(w.book(w.keyB, slot(1)).error.code, "slot_taken", "the slot it moved to is taken");
-    assert.equal(w.book(w.keyB, slot(0)).ok, true, "and the slot it left is free");
-  },
-);
+    assert.equal(w.book(w.keyB, slot(1)).error.code, "slot_taken", "moved-to slot is taken");
+    assert.equal(w.book(w.keyB, slot(0)).ok, true, "vacated slot is free");
 
-test(
-  "Key booking: a team that may cancel its booking may move it, and " +
-    "the key that finds the team says its time",
-  () => {
-    const w = boot();
-    assert.equal(w.book(w.keyA, slot(0)).ok, true);
-    const team = w.api({
-      action: "bookingTeam",
-      slug: w.form.slug,
-      key: w.keyA,
-    });
-    assert.deepEqual([team.booked, team.slot.time, team.canMove], [true, slot(0).time, true]);
-    assert.equal(
-      w.api({ action: "bookingTeam", slug: w.form.slug, key: w.keyB }).slot,
-      undefined,
-      "a team with no booking has no time",
-    );
-    assert.equal(w.api({ action: "lookup", slug: w.form.slug, key: w.keyA }).slotOnly, true);
-    assert.equal(
-      w.api({
-        action: "update",
-        slug: w.form.slug,
-        key: w.keyA,
-        data: { slot: slot(1) },
-      }).ok,
-      true,
-    );
-    assert.equal(w.rows()[0].data.slot.time, slot(1).time);
-
-    w.update({
-      editKey: { enabled: true, days: 7, allowEdit: false, allowDelete: false },
-    });
+    // Disabling both edit and delete locks moves; cancelling frees the team to rebook.
+    w.update({ editKey: { enabled: true, days: 7, allowEdit: false, allowDelete: false } });
     assert.equal(w.api({ action: "bookingTeam", slug: w.form.slug, key: w.keyA }).canMove, false);
     assert.equal(
-      w.api({
-        action: "update",
-        slug: w.form.slug,
-        key: w.keyA,
-        data: { slot: slot(0) },
-      }).error.code,
+      w.api({ action: "update", slug: w.form.slug, key: w.keyA, data: { slot: slot(0) } }).error
+        .code,
       "edit_disabled",
+    );
+    w.update({ editKey: { enabled: true, days: 7, allowEdit: true, allowDelete: true } });
+    assert.equal(w.api({ action: "remove", slug: w.form.slug, key: w.keyA }).removed, true);
+    assert.equal(w.book(w.keyA, slot(1)).ok, true, "a cancelled team can book again");
+  },
+);
+
+test(
+  "Key booking: expired editing keys still book, and switching keyBooking off " +
+    "restores manual mode",
+  () => {
+    const w = boot();
+    w.advanceDays(9);
+    assert.equal(
+      w.api({ action: "lookup", slug: w.teams.slug, key: w.keyA }).error.code,
+      "key_expired",
+    );
+    assert.equal(w.book(w.keyA, slot(0)).ok, true);
+
+    w.update({ keyBooking: { enabled: false } });
+    assert.equal(w.book(w.keyB, slot(1)).error.code, "invalid");
+    assert.equal(
+      w.api({ action: "bookingTeam", slug: w.form.slug, key: w.keyB }).error.code,
+      "key_booking_off",
     );
   },
 );
 
-test("Key booking: a key that expired for editing still books", () => {
-  const w = boot();
-  w.advanceDays(9);
-  assert.equal(
-    w.api({ action: "lookup", slug: w.teams.slug, key: w.keyA }).error.code,
-    "key_expired",
-  );
-  assert.equal(w.book(w.keyA, slot(0)).ok, true);
-});
-
-test("Key booking: switched off, the form is filled in by hand again", () => {
-  const w = boot();
-  w.update({ keyBooking: { enabled: false } });
-  assert.equal(w.book(w.keyA, slot(0)).error.code, "invalid");
-  assert.equal(
-    w.api({ action: "bookingTeam", slug: w.form.slug, key: w.keyA }).error.code,
-    "key_booking_off",
-  );
-});
-
 test(
-  "Booking series: the first booking is made for a form, and each next " +
-    "one is the last one a week later",
+  "Booking series: advances timetable week-by-week, jumps past weeks, and " +
+    "preserves 24h/cutoff",
   () => {
     const w = boot();
     const next = (extra = {}) =>
       w.admin({ action: "admin.bookings.next", source: w.teams.id, ...extra });
-    const dated = {
+    w.update({
       status: "open",
       slots: {
         days: [
@@ -354,8 +302,7 @@ test(
         ],
         capacity: 2,
       },
-    };
-    w.update(dated);
+    });
     assert.equal(w.book(w.keyA, { day: "sunday-14-nov", time: "12:30 - 12:50" }).ok, true);
 
     const second = next();
@@ -388,21 +335,15 @@ test(
     });
     assert.equal(next().form.title, "Discussion - Week 3", "the number in the title goes up");
     assert.equal(next({ title: "Final discussion" }).form.title, "Final discussion");
-
     assert.equal(
       next({ source: w.form.id }).error.code,
       "bad_key_booking",
       "a reservation has no keys of its own to book with",
     );
-  },
-);
 
-test(
-  "Booking series: an older timetable jumps forward to upcoming weeks " +
-    "and keeps 24h format, cutoff, and custom hours",
-  () => {
-    const w = boot();
-    w.update({
+    // Older 24h overnight timetable jumps forward to upcoming weeks while preserving config.
+    const w2 = boot();
+    w2.update({
       status: "open",
       slots: {
         format: "24h",
@@ -420,15 +361,15 @@ test(
         capacity: 2,
       },
     });
-    w.setNow("2027-12-01T10:00:00Z");
-    const next = w.admin({ action: "admin.bookings.next", source: w.teams.id });
-    assert.equal(next.ok, true);
-    assert.equal(next.form.slots.format, "24h");
-    assert.equal(next.form.slots.dayCutoff, 2);
-    assert.equal(next.form.slots.days[0].date, "2027-12-05", "jumped 3 weeks to next Sunday");
-    assert.equal(next.form.slots.days[0].label, "Week 4 - Sunday");
-    assert.deepEqual(next.form.slots.days[0].overnightTimes, ["00:00 - 00:30"]);
-    assert.deepEqual(next.form.slots.days[0].hours, {
+    w2.setNow("2027-12-01T10:00:00Z");
+    const jumped = w2.admin({ action: "admin.bookings.next", source: w2.teams.id });
+    assert.equal(jumped.ok, true);
+    assert.equal(jumped.form.slots.format, "24h");
+    assert.equal(jumped.form.slots.dayCutoff, 2);
+    assert.equal(jumped.form.slots.days[0].date, "2027-12-05", "jumped 3 weeks to next Sunday");
+    assert.equal(jumped.form.slots.days[0].label, "Week 4 - Sunday");
+    assert.deepEqual(jumped.form.slots.days[0].overnightTimes, ["00:00 - 00:30"]);
+    assert.deepEqual(jumped.form.slots.days[0].hours, {
       start: "22:00",
       end: "01:00",
       length: 30,

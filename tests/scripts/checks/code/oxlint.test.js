@@ -7,29 +7,25 @@ const oxlint = require("../../../../scripts/checks/code/check-oxlint.js");
 
 const CONFIG = { oxlint: { include: ["src/"], extensions: [".js"] }, run: { staged: true } };
 
-/** Writes a small repository with its own .oxlintrc.json and returns its root. */
-function repo(files) {
-  const root = fs.mkdtempSync(path.join(os.tmpdir(), "check-oxlint-"));
-  const settings = { categories: { correctness: "error" }, rules: { "no-debugger": "error" } };
-  fs.writeFileSync(path.join(root, ".oxlintrc.json"), JSON.stringify(settings));
-  for (const [file, text] of Object.entries(files)) {
-    fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
-    fs.writeFileSync(path.join(root, file), text);
-  }
-  return root;
-}
-
-test("Oxlint check: a clean file has no findings", () => {
-  const root = repo({ "src/ok.js": "module.exports = { a: 1 };\n" });
-  assert.deepEqual(oxlint.check(root, ["src/ok.js"], CONFIG), []);
-});
-
-test("Oxlint check: a lint rule becomes a finding with its line", () => {
-  const root = repo({
-    "src/lint.js": "const a = 1;\ndebugger;\nmodule.exports = a;\n",
-    "other/skip.js": "debugger;\n",
-  });
-  const files = ["src/lint.js", "other/skip.js"];
-  const found = oxlint.check(root, files, CONFIG).map((f) => `${f.file}:${f.line} ${f.rule}`);
-  assert.deepEqual(found, ["src/lint.js:2 oxlint/eslint/no-debugger"]);
-});
+test(
+  "Oxlint check: passes clean files, ignores out-of-scope files, and reports " + "lint errors",
+  (t) => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "check-oxlint-"));
+    t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+    const settings = { categories: { correctness: "error" }, rules: { "no-debugger": "error" } };
+    fs.writeFileSync(path.join(root, ".oxlintrc.json"), JSON.stringify(settings));
+    const files = {
+      "src/ok.js": "module.exports = { a: 1 };\n",
+      "src/lint.js": "const a = 1;\ndebugger;\nmodule.exports = a;\n",
+      "other/skip.js": "debugger;\n",
+    };
+    for (const [file, text] of Object.entries(files)) {
+      fs.mkdirSync(path.dirname(path.join(root, file)), { recursive: true });
+      fs.writeFileSync(path.join(root, file), text);
+    }
+    const found = oxlint
+      .check(root, Object.keys(files), CONFIG)
+      .map((f) => `${f.file}:${f.line} ${f.rule}`);
+    assert.deepEqual(found, ["src/lint.js:2 oxlint/eslint/no-debugger"]);
+  },
+);

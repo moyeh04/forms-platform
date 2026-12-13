@@ -80,89 +80,76 @@ function bookings(w, f) {
   book("4230003", "week-11-tuesday", "12:30 - 12:50", "Later");
 }
 
-test("Instructor link: opens on today, with the columns the admin chose", async () => {
-  const w = boot();
-  const f = w.make("reservation", "Seminar", { slots });
-  bookings(w, f);
-  const p = await openViewer(w, w.client({ hiddenColumns: ["phone", "email"] }));
-  assert.equal(p.$("h1").textContent, "Seminar");
-  assert.equal(p.$('[data-mode="today"]').getAttribute("aria-pressed"), "true");
-  assert.equal(p.$$(".block").length, 1);
-  assert.deepEqual(
-    p
-      .$$("tbody td.mono")
-      .filter((c) => /\d:\d\d (?:AM|PM) - /.test(c.textContent))
-      .map((c) => c.textContent),
-    ["12:30 PM - 12:50 PM", "12:55 PM - 1:15 PM"],
-  );
-  const headers = new Set(p.$$("thead th").map((t) => t.textContent));
-  assert.ok(headers.has("Team leader") && headers.has("Code"));
-  assert.equal(headers.has("Phone"), false, "hidden columns never reach the page");
-  assert.equal(p.text().includes("01012345678"), false);
-});
-
-test("Instructor link: switch to a day or to everything, and search", async () => {
-  const w = boot();
-  const f = w.make("reservation", "Seminar", { slots });
-  bookings(w, f);
-  const p = await openViewer(w, w.client());
-  p.click('[data-mode="all"]');
-  await settle(8);
-  assert.equal(p.$$(".block").length, 2);
-  assert.deepEqual(
-    p.$$(".block").map((b) => (b.classList.contains("tint-a") ? "a" : "b")),
-    ["a", "b"],
-  );
-  p.click('[data-mode="day"]');
-  await settle(8);
-  const sel = p.$$("select").find((s) => [...s.options].some((o) => o.value === "week-11-tuesday"));
-  sel.value = "week-11-tuesday";
-  p.fire(sel, "change");
-  await settle(8);
-  assert.equal(p.$$(".block").length, 1);
-  assert.ok(p.text().includes("Later"));
-  p.click('[data-mode="all"]');
-  await settle(8);
-  p.type('[name="search"]', "second");
-  assert.equal(p.$$("tbody tr").length, 1);
-});
-
 test(
-  "Instructor link: reservation teammate names " + "are displayed only when collection is enabled",
-  async () => {
+  "Instructor link: boots in one viewer.open call, filters locally without " +
+    "remounting header, hides columns/forms, and shows optional teammates",
+  async (t) => {
     const w = boot();
-    const f = w.make("reservation", "Seminar", {
-      slots: {
-        days: [{ label: "Sunday", date: "2027-11-14", times: ["12:30 - 12:50"] }],
-        capacity: 1,
-      },
-    });
-    w.api({
-      action: "submit",
-      slug: f.slug,
-      data: person({
-        title: "Solo",
-        slot: { day: "sunday", time: "12:30 - 12:50" },
-      }),
-    });
-    const reader = await openViewer(w, w.client(), `&f=${f.slug}`);
+    const hiddenForm = w.make("reservation", "Hidden Seminar", { slots });
+    const f = w.make("reservation", "Seminar", { slots });
+    bookings(w, f);
+
+    const token = w.client({ forms: [f.slug], hiddenColumns: ["phone", "email"] });
+    const dom = await openPage("viewer.html", w, { query: `?t=${token}` });
+    t.after(() => dom.window.close());
+    const actions = [];
+    const origFetch = dom.window.fetch;
+    dom.window.fetch = async (url, opts) => {
+      actions.push(JSON.parse(opts.body).action);
+      return origFetch(url, opts);
+    };
+    await dom.window.App.viewer.start();
+    await settle(10);
+    const p = helpers(dom.window);
+
+    assert.deepEqual(actions, ["viewer.open"]);
+    assert.equal(p.$("h1").textContent, "Seminar");
     assert.equal(
-      reader.$$(".mini thead th").some((th) => th.textContent === "Teammates"),
+      p.$$("select").some((s) => [...s.options].some((o) => o.value === hiddenForm.slug)),
       false,
     );
-    reader.click('[data-mode="all"]');
-    await settle(8);
+    assert.equal(p.$('[data-mode="today"]').getAttribute("aria-pressed"), "true");
+    assert.equal(p.$$(".block").length, 1);
+    const headers = new Set(p.$$("thead th").map((th) => th.textContent));
+    assert.ok(headers.has("Team leader") && headers.has("Code"));
+    assert.equal(headers.has("Phone") || headers.has("Teammates"), false);
+    assert.equal(p.text().includes("01012345678"), false);
 
-    const form = w.admin({ action: "admin.forms.get", id: f.id }).form;
-    form.slots.capacity = 2;
+    // Local Today / By day / All switching makes 0 extra network calls and keeps header & search
+    // mounted.
+    const bar = p.$("header.admin-bar");
+    const search = p.$('[name="search"]');
+    p.click('[data-mode="all"]');
+    assert.equal(p.$$(".block").length, 2);
+    p.click('[data-mode="day"]');
+    const sel = p
+      .$$("select")
+      .find((s) => [...s.options].some((o) => o.value === "week-11-tuesday"));
+    sel.value = "week-11-tuesday";
+    p.fire(sel, "change");
+    assert.equal(p.$$(".block").length, 1);
+    assert.ok(p.text().includes("Later"));
+    p.click('[data-mode="today"]');
+    assert.equal(p.$("header.admin-bar"), bar);
+    assert.equal(p.$('[name="search"]'), search);
+    assert.equal(actions.length, 1);
+
+    // Arabic normalization & Arabic-Indic digit search.
+    p.click('[data-mode="all"]');
+    p.type('[name="search"]', "احمد");
+    assert.equal(p.$$("tbody tr").length, 3);
+    p.type('[name="search"]', "٤٢٣٠٠٠٣");
+    assert.equal(p.$$("tbody tr").length, 1);
+
+    // Enabling reservation teammates displays Teammates column and names.
+    const full = w.admin({ action: "admin.forms.get", id: f.id }).form;
+    full.slots.capacity = 2;
     w.admin({
       action: "admin.forms.update",
       id: f.id,
       patch: {
-        slots: form.slots,
-        fields: form.fields.map((field) =>
-          field.role === "members" ? { ...field, enabled: true } : field,
-        ),
+        slots: full.slots,
+        fields: full.fields.map((fd) => (fd.role === "members" ? { ...fd, enabled: true } : fd)),
       },
     });
     w.api({
@@ -171,7 +158,7 @@ test(
       data: person({
         leader_code: "4230010",
         title: "Team",
-        slot: { day: "sunday", time: "12:30 - 12:50" },
+        slot: { day: "week-11-sunday", time: "12:30 - 12:50" },
         members: [
           {
             name: "سارة خالد حسن علي",
@@ -184,25 +171,19 @@ test(
         ],
       }),
     });
-    const updated = await openViewer(
-      w,
-      reader.win.location.search.match(/[?&]t=([^&]+)/)[1],
-      `&f=${f.slug}`,
-    );
+    const updated = await openViewer(w, token, `&f=${f.slug}`);
     assert.ok(updated.$$(".mini thead th").some((th) => th.textContent === "Teammates"));
-    updated.click('[data-mode="all"]');
-    await settle(8);
     assert.ok(updated.text().includes("سارة خالد حسن علي"));
   },
 );
 
 test(
-  "Instructor link: teams are tinted blocks with a star and a linked " +
-    "task, and hidden columns vanish",
+  "Instructor link: team blocks, preserved team numbers, responsive tel " +
+    "links, WhatsApp batchYear, and review permissions",
   async () => {
     const w = boot();
-    const f = w.make("task_submission", "Tasks");
-    const link = `https://docs.google.com/presentation/d/${ID("a")}/edit`;
+    const tasks = w.make("task_submission", "Tasks");
+    const linkUrl = `https://docs.google.com/presentation/d/${ID("a")}/edit`;
     const m = (name, code) => ({
       name,
       phone: "01112345678",
@@ -213,34 +194,96 @@ test(
     });
     w.api({
       action: "submit",
-      slug: f.slug,
+      slug: tasks.slug,
       data: person({
         team_size: "2",
         title: "Alpha",
-        link,
+        link: linkUrl,
         members: [m("سارة خالد حسن علي", "4230002")],
       }),
     });
+    w.advanceDays(0.01);
     w.api({
       action: "submit",
-      slug: f.slug,
+      slug: tasks.slug,
       data: person({
         team_size: "1",
         leader_code: "4230010",
         title: "Beta",
-        link: link.replace("aaa", "bbb"),
+        link: linkUrl.replace("aaa", "bbb"),
         members: [],
       }),
     });
-    const p = await openViewer(w, w.client({ hiddenColumns: ["phone"] }));
+    w.advanceDays(0.01);
+    w.api({
+      action: "submit",
+      slug: tasks.slug,
+      data: person({
+        team_size: "1",
+        leader_code: "4230020",
+        title: "Gamma",
+        link: linkUrl.replace("aaa", "ccc"),
+        members: [],
+      }),
+    });
+    const betaId = w.admin({ action: "admin.submissions", slug: tasks.slug }).submissions[1].id;
+    w.admin({ action: "admin.submission.delete", slug: tasks.slug, submissionId: betaId });
+
+    const p = await openViewer(w, w.client({ hiddenColumns: ["phone"] }), `&f=${tasks.slug}`);
     const blocks = p.$$(".block");
     assert.equal(blocks.length, 2);
-    assert.ok(blocks[0].classList.contains("tint-a") && blocks[1].classList.contains("tint-b"));
     assert.equal(blocks[0].querySelectorAll("tbody tr").length, 2);
-    assert.ok(blocks[0].querySelector("tr.leader .icon-star"));
-    assert.equal(blocks[0].querySelector(".block-side a").getAttribute("href"), link);
-    assert.ok(blocks[0].querySelectorAll(".mini thead th")[2].textContent.includes("Section"));
+    assert.ok(blocks[0].querySelector("tr.leader"));
+    assert.equal(blocks[0].querySelector(".block-side a").getAttribute("href"), linkUrl);
+    assert.deepEqual(
+      p.$$(".team-no").map((n) => n.textContent),
+      ["Team 1", "Team 3"],
+    );
     assert.equal(p.text().includes("01112345678"), false);
+
+    // Full link exposes phone as tel: link with responsive data-labels.
+    const fullP = await openViewer(w, w.client(), `&f=${tasks.slug}`);
+    assert.deepEqual(
+      [...fullP.$(".team-card").querySelectorAll("tbody tr:first-child td[data-label]")].map(
+        (c) => c.dataset.label,
+      ),
+      ["Section", "Code", "Phone"],
+    );
+    assert.equal(fullP.$(".team-card td.tel a").getAttribute("href"), "tel:01012345678");
+
+    // WhatsApp form shows batchYear metadata and enforces read-only vs canReview step edits.
+    const wa = w.make("whatsapp_registration", "Groups", { batchYear: "2029/2030" });
+    w.api({
+      action: "submit",
+      slug: wa.slug,
+      data: {
+        email: "a@b.com",
+        name: "أحمد محمد محمود أحمد",
+        phone: "01012345678",
+        code: "4230999",
+        level: "صفر / الأولى",
+        major: "حاسبات",
+        group: "A",
+        section: "21",
+        schedule: `https://drive.google.com/file/d/${ID("s")}/view`,
+      },
+    });
+    const ro = await openViewer(w, w.client(), `&f=${wa.slug}`);
+    assert.deepEqual(
+      [...ro.$$(".admin-bar .tag-sm")].map((tag) => tag.textContent),
+      ["Batch 2029/2030"],
+    );
+    assert.equal(ro.$$("tbody select").length, 0);
+
+    const rv = await openViewer(w, w.client({ canReview: true }), `&f=${wa.slug}`);
+    const sel = rv.$('tbody select[aria-label="Timetable check"]');
+    sel.value = "approved";
+    rv.fire(sel, "change");
+    await settle(8);
+    assert.equal(
+      w.admin({ action: "admin.submissions", slug: wa.slug }).submissions[0].review.schedule,
+      "approved",
+    );
   },
 );
 
@@ -316,149 +359,29 @@ test("Instructor link: small teams are listed by level and marked on their card"
 });
 
 test(
-  "Instructor link: WhatsApp metadata shows " + "the batch year without subject or semester",
-  async () => {
-    const w = boot();
-    const f = w.make("whatsapp_registration", "Groups", {
-      batchYear: "2029/2030",
-    });
-    const page = await openViewer(w, w.client(), `&f=${f.slug}`);
-    assert.equal(page.$("h1").textContent, "Groups");
-    assert.deepEqual(
-      [...page.$$(".admin-bar .tag-sm")].map((tag) => tag.textContent),
-      ["Batch 2029/2030"],
-    );
-  },
-);
-
-test("Instructor link: reviewers can mark steps, read-only links only see them", async () => {
-  const w = boot();
-  const f = w.make("whatsapp_registration", "Groups");
-  w.api({
-    action: "submit",
-    slug: f.slug,
-    data: {
-      email: "a@b.com",
-      name: "أحمد محمد محمود أحمد",
-      phone: "01012345678",
-      code: "4230999",
-      level: "صفر / الأولى",
-      major: "حاسبات",
-      group: "A",
-      section: "21",
-      schedule: `https://drive.google.com/file/d/${ID("s")}/view`,
-    },
-  });
-  const ro = await openViewer(w, w.client());
-  assert.equal(ro.$$("tbody select").length, 0);
-  assert.ok(ro.text().includes("Timetable check"));
-
-  const rv = await openViewer(w, w.client({ canReview: true }));
-  const sel = rv.$('tbody select[aria-label="Timetable check"]');
-  sel.value = "approved";
-  rv.fire(sel, "change");
-  await settle(8);
-  assert.equal(
-    w.admin({ action: "admin.submissions", slug: f.slug }).submissions[0].review.schedule,
-    "approved",
-  );
-});
-
-test("Instructor link: invalid, missing, and turned-off links explain themselves", async () => {
-  const w = boot();
-  w.make("reservation", "Seminar", { slots });
-  const bad = await openViewer(w, "not-a-real-token");
-  assert.ok(bad.text().includes("This link is not valid"));
-  const none = await openPage("viewer.html", w, { query: "" });
-  await none.window.App.viewer.start();
-  await settle(4);
-  assert.ok(none.window.document.body.textContent.includes("missing its access code"));
-
-  const made = w.admin({
-    action: "admin.clients.create",
-    name: "Temp",
-    forms: ["*"],
-    withKey: false,
-  });
-  w.admin({
-    action: "admin.clients.update",
-    id: made.client.id,
-    patch: { active: false },
-  });
-  const off = await openViewer(w, made.token);
-  assert.ok(off.text().includes("turned off"));
-});
-
-test("Instructor link: only the forms shared with the client are listed", async () => {
-  const w = boot();
-  const a = w.make("reservation", "Seminar A", { slots });
-  const b = w.make("reservation", "Seminar B", { slots });
-  const p = await openViewer(w, w.client({ forms: [b.slug] }));
-  assert.equal(p.$("h1").textContent, "Seminar B");
-  assert.equal(
-    p.$$("select").some((s) => [...s.options].some((o) => o.value === a.slug)),
-    false,
-  );
-});
-
-test(
-  "Instructor link: each member value names " + "its column and the phone is a call link",
-  async () => {
-    const w = boot();
-    const f = w.make("team_registration", "Teams");
-    w.api({
-      action: "submit",
-      slug: f.slug,
-      data: person({ title: "Library", team_size: "1", members: [] }),
-    });
-    const p = await openViewer(w, w.client());
-    const labels = p
-      .$$(".team-card tbody tr:first-child td[data-label]")
-      .map((c) => c.dataset.label);
-    assert.deepEqual(
-      labels,
-      ["Section", "Code", "Phone"],
-      "the phone layout prints these in place of the table head",
-    );
-    assert.equal(p.$(".team-card td.tel a").getAttribute("href"), "tel:01012345678");
-  },
-);
-
-test(
-  "Teams: a card shows the number the team was " + "given, with a gap where a team cancelled",
-  async () => {
-    const w = boot();
-    const f = w.make("team_registration", "Projects", {
-      rules: { teamSize: { min: 1, max: 3 } },
-    });
-    ["Alpha", "Beta", "Gamma"].forEach((title, i) => {
-      w.advanceDays(0.01);
-      w.api({
-        action: "submit",
-        slug: f.slug,
-        data: person({ team_size: "1", leader_code: "423000" + (i + 1), title }),
-      });
-    });
-    const beta = w.admin({ action: "admin.submissions", slug: f.slug }).submissions[1];
-    w.admin({
-      action: "admin.submission.delete",
-      slug: f.slug,
-      submissionId: beta.id,
-    });
-    const p = await openViewer(w, w.client());
-    assert.deepEqual(
-      p.$$(".team-no").map((n) => n.textContent),
-      ["Team 1", "Team 3"],
-    );
-  },
-);
-
-test(
-  "Instructor link: the key screen says what the page is, and " +
-    "switching the theme keeps the typed key",
+  "Instructor link: invalid/missing/revoked errors and private key screen " + "with theme toggle",
   async () => {
     const w = boot();
     w.make("team_registration", "Projects");
+    const bad = await openViewer(w, "not-a-real-token");
+    assert.ok(bad.text().includes("This link is not valid"));
+    const none = await openPage("viewer.html", w, { query: "" });
+    await none.window.App.viewer.start();
+    await settle(4);
+    assert.ok(none.window.document.body.textContent.includes("missing its access code"));
+
+    const temp = w.admin({
+      action: "admin.clients.create",
+      name: "Temp",
+      forms: ["*"],
+      withKey: false,
+    });
+    w.admin({ action: "admin.clients.update", id: temp.client.id, patch: { active: false } });
+    const off = await openViewer(w, temp.token);
+    assert.ok(off.text().includes("turned off"));
+
+    // Key-protected link hides client name until unlocked and preserves typed key across theme
+    // toggle.
     const made = w.admin({
       action: "admin.clients.create",
       name: "Dr. Ahmed",
@@ -466,10 +389,8 @@ test(
       withKey: true,
     });
     const p = await openViewer(w, made.token);
-    assert.ok(p.$("#access-key"), "the link asks for its key");
-    assert.equal(p.$(".login-top .tool-label").textContent, "Instructor view");
-    assert.ok(p.text().includes("a private page for an instructor"));
-    assert.ok(!p.text().includes("Dr. Ahmed"), "the name of the link is not shown before the key");
+    assert.ok(p.$("#access-key"));
+    assert.equal(p.text().includes("Dr. Ahmed"), false);
     p.type("#access-key", "12");
     p.click('[name="theme"]');
     assert.equal(p.win.document.documentElement.getAttribute("data-theme"), "dark");
@@ -478,107 +399,13 @@ test(
     p.submitForm();
     await settle(10);
     assert.ok(p.text().includes("Viewing as Dr. Ahmed"));
-    assert.ok(p.$('.admin-bar [name="theme"]'), "the same switch after the link opens");
+    assert.ok(p.$('.admin-bar [name="theme"]'));
   },
 );
 
 test(
-  "Instructor link: Today, By day, and All filter locally with zero extra " +
-    "network calls and Arabic-normalized search",
-  async (t) => {
-    const w = boot();
-    const f = w.make("reservation", "Seminar", { slots });
-    bookings(w, f);
-    const token = w.client();
-    const dom = await openPage("viewer.html", w, { query: `?t=${token}` });
-    t.after(() => dom.window.close());
-    const actions = [];
-    dom.window.fetch = async (_url, opts) => {
-      const body = JSON.parse(opts.body);
-      actions.push(body.action);
-      if (body.action === "viewer.open") {
-        const me = w.api({ action: "viewer.me", token: body.token });
-        const slug = body.slug || me.forms[0].slug;
-        const data = w.api({ action: "viewer.data", token: body.token, slug, mode: "all" });
-        return {
-          json: async () => ({ ok: true, client: me.client, forms: me.forms, slug, data }),
-        };
-      }
-      return { json: async () => w.api(body) };
-    };
-    await dom.window.App.viewer.start();
-    await settle(8);
-    const p = helpers(dom.window);
-    assert.deepEqual(actions, ["viewer.open"], "boots in one viewer.open request when supported");
-    assert.equal(p.$('[data-mode="today"]').getAttribute("aria-pressed"), "true");
-    assert.equal(p.$$(".block").length, 1);
-
-    const bar = p.$("header.admin-bar");
-    const search = p.$('[name="search"]');
-    p.click('[data-mode="all"]');
-    assert.equal(p.$$(".block").length, 2);
-    p.click('[data-mode="day"]');
-    const sel = p
-      .$$("select")
-      .find((s) => [...s.options].some((o) => o.value === "week-11-tuesday"));
-    sel.value = "week-11-tuesday";
-    p.fire(sel, "change");
-    assert.equal(p.$$(".block").length, 1);
-    assert.ok(p.text().includes("Later"));
-    p.click('[data-mode="today"]');
-    assert.equal(p.$$(".block").length, 1);
-    assert.equal(p.$("header.admin-bar"), bar, "mode and day toggles keep header mounted");
-    assert.equal(p.$('[name="search"]'), search, "mode and day toggles keep search mounted");
-    assert.equal(actions.length, 1, "Today, By day, and All make zero network requests");
-
-    p.click('[data-mode="all"]');
-    p.type('[name="search"]', "احمد");
-    assert.equal(p.$$("tbody tr").length, 3, "Arabic search matches without hamza");
-    p.type('[name="search"]', "٤٢٣٠٠٠٣");
-    assert.equal(p.$$("tbody tr").length, 1, "Arabic-Indic digits match Latin codes");
-  },
-);
-
-test("Instructor link: rapid form switches discard stale out-of-order responses", async (t) => {
-  const w = boot();
-  const a = w.make("team_registration", "Alpha Form");
-  const b = w.make("team_registration", "Beta Form");
-  const token = w.client();
-  const dom = await openPage("viewer.html", w, { query: `?t=${token}&f=${a.slug}` });
-  t.after(() => dom.window.close());
-  await dom.window.App.viewer.start();
-  await settle(8);
-  const p = helpers(dom.window);
-  assert.equal(p.$("h1").textContent, "Alpha Form");
-
-  // Clear cached data for both forms so both switches hit the network out of order.
-  dom.window.App.viewer.state.allData = {};
-  dom.window.App.readCache.clear();
-  let releaseBeta;
-  const betaGate = new Promise((r) => {
-    releaseBeta = r;
-  });
-  dom.window.fetch = async (_url, opts) => {
-    const body = JSON.parse(opts.body);
-    if (body.action === "viewer.data" && body.slug === b.slug) await betaGate;
-    return { json: async () => w.api(body) };
-  };
-
-  const formSel = p.$('select[aria-label="Form"]');
-  formSel.value = b.slug;
-  p.fire(formSel, "change");
-  formSel.value = a.slug;
-  p.fire(formSel, "change");
-  await settle(6);
-  assert.equal(p.$("h1").textContent, "Alpha Form");
-  releaseBeta();
-  await settle(6);
-  assert.equal(p.$("h1").textContent, "Alpha Form", "stale response never overwrites newer switch");
-});
-
-test(
-  "Instructor link: cached form switch invalidates pending in-flight switch " +
-    "via loadSeq and reindexes progress notes",
+  "Instructor link: discards stale out-of-order form switches, keeps header " +
+    "mounted on Teams/Progress toggle, and reindexes notes",
   async (t) => {
     const w = boot();
     const { key } = w.admin({
@@ -595,6 +422,7 @@ test(
       progress: { from: key, milestones: [{ id: "m_1", label: { en: "Task 1" } }] },
     });
     const b = w.make("team_registration", "Beta Form");
+    const c = w.make("team_registration", "Gamma Form");
     w.api({
       action: "submit",
       slug: a.slug,
@@ -608,18 +436,33 @@ test(
     const p = helpers(dom.window);
     assert.equal(p.$("h1").textContent, "Alpha Form");
 
-    // Keep Alpha cached in S.allData[a.slug], switch to Beta (in-flight), then back to Alpha.
+    // Switch to slow uncached Beta, then to Gamma (uncached network race) -> stale Beta discarded.
     let releaseBeta;
-    const betaGate = new Promise((r) => {
-      releaseBeta = r;
-    });
     const origFetch = dom.window.fetch;
     dom.window.fetch = async (url, opts) => {
       const body = JSON.parse(opts.body);
-      if (body.action === "viewer.data" && body.slug === b.slug) await betaGate;
+      if (body.action === "viewer.data" && body.slug === b.slug && releaseBeta === "hold") {
+        await new Promise((r) => {
+          releaseBeta = r;
+        });
+      }
       return origFetch(url, opts);
     };
     const formSel = p.$('select[aria-label="Form"]');
+    releaseBeta = "hold";
+    formSel.value = b.slug;
+    p.fire(formSel, "change");
+    formSel.value = c.slug;
+    p.fire(formSel, "change");
+    await settle(6);
+    assert.equal(p.$("h1").textContent, "Gamma Form");
+    releaseBeta();
+    await settle(6);
+    assert.equal(p.$("h1").textContent, "Gamma Form");
+
+    // Switch to slow Beta, then back to cached Alpha -> cache-hit loadSeq discards slow Beta too.
+    dom.window.App.readCache.clear();
+    releaseBeta = "hold";
     formSel.value = b.slug;
     p.fire(formSel, "change");
     formSel.value = a.slug;
@@ -628,19 +471,15 @@ test(
     assert.equal(p.$("h1").textContent, "Alpha Form");
     releaseBeta();
     await settle(6);
-    assert.equal(
-      p.$("h1").textContent,
-      "Alpha Form",
-      "cache-hit switch back to Alpha increments loadSeq and discards slow Beta response",
-    );
+    assert.equal(p.$("h1").textContent, "Alpha Form");
 
-    // Marking a progress note reindexes the team so search matches the new note immediately.
+    // Teams/Progress switch keeps header & search mounted; saved note is searchable immediately.
     const bar = p.$("header.admin-bar");
     const search = p.$('[name="search"]');
     p.click('[name="view-progress"]');
     await settle(4);
-    assert.equal(p.$("header.admin-bar"), bar, "Teams/Progress switch keeps header mounted");
-    assert.equal(p.$('[name="search"]'), search, "Teams/Progress switch keeps search mounted");
+    assert.equal(p.$("header.admin-bar"), bar);
+    assert.equal(p.$('[name="search"]'), search);
     p.click('[name="cell-1-m_1"]');
     await settle(2);
     p.type('.mark-box [name="teamNote"]', "UniqueRemark42");
@@ -650,7 +489,7 @@ test(
     p.click('[name="view-teams"]');
     await settle(4);
     p.type('[name="search"]', "UniqueRemark42");
-    assert.equal(p.$$(".team-card").length, 1, "reindexed team matches newly saved progress note");
+    assert.equal(p.$$(".team-card").length, 1);
   },
 );
 

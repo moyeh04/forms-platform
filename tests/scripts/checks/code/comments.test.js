@@ -19,14 +19,12 @@ const WORKFLOW = [
   "",
 ].join("\n");
 
-test("Comment check: a hook and a workflow with their comments pass", () => {
+test("Comment check: validates hook, shell script, and workflow job headers", () => {
   assert.deepEqual(problems(".githooks/pre-commit", "#!/bin/sh\n# Runs the checks.\nnpm t\n"), []);
   assert.deepEqual(problems("scripts/dev/a.sh", "# Sets git up.\ngit\n"), []);
   const commented = WORKFLOW.replace("  deploy:", "  # Deploys what passed.\n  deploy:");
   assert.deepEqual(problems(".github/workflows/ci.yml", commented), []);
-});
 
-test("Comment check: a missing header and an uncommented job are found", () => {
   assert.deepEqual(problems(".githooks/pre-push", "#!/bin/sh\nnpm t\n"), [
     "2 no comment saying what the script does and when it runs",
   ]);

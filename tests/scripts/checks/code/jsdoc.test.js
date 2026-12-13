@@ -6,7 +6,7 @@ const FORBIDDEN = ["author", "date", "version"];
 const problems = (source) =>
   checkSource("a.js", source, FORBIDDEN).map((f) => `${f.line} ${f.message}`);
 
-test("JSDoc check: a full Google-style doc passes in each place", () => {
+test("JSDoc check: full Google-style docs and inline callbacks pass", () => {
   const source = `
 /**
  * Adds two numbers.
@@ -39,12 +39,21 @@ const Api = {
     return [1].map((x) => x + options.nested)[0];
   }
 };
+
+(function (App) {
+  [1, 2].forEach(function (n) { return n; });
+  setTimeout(() => {}, 0);
+  new Proxy(App, { get: () => null });
+})(window.App);
 `;
   assert.deepEqual(problems(source), []);
 });
 
-test("JSDoc check: a missing doc, wrong params and a return are found", () => {
-  const source = `
+test(
+  "JSDoc check: flags missing docs, file headers, wrong params, returns, and " + "forbidden tags",
+  () => {
+    const source = `/** What the file is for. */
+
 function bare() {}
 
 /**
@@ -65,33 +74,15 @@ function hello(name) {
  */
 App.idle = function () {};
 `;
-  assert.deepEqual(problems(source), [
-    "2 no JSDoc comment",
-    "10 2 @param for 1 parameters",
-    "10 @param nme for name",
-    "10 no {type} on @param age",
-    "10 no @return",
-    "20 no @author: git keeps that",
-    "20 write @return",
-    "20 @return on a function that returns nothing",
-  ]);
-});
-
-test("JSDoc check: a header comment above a blank line is not a doc", () => {
-  const source = `/** What the file is for. */
-
-function bare() {}
-`;
-  assert.deepEqual(problems(source), ["3 no JSDoc comment"]);
-});
-
-test("JSDoc check: callbacks and wrappers passed to a call need no doc", () => {
-  const source = `
-(function (App) {
-  [1, 2].forEach(function (n) { return n; });
-  setTimeout(() => {}, 0);
-  new Proxy(App, { get: () => null });
-})(window.App);
-`;
-  assert.deepEqual(problems(source), []);
-});
+    assert.deepEqual(problems(source), [
+      "3 no JSDoc comment",
+      "11 2 @param for 1 parameters",
+      "11 @param nme for name",
+      "11 no {type} on @param age",
+      "11 no @return",
+      "21 no @author: git keeps that",
+      "21 write @return",
+      "21 @return on a function that returns nothing",
+    ]);
+  },
+);

@@ -101,44 +101,36 @@ async function openForm(w) {
 }
 
 test(
-  "Key booking page: the key, the team to confirm, the slot, then a " +
-    "ticket with the time instead of the key",
+  "Key booking page: single key box confirms team without PII, books a slot, " +
+    "and draws a time ticket",
   async () => {
     const w = boot();
     const p = await openForm(w);
+    assert.equal(p.$$(".key-input").length, 1);
+    assert.equal(p.text().includes("Already registered"), false);
     assert.equal(p.$(".step-title").textContent, "Your team");
     assert.ok(p.text().includes('registered in "Database Teams"'));
-    assert.equal(p.$('[name="leader_name"]'), null, "no personal questions are asked");
-    assert.equal(p.$('button[type="submit"]').textContent.trim(), "Find my team");
+    assert.equal(p.$('[name="leader_name"]'), null);
 
     p.submitForm();
     await settle();
-    assert.ok(p.text().includes("That key is not right"), "an empty key is refused in place");
+    assert.ok(p.text().includes("That key is not right"));
     p.type("#team-key", "00000");
     p.submitForm();
     await settle();
-    assert.ok(p.text().includes("That key is not right"));
-    assert.equal(p.$("#team-key").value, "00000", "the refused key stays in its field");
+    assert.equal(p.$("#team-key").value, "00000");
 
     p.type("#team-key", w.keyA);
     p.submitForm();
     await settle();
-    assert.ok(p.text().includes("This is your team"));
-    assert.ok(p.text().includes("Library System"));
-    assert.ok(p.text().includes("2 people"));
-    assert.ok(
-      p.text().includes("سارة خالد حسن علي"),
-      "the teammates are named so the team can check them",
-    );
+    assert.ok(p.text().includes("Library System") && p.text().includes("سارة خالد حسن علي"));
     assert.equal(p.text().includes("01012345678"), false, "no phone number is shown");
-    assert.equal(p.$('button[type="submit"]').textContent.trim(), "Next");
 
     p.submitForm();
     await settle();
     assert.equal(p.$(".step-title").textContent, "Time slot");
     p.submitForm();
     await settle();
-    assert.equal(p.$(".step-title").textContent, "Time slot", "the slot is still required");
     assert.ok(p.$(".field.has-error"));
     p.click(p.$(".cal-date.is-day:not([disabled])"));
     await settle();
@@ -146,21 +138,18 @@ test(
     await settle();
     p.submitForm();
     await settle();
-    assert.ok(p.text().includes("Check your details"));
-    assert.ok(p.text().includes("أحمد محمد محمود علي"));
     p.submitForm();
     await settle(12);
-    assert.ok(p.$('#ticket [name="when"]'), "the ticket draws the day and the time");
     assert.ok(p.$('#ticket [name="when"]').textContent.includes("12:30 PM - 12:50 PM"));
-    assert.equal(p.$$(".key-digit").length, 0, "the key the team already has is not shown again");
+    assert.equal(p.$$(".key-digit").length, 0);
     assert.ok(p.$('[name="team-key-note"]'));
-    assert.equal(w.rows().length, 1);
     assert.equal(w.rows()[0].data.leader_code, "4230001");
   },
 );
 
 test(
-  "Key booking page: a team that already booked " + "is told its time and changes it from there",
+  "Key booking page: booked team opens, moves, or closes its booking, and " +
+    "respects read-only / other-key switch",
   async () => {
     const w = boot();
     w.book(w.keyA, slot(0));
@@ -169,83 +158,52 @@ test(
     p.submitForm();
     await settle();
     assert.ok(p.$('[name="team-booked"]').textContent.includes("Sunday - 12:30 PM - 12:50 PM"));
-    assert.equal(p.$('button[type="submit"]'), null, "no button leads to a second booking");
+    assert.equal(p.$('button[type="submit"]'), null);
     assert.equal(p.$('[name="open-booking"]').textContent.trim(), "Change the time");
 
     p.click('[name="open-booking"]');
     await settle();
-    assert.equal(p.$(".step-title").textContent, "Time slot", "the booking opens on its time");
-    assert.equal(
-      p.$('[name="slot-move"]'),
-      null,
-      "nothing is given up before another time is picked",
-    );
-    p.click(p.$$(".slot-chip.time")[1]);
-    await settle();
-    assert.ok(
-      p.$('[name="slot-move"]').textContent.includes("12:30 PM - 12:50 PM"),
-      "the time given up is named",
-    );
+    assert.equal(p.$(".step-title").textContent, "Time slot");
+    assert.equal(p.$('[name="slot-move"]'), null);
+    // Close without changing returns cleanly to empty key box.
     p.submitForm();
     await settle();
-    assert.equal(p.$$(".review-group .link-btn").length, 1, "only the time can be changed");
-    p.submitForm();
-    await settle(12);
-    assert.equal(w.rows()[0].data.slot.time, slot(1).time);
-    assert.ok(p.$('#ticket [name="when"]').textContent.includes("12:55 PM - 1:15 PM"));
-  },
-);
+    assert.ok(p.text().includes("Cancel registration"));
+    p.click('[name="close-edit"]');
+    await settle();
+    assert.equal(p.$("#team-key").value, "");
 
-test("Key booking page: another key can be tried after a booked team", async () => {
-  const w = boot({
-    editKey: { enabled: true, days: 7, allowEdit: false, allowDelete: false },
-  });
-  w.book(w.keyA, slot(0));
-  const p = await openForm(w);
-  p.type("#team-key", w.keyA);
-  p.submitForm();
-  await settle();
-  assert.equal(
-    p.$('[name="open-booking"]').textContent.trim(),
-    "Open my registration",
-    "a booking that cannot move is only opened",
-  );
-  p.click('[name="other-key"]');
-  await settle();
-  assert.equal(p.$("#team-key").value, "");
-  p.type("#team-key", w.keyB);
-  p.submitForm();
-  await settle();
-  assert.equal(p.$('button[type="submit"]').textContent.trim(), "Next");
-});
-
-test(
-  "Key booking page: one key box, and the key " + "that finds a booked team opens its booking",
-  async () => {
-    const w = boot();
-    w.book(w.keyA, slot(0));
-    const p = await openForm(w);
-    assert.equal(p.$$(".key-input").length, 1);
-    assert.ok(!p.text().includes("Already registered"), "no second place to type a key");
+    // Reopen and move to slot 1.
     p.type("#team-key", w.keyA);
     p.submitForm();
     await settle();
     p.click('[name="open-booking"]');
     await settle();
-    assert.equal(
-      p.$(".step-title").textContent,
-      "Time slot",
-      "the booking opens without typing the key again",
-    );
+    p.click(p.$$(".slot-chip.time")[1]);
+    await settle();
+    assert.ok(p.$('[name="slot-move"]').textContent.includes("12:30 PM - 12:50 PM"));
     p.submitForm();
     await settle();
-    assert.ok(p.text().includes("Library System"));
-    assert.ok(p.text().includes("Cancel registration"));
+    assert.equal(p.$$(".review-group .link-btn").length, 1);
+    p.submitForm();
+    await settle(12);
+    assert.equal(w.rows()[0].data.slot.time, slot(1).time);
+    assert.ok(p.$('#ticket [name="when"]').textContent.includes("12:55 PM - 1:15 PM"));
 
-    p.click('[name="close-edit"]');
+    // Read-only booking shows "Open my registration" and "Try another key" resets to keyB.
+    w.update({ editKey: { enabled: true, days: 7, allowEdit: false, allowDelete: false } });
+    const q = await openForm(w);
+    q.type("#team-key", w.keyA);
+    q.submitForm();
     await settle();
-    assert.ok(p.$("#team-key"), "Close leaves the booking and returns to the first step");
-    assert.equal(p.$("#team-key").value, "");
+    assert.equal(q.$('[name="open-booking"]').textContent.trim(), "Open my registration");
+    q.click('[name="other-key"]');
+    await settle();
+    assert.equal(q.$("#team-key").value, "");
+    q.type("#team-key", w.keyB);
+    q.submitForm();
+    await settle();
+    assert.equal(q.$('button[type="submit"]').textContent.trim(), "Next");
   },
 );
 

@@ -1,6 +1,7 @@
 const test = require("node:test");
 const assert = require("node:assert/strict");
-const { createWorld } = require("../harness/appsscript-mock.js");
+const { settle } = require("../harness/dom.js");
+const { boot: bootWorld, openAdmin } = require("../harness/admin-page.js");
 const member = (name, code) => ({
   name,
   code,
@@ -15,21 +16,8 @@ const member = (name, code) => ({
  * their keys.
  */
 function boot(patch = {}) {
-  const w = createWorld();
-  w.call("setup");
-  w.call("setAdminPin", "4321");
-  w.admin = (b) => w.api({ ...b, admin: { pin: "4321" } });
-  w.teams = w.admin({
-    action: "admin.forms.create",
-    type: "team_registration",
-    title: "Database Teams",
-    term: "Fall 2027",
-  }).form;
-  w.admin({
-    action: "admin.forms.update",
-    id: w.teams.id,
-    patch: { status: "open" },
-  });
+  const w = bootWorld();
+  w.teams = w.make("team_registration", "Database Teams");
   w.register = (code, extra = {}) =>
     w.api({
       action: "submit",
@@ -51,15 +39,7 @@ function boot(patch = {}) {
     });
   w.keyA = w.register("4230001").key;
   w.keyB = w.register("4230002", { title: "Clinic Booking" }).key;
-  w.form = w.admin({
-    action: "admin.forms.create",
-    type: "reservation",
-    title: "Discussion",
-    term: "Fall 2027",
-  }).form;
-  w.update = (p) => w.admin({ action: "admin.forms.update", id: w.form.id, patch: p });
-  w.update({
-    status: "open",
+  w.form = w.make("reservation", "Discussion", {
     slots: {
       days: [
         {
@@ -73,6 +53,7 @@ function boot(patch = {}) {
     keyBooking: { enabled: true, source: w.teams.id },
     ...patch,
   });
+  w.update = (p) => w.admin({ action: "admin.forms.update", id: w.form.id, patch: p });
   w.book = (key, s) =>
     w.api({
       action: "submit",
@@ -86,18 +67,9 @@ function boot(patch = {}) {
 
 /* ── Pages ────────────────────────────────────────────────────── */
 
-const { openPage, helpers, settle } = require("../harness/dom.js");
-
 test(
   "Key booking setting: offered only with a form " + "that issues keys, and saved with its form",
   async () => {
-    const openAdmin = async (world, hash) => {
-      const dom = await openPage("admin.html", world, { hash });
-      dom.window.App.api.setPin("4321");
-      await dom.window.App.admin.start();
-      await settle(10);
-      return { dom, ...helpers(dom.window) };
-    };
     const w = boot({ keyBooking: { enabled: false } });
     const p = await openAdmin(w, `#/f/${w.form.slug}/settings`);
     assert.equal(p.$('[name="keySource"]'), null, "the form picker waits for the switch");
@@ -110,16 +82,8 @@ test(
       source: w.teams.id,
     });
 
-    const lone = createWorld();
-    lone.call("setup");
-    lone.call("setAdminPin", "4321");
-    lone.admin = (b) => lone.api({ ...b, admin: { pin: "4321" } });
-    const only = lone.admin({
-      action: "admin.forms.create",
-      type: "reservation",
-      title: "Seminar",
-      term: "Fall 2027",
-    }).form;
+    const lone = bootWorld();
+    const only = lone.make("reservation", "Seminar");
     const q = await openAdmin(lone, `#/f/${only.slug}/settings`);
     assert.equal(q.$('[name="keyBooking"]'), null);
     assert.ok(q.text().includes("No form gives its students a key yet"));
@@ -131,13 +95,6 @@ test(
     "makes the next one in one click",
   async () => {
     const w = boot();
-    const openAdmin = async (world) => {
-      const dom = await openPage("admin.html", world, { hash: "" });
-      dom.window.App.api.setPin("4321");
-      await dom.window.App.admin.start();
-      await settle(10);
-      return { win: dom.window, ...helpers(dom.window) };
-    };
     const p = await openAdmin(w);
     assert.equal(p.$$(".card").length, 1, "the booking is not a card of its own");
     const card = p.$(`.card[data-slug="${w.teams.slug}"]`);
