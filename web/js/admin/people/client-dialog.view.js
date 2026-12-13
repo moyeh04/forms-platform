@@ -68,13 +68,44 @@
   }
 
   /**
-   * Draws the forms a link can show.
+   * Draws one form checkbox row inside the private link dialog.
+   *
+   * @param {!Object} st The state.
+   * @param {!Object} f Form metadata record.
+   * @return {!Element} Checkbox label element.
+   */
+  function formCheck(st, f) {
+    var caption = FormMetadata.caption(f);
+    return A.check(
+      f.title + (caption ? " (" + caption + ")" : ""),
+      st.forms.indexOf(f.id) !== -1,
+      function (v) {
+        st.forms = toggled(st.forms, f.id, v);
+      },
+    );
+  }
+
+  /**
+   * Draws the forms a link can show, grouped by category when two or more
+   * categories exist.
    *
    * @param {!Object} st The state.
    * @param {!Array<!Object>} forms Every form.
    * @return {!Element} The field.
    */
   function formsField(st, forms) {
+    var buckets = ui.categoryBuckets(forms);
+    var list =
+      buckets.length >= 2
+        ? buckets.map((b) =>
+            h(
+              "div",
+              { class: "client-form-group", dataset: { category: b.key || "general" } },
+              h("div", { class: "client-form-group-title" }, b.label),
+              b.cards.map((f) => formCheck(st, f)),
+            ),
+          )
+        : forms.map((f) => formCheck(st, f));
     return h(
       "div",
       { class: "field-row" },
@@ -82,20 +113,7 @@
       A.check("All forms, including ones I create later", st.all, function (v) {
         st.all = v;
       }),
-      h(
-        "div",
-        null,
-        forms.map(function (f) {
-          var caption = FormMetadata.caption(f);
-          return A.check(
-            f.title + (caption ? " (" + caption + ")" : ""),
-            st.forms.indexOf(f.id) !== -1,
-            function (v) {
-              st.forms = toggled(st.forms, f.id, v);
-            },
-          );
-        }),
-      ),
+      h("div", null, list),
     );
   }
 

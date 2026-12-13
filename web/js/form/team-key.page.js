@@ -10,11 +10,8 @@
   var t = P.t;
   var S = P.S;
 
-  /** Milliseconds per second for lockout countdown ticks. */
-  var MS_PER_SECOND = 1000;
-
   /** Active lockout countdown state for the key-booking team lookup step. */
-  var lockState = { code: "", endMs: 0, timer: 0 };
+  var lockState = { code: "", endMs: 0, stop: null };
 
   /**
    * Stops any running lockout countdown timer and optionally clears lock state.
@@ -22,8 +19,8 @@
    * @param {boolean=} reset True to also clear stored code and deadline.
    */
   function stopLockCountdown(reset) {
-    if (lockState.timer) clearTimeout(lockState.timer);
-    lockState.timer = 0;
+    if (lockState.stop) lockState.stop();
+    lockState.stop = null;
     if (reset) {
       lockState.code = "";
       lockState.endMs = 0;
@@ -38,17 +35,12 @@
   function bindLockCountdown(node) {
     stopLockCountdown(false);
     if (!lockState.code || !lockState.endMs) return;
-    /** Recomputes remaining seconds and schedules the next tick. */
-    function tick() {
-      var left = Math.max(0, Math.ceil((lockState.endMs - Date.now()) / MS_PER_SECOND));
+    lockState.stop = App.ui.countdown(node, lockState.endMs, function (_clock, left) {
       var text = App.i18n.err({ error: lockState.code, details: { seconds: left } });
       S.teamError = text;
-      node.textContent = text;
-      if (left > 0 && node.isConnected) lockState.timer = setTimeout(tick, MS_PER_SECOND);
-      else stopLockCountdown(true);
-    }
-    if (lockState.endMs <= Date.now()) tick();
-    else lockState.timer = setTimeout(tick, MS_PER_SECOND);
+      if (left === 0) stopLockCountdown(true);
+      return text;
+    });
   }
 
   /**
@@ -105,12 +97,22 @@
   function teamBody() {
     if (S.team) return foundTeam();
     var input = P.keyInput(
-      { id: "team-key", autocomplete: "off", value: S.teamKey },
+      {
+        id: "team-key",
+        autocomplete: "off",
+        value: S.teamKey,
+        "aria-describedby": "team-key-err",
+        "aria-invalid": S.teamError ? "true" : null,
+      },
       function (key) {
         S.teamKey = key;
       },
     );
-    var error = h("p", { class: "error", role: "alert", hidden: !S.teamError }, S.teamError);
+    var error = h(
+      "p",
+      { class: "error", id: "team-key-err", role: "alert", hidden: !S.teamError },
+      S.teamError,
+    );
     bindLockCountdown(error);
     return [
       h("p", { class: "step-help" }, t("teamHelp", { form: S.form.keyBooking.title })),
@@ -178,9 +180,9 @@
       });
     } catch (e) {
       S.busy = false;
-      var secs = Number(e?.details?.seconds) || 0;
-      lockState.code = secs > 0 ? e.code : "";
-      lockState.endMs = secs > 0 ? Date.now() + secs * MS_PER_SECOND : 0;
+      var endMs = App.ui.lockEnd(e);
+      lockState.code = endMs ? e.code : "";
+      lockState.endMs = endMs;
       S.teamError = App.i18n.err(e) || e.message;
       P.render();
       return P.focusFirstError();

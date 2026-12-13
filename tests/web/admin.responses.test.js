@@ -248,7 +248,7 @@ test(
     await settle(2);
     assert.equal(p.$$(".req").length, 1);
 
-    // Responsive data-label attributes on registration table and clients table.
+    // Responsive data-label attributes, tappable tel: link, live filtered count, and Clear filters.
     p.clickText("All registrations");
     await settle(6);
     const labels = p
@@ -256,6 +256,16 @@ test(
       .map((c) => c.dataset.label);
     assert.deepEqual(labels.slice(0, 5), ["Code", "Phone", "Group", "Section", "Timetable"]);
     assert.equal(labels[labels.length - 1], "Status");
+    assert.match(p.$(".data-table.cards tbody td.tel a").getAttribute("href"), /^tel:/);
+    assert.equal(p.$(".toolbar-count").hidden, true, "count hidden when unfiltered");
+    p.type('[name="search"]', "no-such-person-xyz");
+    assert.equal(p.$(".toolbar-count").hidden, false);
+    assert.equal(p.$(".toolbar-count").textContent, "0 of 1");
+    assert.ok(p.$('[name="clear-filters"]'), "empty filtered state offers Clear filters");
+    p.click('[name="clear-filters"]');
+    assert.equal(p.$('[name="search"]').value, "");
+    assert.equal(p.$(".toolbar-count").hidden, true);
+    assert.equal(p.$$(".data-table.cards tbody tr").length, 1);
 
     w.admin({
       action: "admin.clients.create",
@@ -266,7 +276,7 @@ test(
     const clients = await openAdmin(w, "#/clients");
     assert.deepEqual(
       clients.$$(".data-table.cards tbody td[data-label]").map((c) => c.dataset.label),
-      ["Can see", "Hidden columns", "Can review", "Small teams", "Progress", "Link", "Access key"],
+      ["Forms", "Permissions", "Link & expiry", "Access key"],
     );
 
     // Day-sheet export option appears only once a reservation has days.

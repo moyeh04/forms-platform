@@ -13,11 +13,8 @@
   /** The digits of a registration key. */
   var KEY_DIGITS = Rules.editKeyDigits();
 
-  /** Milliseconds per second for lockout countdown ticks. */
-  var MS_PER_SECOND = 1000;
-
   /** Active lockout countdown state for the key-entry screen. */
-  var lockState = { code: "", endMs: 0, timer: 0 };
+  var lockState = { code: "", endMs: 0, stop: null };
 
   /**
    * Stops any running lockout countdown timer and optionally clears lock state.
@@ -25,8 +22,8 @@
    * @param {boolean=} reset True to also clear stored code and deadline.
    */
   function stopLockCountdown(reset) {
-    if (lockState.timer) clearTimeout(lockState.timer);
-    lockState.timer = 0;
+    if (lockState.stop) lockState.stop();
+    lockState.stop = null;
     if (reset) {
       lockState.code = "";
       lockState.endMs = 0;
@@ -41,17 +38,12 @@
   function bindLockCountdown(node) {
     stopLockCountdown(false);
     if (!lockState.code || !lockState.endMs) return;
-    /** Recomputes remaining seconds and schedules the next tick. */
-    function tick() {
-      var left = Math.max(0, Math.ceil((lockState.endMs - Date.now()) / MS_PER_SECOND));
+    lockState.stop = App.ui.countdown(node, lockState.endMs, function (_clock, left) {
       var text = App.i18n.err({ error: lockState.code, details: { seconds: left } });
       S.keyError = text;
-      node.textContent = text;
-      if (left > 0 && node.isConnected) lockState.timer = setTimeout(tick, MS_PER_SECOND);
-      else stopLockCountdown(true);
-    }
-    if (lockState.endMs <= Date.now()) tick();
-    else lockState.timer = setTimeout(tick, MS_PER_SECOND);
+      if (left === 0) stopLockCountdown(true);
+      return text;
+    });
   }
 
   /**
@@ -115,7 +107,11 @@
         },
         t("backToForm"),
       ),
-      h("button", { type: "submit", class: "btn btn-primary", disabled: S.busy }, t("editOpen")),
+      h(
+        "button",
+        { type: "submit", class: "btn btn-primary", disabled: S.busy },
+        t(S.busy ? "opening" : "editOpen"),
+      ),
     );
   }
 
@@ -125,12 +121,24 @@
    * @return {!Element} The sheet.
    */
   function keyEntryView() {
-    var input = keyInput({
-      id: "key-input",
-      autocomplete: "one-time-code",
-      "aria-label": t("keyLabel"),
-    });
-    var error = h("p", { class: "error", role: "alert", hidden: !S.keyError }, S.keyError);
+    var input = keyInput(
+      {
+        id: "key-input",
+        autocomplete: "one-time-code",
+        value: S.keyDraft || "",
+        "aria-label": t("keyLabel"),
+        "aria-describedby": "key-input-err",
+        "aria-invalid": S.keyError ? "true" : null,
+      },
+      function (val) {
+        S.keyDraft = val;
+      },
+    );
+    var error = h(
+      "p",
+      { class: "error", id: "key-input-err", role: "alert", hidden: !S.keyError },
+      S.keyError,
+    );
     bindLockCountdown(error);
     var f = h(
       "form",
@@ -145,7 +153,7 @@
       h("p", { class: "step-help" }, t("editHelp")),
       h(
         "div",
-        { class: "field" },
+        { class: "field" + (S.keyError ? " has-error" : "") },
         h("label", { class: "label", for: "key-input" }, t("keyLabel")),
         input,
         error,
@@ -184,6 +192,15 @@
     P.buildSteps();
   }
 
+  /** Focuses and selects `#key-input` after a refused key submission. */
+  function selectKeyInput() {
+    var el = document.getElementById("key-input");
+    if (el) {
+      el.focus?.();
+      el.select?.();
+    }
+  }
+
   /**
    * Opens a registration with its key, on its summary, or on its time when
    * `toSlot` and the time can change.
@@ -195,28 +212,35 @@
   async function openByKey(typed, toSlot) {
     if (S.busy) return;
     var key = String(typed || "").trim();
+    S.keyDraft = key;
     if (!isKey(key)) {
       stopLockCountdown(true);
       S.keyError = t("errors.bad_key");
-      return P.render();
+      P.render();
+      selectKeyInput();
+      return;
     }
     stopLockCountdown(true);
     S.busy = true;
     S.expiredProgress = null;
+    P.render();
     var res;
     try {
       res = await App.api.call({ action: "lookup", slug: S.slug, key: key });
     } catch (e) {
       if (e.code === "key_expired") await P.loadExpiredProgress(key);
       S.busy = false;
-      var secs = Number(e?.details?.seconds) || 0;
-      lockState.code = secs > 0 ? e.code : "";
-      lockState.endMs = secs > 0 ? Date.now() + secs * MS_PER_SECOND : 0;
+      var endMs = App.ui.lockEnd(e);
+      lockState.code = endMs ? e.code : "";
+      lockState.endMs = endMs;
       S.keyError = App.i18n.err(e) || e.message;
-      return P.render();
+      P.render();
+      selectKeyInput();
+      return;
     }
     stopLockCountdown(true);
     S.busy = false;
+    S.keyDraft = "";
     takeRegistration(key, res);
     var sf = P.slotField();
     var onSlot = toSlot && res.canEdit && sf;

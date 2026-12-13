@@ -154,6 +154,11 @@
     var p = node.querySelector(":scope > .error");
     if (!p) return;
     node.classList.toggle("has-error", !!err);
+    var ctrl = node.querySelector("input, select, textarea, .chips");
+    if (ctrl) {
+      if (err) ctrl.setAttribute("aria-invalid", "true");
+      else ctrl.removeAttribute("aria-invalid");
+    }
     p.textContent = err ? App.i18n.err(err) : "";
     p.hidden = !err;
   }

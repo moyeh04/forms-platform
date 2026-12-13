@@ -10,27 +10,6 @@
   var h = ui.h;
 
   /**
-   * Draws the button that copies a value.
-   *
-   * @param {string} value The link or the key.
-   * @return {!Element} The button.
-   */
-  function copyButton(value) {
-    return h(
-      "button",
-      {
-        type: "button",
-        class: "btn btn-quiet sm",
-        onclick: function () {
-          void A.copyToast(value);
-        },
-      },
-      ui.icon("copy", A.ICON_SIZE.MENU),
-      "Copy",
-    );
-  }
-
-  /**
    * Draws a value with its label, its copy button and its help.
    *
    * @param {string} label The label.
@@ -45,7 +24,7 @@
       null,
       h("span", { class: "label" }, label),
       shown,
-      copyButton(value),
+      ui.copyButton({ value: value }),
       h("p", { class: "help" }, help),
     );
   }

@@ -117,31 +117,45 @@
   }
 
   /**
-   * Draws the header of a form across all tabs.
+   * Draws the two-slot header of a form across all tabs.
    * @param {!Object} form Active form.
    * @return {!Element} Page header.
    */
   A.formHead = function (form) {
     var type = A.TYPES[form.type] || { label: form.type };
     var link = A.formLink(form.slug);
+    var cat = A.categoryOf ? A.categoryOf(form) : FormMetadata.category(form.category);
     var refused = h("p", { class: "error head-note", role: "alert", hidden: true });
     return h(
       "div",
       { class: "page-head" },
-      h("h2", null, form.title),
-      A.termTags(form),
-      h("span", { class: "muted-note" }, type.label),
-      statusPicker(form, refused),
       h(
-        "a",
-        { class: "btn btn-quiet sm", href: link, target: "_blank", rel: "noopener" },
-        "Open form",
+        "div",
+        { class: "page-head-main" },
+        h(
+          "div",
+          { class: "page-head-row" },
+          h("h2", null, form.title),
+          A.termTags(form),
+          cat ? h("span", { class: "cat-label" }, cat) : null,
+        ),
+        h("span", { class: "muted-note page-head-sub" }, type.label),
       ),
-      A.copyLinkButton(form, link),
-      A.formMore(form, () => {
-        A.unsaved = false;
-        window.location.hash = "#/";
-      }),
+      h(
+        "div",
+        { class: "page-head-tools" },
+        statusPicker(form, refused),
+        h(
+          "a",
+          { class: "btn btn-quiet sm", href: link, target: "_blank", rel: "noopener" },
+          "Open form",
+        ),
+        A.copyLinkButton(form, link),
+        A.formMore(form, () => {
+          A.unsaved = false;
+          window.location.hash = "#/";
+        }),
+      ),
       refused,
     );
   };
@@ -150,21 +164,19 @@
    * Draws the Copy link button for a form.
    * @param {!Object} form Active form.
    * @param {string} link Public form URL.
+   * @param {!Object=} opts Optional overrides (`label`).
    * @return {!Element} Button element.
    */
-  A.copyLinkButton = function (form, link) {
-    return h(
-      "button",
-      {
-        type: "button",
-        class: "btn btn-quiet sm",
-        name: "copy-link",
-        "aria-label": "Copy the link of " + form.title,
-        onclick: () => A.copyToast(link, "Form link copied"),
-      },
-      icon("link", SIZE.LINE),
-      "Copy link",
-    );
+  A.copyLinkButton = function (form, link, opts) {
+    return App.ui.copyButton({
+      value: link,
+      label: opts?.label || "Copy link",
+      toast: "Form link copied",
+      iconName: "link",
+      iconSize: SIZE.LINE,
+      name: "copy-link",
+      ariaLabel: "Copy the link of " + form.title,
+    });
   };
 
   /**

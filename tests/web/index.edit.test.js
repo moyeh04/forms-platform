@@ -46,9 +46,13 @@ test(
       await settle(8);
     };
 
-    // Wrong key refused; concurrent submit fires only one lookup.
+    // Wrong key refused; keeps typed key (Rule #2) and flags aria-invalid;
+    // concurrent submit fires one lookup.
     await openIt("00000");
     assert.ok(p.text().includes("That key is not right."));
+    assert.equal(p.$("#key-input").value, "00000", "refused edit key stays in input");
+    assert.equal(p.$("#key-input").getAttribute("aria-invalid"), "true");
+    assert.ok(p.$(".field.has-error"));
     actions.length = 0;
     p.type("#key-input", key);
     p.submitForm();
@@ -79,6 +83,7 @@ test(
     p.submitForm();
     await settle();
     assert.ok(p.$(".field.has-error"));
+    assert.equal(p.$('[name="title"]').getAttribute("aria-invalid"), "true");
     p.type('[name="title"]', "Discarded v2");
     p.submitForm();
     await settle();

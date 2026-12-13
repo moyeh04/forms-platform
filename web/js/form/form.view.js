@@ -54,6 +54,7 @@
           class: "link-btn",
           onclick: function () {
             S.view = "keyEntry";
+            S.keyDraft = "";
             S.keyError = "";
             P.render();
           },

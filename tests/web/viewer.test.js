@@ -1073,3 +1073,54 @@ test(
     assert.ok(rawText.includes("Hidden Guard"), "allowed project title exported");
   },
 );
+
+test(
+  "Instructor link: category optgroups in form picker, live filtered count with Clear filters, " +
+    "and refused access key retention (Rule #2)",
+  async () => {
+    const w = boot();
+    const db = w.make("reservation", "DB Seminar", { category: "Database", slots });
+    w.make("team_registration", "HW Projects", { category: "Hardware" });
+    bookings(w, db);
+
+    // Refused access key stays in #access-key with aria-invalid="true" (Rule #2).
+    const made = w.admin({
+      action: "admin.clients.create",
+      name: "Dr. Sara",
+      forms: ["*"],
+      withKey: true,
+    });
+    const gate = await openViewer(w, made.token);
+    gate.type("#access-key", "999999");
+    gate.submitForm();
+    await settle(8);
+    assert.equal(gate.$("#access-key").value, "999999", "refused access key stays in input");
+    assert.equal(gate.$("#access-key").getAttribute("aria-invalid"), "true");
+    assert.ok(gate.$(".field.has-error"));
+
+    // Unlocking opens the viewer with <optgroup> category grouping in the Form picker.
+    gate.type("#access-key", made.accessKey);
+    gate.submitForm();
+    await settle(10);
+    const picker = gate.$('select[aria-label="Form"]');
+    assert.deepEqual(
+      [...picker.querySelectorAll("optgroup")].map((g) => g.label),
+      ["Database", "Hardware"],
+      "Form picker groups forms by category when two or more categories exist",
+    );
+
+    // Live filtered count and Clear filters recovery action.
+    gate.click('[data-mode="all"]');
+    assert.equal(gate.$(".toolbar-count").hidden, true, "count hidden when unfiltered");
+    gate.type('[name="search"]', "Later");
+    assert.equal(gate.$(".toolbar-count").hidden, false);
+    assert.equal(gate.$(".toolbar-count").textContent, "1 of 3");
+    gate.type('[name="search"]', "no-match-anywhere");
+    assert.equal(gate.$(".toolbar-count").textContent, "0 of 3");
+    assert.ok(gate.$('[name="clear-filters"]'), "filtered-empty offers Clear filters");
+    gate.click('[name="clear-filters"]');
+    assert.equal(gate.$('[name="search"]').value, "");
+    assert.equal(gate.$(".toolbar-count").hidden, true);
+    assert.equal(gate.$$("tbody tr").length, 3);
+  },
+);
