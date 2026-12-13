@@ -174,5 +174,104 @@
     return h("table", { class: "print-table" }, head(cols), h("tbody", null, trs));
   }
 
-  App.printTables = { WIDE_COLS, cell, head, nameCell, pickPairs, teamTable, rowTable };
+  /**
+   * Groups bookings by day and renders marks-only by default when marks are
+   * shown, adding the schedule overview only when explicitly requested.
+   * @param {!Object} doc Print document.
+   * @return {{node: !Array<!Element>, wide: boolean}} Sections and orientation hint.
+   */
+  function bookingTables(doc) {
+    var allCols = (doc.columns || []).map((c) => [c.id, c.label]);
+    var allowedIds = allCols.map((c) => c[0]);
+    var sel =
+      Array.isArray(doc.selectedColumns) && doc.selectedColumns.length ? doc.selectedColumns : null;
+    var withMarks =
+      !!doc.showMarks &&
+      allowedIds.includes("mark") &&
+      (!sel || sel.includes("mark") || sel.includes("marks"));
+    var overviewCols = pickPairs(
+      allCols.filter((c) => c[0] !== "mark"),
+      sel,
+    );
+    var [wide, days] = [false, []];
+    doc.items.forEach((r) => {
+      var day = days.find((x) => x.id === r.dayId);
+      if (!day) days.push((day = { id: r.dayId, label: r.dayLabel, date: r.date, rows: [] }));
+      day.rows.push(r);
+    });
+    var sections = days.map((day) => {
+      var mt =
+        withMarks && App.printSheet?.marksTable
+          ? App.printSheet.marksTable(day.rows, allowedIds, sel)
+          : { node: null, wide: false };
+      var showOverview = !mt.node || doc.includeOverview === true;
+      wide = wide || mt.wide || (showOverview && overviewCols.length >= WIDE_COLS);
+      var title = day.label + (day.date ? " (" + day.date + ")" : "");
+      var note = h("span", { class: "note" }, day.rows.length + " booked");
+      return h(
+        "section",
+        { class: "keep" },
+        h("h2", null, h("span", null, title), note),
+        showOverview ? rowTable(overviewCols, day.rows, null) : null,
+        mt.node,
+      );
+    });
+    return { node: sections, wide };
+  }
+
+  /**
+   * Draws the header block of the printed sheet.
+   * @param {!Object} doc Print document.
+   * @return {!Element} Header element.
+   */
+  function heading(doc) {
+    var printed = new Date().toLocaleString("en-GB", {
+      day: "numeric",
+      month: "short",
+      year: "numeric",
+      hour: "2-digit",
+      minute: "2-digit",
+    });
+    var word = { team: "team", reservation: "booking" }[doc.kind] || "registration";
+    var count = doc.items.length + " " + word + (doc.items.length === 1 ? "" : "s");
+    var facts = FormMetadata.display(doc.form)
+      .map((x) => x.value)
+      .concat([doc.viewText || "", count])
+      .filter(Boolean);
+    var q = (doc.query || "").trim();
+    return h(
+      "header",
+      null,
+      h("h1", null, doc.form.title),
+      h("p", { class: "facts" }, facts.join(" · ")),
+      h("p", { class: "note" }, "Printed " + printed + (q ? ' · only rows with "' + q + '"' : "")),
+    );
+  }
+
+  /**
+   * Builds the full `.print-sheet` DOM container for a print document.
+   * @param {!Object} doc Print document.
+   * @return {!Element} Print sheet element ready to append to `document.body`.
+   */
+  function buildSheet(doc) {
+    var cols = pickPairs(
+      (doc.columns || []).map((c) => [c.id, c.label]),
+      doc.selectedColumns || null,
+    );
+    var built = !doc.items.length
+      ? { node: h("p", null, "Nothing to print."), wide: false }
+      : doc.kind === "team"
+        ? teamTable(doc)
+        : doc.kind === "reservation"
+          ? bookingTables(doc)
+          : {
+              node: rowTable(cols, doc.items, doc.steps || null),
+              wide: cols.length >= WIDE_COLS,
+            };
+    var cls = "print-sheet" + (built.wide ? " is-landscape" : "");
+    return h("div", { class: cls }, heading(doc), built.node);
+  }
+
+  App.printTables = { WIDE_COLS, cell, head, nameCell, pickPairs, teamTable, rowTable, buildSheet };
+  if (App.printSheet) Object.assign(App.printSheet, { cell, head, nameCell, WIDE_COLS });
 })(window.App);

@@ -113,29 +113,19 @@
    * @return {!Element} Segmented control.
    */
   P.viewSwitch = function (slug, view, pick) {
-    return h(
-      "div",
-      { class: "seg-control", role: "group", "aria-label": "Show" },
-      [
+    return ui.segmented({
+      items: [
         ["teams", "Teams"],
         ["progress", "Progress"],
-      ].map((x) =>
-        h(
-          "button",
-          {
-            type: "button",
-            class: "seg-btn",
-            name: "view-" + x[0],
-            "aria-pressed": view === x[0] ? "true" : "false",
-            onclick: function () {
-              App.storage.sessionSet(VIEW_KEY + slug, x[0]);
-              pick(x[0]);
-            },
-          },
-          x[1],
-        ),
-      ),
-    );
+      ],
+      value: view,
+      label: "Show",
+      namePrefix: "view-",
+      onPick: function (v) {
+        App.storage.sessionSet(VIEW_KEY + slug, v);
+        pick(v);
+      },
+    });
   };
 
   /**
@@ -169,12 +159,42 @@
   };
 
   /**
+   * Opens the milestone mark dialog, lazily loading the `marks` chunk if needed.
+   * @param {!Object} b Board state.
+   * @param {!Object} team Team row.
+   * @param {!Object} m Milestone object.
+   * @return {!Promise|undefined} Chunk load promise when lazy-loading.
+   */
+  P.openMark = function (b, team, m) {
+    if (P.open) return void P.open(b, team, m);
+    return App.loadChunk?.("marks")
+      ?.then(() => P.open?.(b, team, m))
+      ?.catch(() => ui.toast("Could not open progress editor. Try again.", "err"));
+  };
+
+  /**
+   * Saves a progress change, lazily loading the `marks` chunk if needed.
+   * @param {!Object} b Board state.
+   * @param {!Object} team Team row.
+   * @param {string} id Milestone id.
+   * @param {!Object} change Progress delta.
+   * @return {!Promise|undefined} Save promise.
+   */
+  P.saveChange = function (b, team, id, change) {
+    if (P.change) return P.change(b, team, id, change);
+    return App.loadChunk?.("marks")
+      ?.then(() => P.change?.(b, team, id, change))
+      ?.catch(() => ui.toast("Could not save progress. Try again.", "err"));
+  };
+
+  /**
    * Draws the progress board for the active viewport breakpoint and patches
    * individual cells or phone lines in place after each mark.
    * @param {!Object} o Board config (`milestones`, `teams`, `canMark`, `save`, `view`).
    * @return {!Element} Board root element.
    */
   P.board = function (o) {
+    App.loadChunk?.("marks")?.catch(() => {});
     var b = Object.assign({ queue: {}, view: {} }, o);
     var node = h("div", { class: "progress-board" });
     b.node = node;
@@ -193,7 +213,7 @@
     b.paint = function () {
       ui.clear(node);
       if (!b.teams.length) {
-        node.appendChild(h("div", { class: "empty" }, "No teams to show."));
+        node.appendChild(ui.empty("No teams to show."));
         return;
       }
       node.appendChild(isPhone() ? P.renderPhone(b) : P.renderTable(b));

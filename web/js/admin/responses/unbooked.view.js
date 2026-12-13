@@ -10,16 +10,12 @@
   var Rules = window.Rules;
   var ui = App.ui;
   var h = ui.h;
-  var icon = ui.icon;
 
-  /** The size of the link icon beside a project title. */
-  var LINK_ICON = 15;
   /** The size of the copy icon beside a phone number. */
   var COPY_ICON = 14;
 
   /**
    * Filters unbooked parent teams using the shared Arabic/Latin search rules.
-   *
    * @param {!Array<!Object>} list Unbooked parent team entries.
    * @param {string} query Raw search input.
    * @return {!Array<!Object>} Matching unbooked teams.
@@ -47,32 +43,7 @@
   };
 
   /**
-   * Draws the project title with clickable Drive link when present.
-   *
-   * @param {!Object} t Unbooked team entry.
-   * @return {!Element} Title block.
-   */
-  function projectBlock(t) {
-    var href = ui.safeHref(t.link);
-    var title = t.title || "-";
-    return h(
-      "div",
-      { class: "block-side block-title" },
-      h("span", { class: "kicker" }, "Project"),
-      href
-        ? h(
-            "a",
-            { href: href, target: "_blank", rel: "noopener noreferrer" },
-            title,
-            icon("link", LINK_ICON),
-          )
-        : h("span", null, title),
-    );
-  }
-
-  /**
    * Draws the leader's phone as a tappable link with a compact copy button.
-   *
    * @param {string} phone Leader phone number.
    * @return {!Element} Phone cell content.
    */
@@ -82,24 +53,20 @@
       "span",
       { class: "unbooked-phone" },
       h("a", { class: "mono tel", href: "tel:" + phone }, phone),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "btn btn-quiet sm copy-inline",
-          name: "copy-phone",
-          "aria-label": "Copy phone " + phone,
-          onclick: () => void A.copyToast(phone, "Phone copied"),
-        },
-        icon("copy", COPY_ICON),
-        "Copy",
-      ),
+      ui.copyButton({
+        value: phone,
+        label: "Copy",
+        toast: "Phone copied",
+        name: "copy-phone",
+        cls: "btn btn-quiet sm copy-inline",
+        iconSize: COPY_ICON,
+        ariaLabel: "Copy phone " + phone,
+      }),
     );
   }
 
   /**
    * Draws one label/value detail item inside an unbooked team card.
-   *
    * @param {string} label Item label.
    * @param {*} value Rendered value.
    * @param {string=} cls Optional extra CSS class.
@@ -116,7 +83,6 @@
 
   /**
    * Draws the non-leader teammates list with isolated `<bdi>` names.
-   *
    * @param {!Array<!Object>} mates Non-leader member entries.
    * @return {!Element} Teammates block.
    */
@@ -138,7 +104,6 @@
 
   /**
    * Draws one unbooked parent team card with full contact details and Book slot.
-   *
    * @param {!Object} form Linked reservation form.
    * @param {!Object} t Unbooked team entry.
    * @param {number} i Position in list for alternating bands.
@@ -160,7 +125,12 @@
         "header",
         { class: "block-head" },
         h("span", { class: "team-no" }, badge),
-        projectBlock(t),
+        App.teamCards.titleBlock(
+          FormType.TEAM_REGISTRATION,
+          t.title || "",
+          t.link || "",
+          "Open link",
+        ),
         h("span", { class: "block-meta" }, h("span", { class: "mono" }, t.ref), " · ", countText),
         h(
           "div",
@@ -196,32 +166,23 @@
    * @return {!Element} Segmented control element.
    */
   R.bookingSwitch = function (p) {
-    var items = [
-      ["booked", "Booked (" + p.all.length + ")"],
-      ["unbooked", "Not booked (" + p.unbooked.length + ")"],
-    ];
-    return h(
-      "div",
-      { class: "seg-control", role: "group", "aria-label": "Booking list view" },
-      items.map((x) =>
-        h(
-          "button",
-          {
-            type: "button",
-            class: "seg-btn",
-            name: "booking-view-" + x[0],
-            "aria-pressed": p.state.bookingTab === x[0] ? "true" : "false",
-            onclick: () => {
-              if (p.state.bookingTab === x[0]) return;
-              p.state.bookingTab = x[0];
-              R.syncBookingToolbar(p);
-              p.paint();
-            },
-          },
-          x[1],
-        ),
-      ),
-    );
+    var seg = ui.segmented({
+      label: "Booking list view",
+      namePrefix: "booking-view-",
+      value: p.state.bookingTab,
+      items: [
+        ["booked", "Booked (" + p.all.length + ")"],
+        ["unbooked", "Not booked (" + p.unbooked.length + ")"],
+      ],
+      onPick: function (tab) {
+        if (p.state.bookingTab === tab) return;
+        p.state.bookingTab = tab;
+        R.syncBookingToolbar(p);
+        p.paint();
+      },
+    });
+    p.bookingSeg = seg;
+    return seg;
   };
 
   /**
@@ -233,14 +194,9 @@
     var isUnbooked = p.state.bookingTab === "unbooked";
     var bBtn = p.toolbar.querySelector('[name="booking-view-booked"]');
     var uBtn = p.toolbar.querySelector('[name="booking-view-unbooked"]');
-    if (bBtn) {
-      bBtn.textContent = "Booked (" + p.all.length + ")";
-      bBtn.setAttribute("aria-pressed", isUnbooked ? "false" : "true");
-    }
-    if (uBtn) {
-      uBtn.textContent = "Not booked (" + (p.unbooked || []).length + ")";
-      uBtn.setAttribute("aria-pressed", isUnbooked ? "true" : "false");
-    }
+    if (bBtn) bBtn.textContent = "Booked (" + p.all.length + ")";
+    if (uBtn) uBtn.textContent = "Not booked (" + (p.unbooked || []).length + ")";
+    if (p.bookingSeg) p.bookingSeg.sync(p.state.bookingTab);
     var statusSel = p.toolbar.querySelector(".toolbar-select");
     if (statusSel) statusSel.hidden = isUnbooked;
   };
@@ -266,7 +222,6 @@
 
   /**
    * Renders the Not booked list for a linked key-booked reservation.
-   *
    * @param {!Object} form Linked reservation form.
    * @param {!Array<!Object>} teams Filtered unbooked teams.
    * @param {!Object} page Responses page state.
@@ -274,10 +229,12 @@
    */
   R.unbooked = function (form, teams, page) {
     if (!teams.length) {
-      var msg = page.unbooked?.length
-        ? "Nothing matches that search."
-        : "Every registered team has booked a slot.";
-      return h("div", { class: "empty" }, msg);
+      return page.unbooked?.length
+        ? ui.empty("Nothing matches your filters.", {
+            actionLabel: "Clear filters",
+            onAction: page.clearFilters,
+          })
+        : ui.empty("Every registered team has booked a slot.");
     }
     return h(
       "div",

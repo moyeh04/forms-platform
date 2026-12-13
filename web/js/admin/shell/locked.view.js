@@ -8,10 +8,8 @@
   "use strict";
 
   var A = App.admin;
-  var h = App.ui.h;
-
-  /** The milliseconds in a second, the step of a countdown. */
-  var MS_PER_SECOND = 1000;
+  var ui = App.ui;
+  var h = ui.h;
 
   /** The picture, loaded only when the lock screen opens. */
   var IMAGE_SRC = "assets/img/locked-image.webp";
@@ -25,58 +23,12 @@
   /** How the message stands out in the browser console. */
   var CONSOLE_STYLE = "font-weight: bold; font-size: 1.25em;";
 
-  /** A time inside a message, as the backend writes it. */
-  var CLOCK_RE = /\d\d:\d\d:\d\d/;
-
   /** Whether the picture has been preloaded for this session. */
   var imagePreloaded = false;
 
-  /**
-   * Finds when a lock ends, from the time left it was answered with.
-   *
-   * @param {!Error} error The `locked` or `device_locked` error.
-   * @return {number} The end, in milliseconds.
-   */
-  A.lockEnd = function (error) {
-    var seconds = Number(error.details?.seconds) || 0;
-    return Date.now() + seconds * MS_PER_SECOND;
-  };
-
-  /**
-   * Keeps a time left up to date on screen, measured from the clock so a
-   * slow tab does not drift. It stops at zero, when the node leaves the
-   * page, or when told to.
-   *
-   * @param {!Element} node Where the text goes.
-   * @param {number} endMs When the time runs out.
-   * @param {function(string): string} text Builds the text from the time.
-   * @return {function()} Stops the countdown.
-   */
-  A.countdown = function (node, endMs, text) {
-    var timer = 0;
-    /** Writes the time left and books the next second. */
-    function tick() {
-      var left = Math.max(0, Math.ceil((endMs - Date.now()) / MS_PER_SECOND));
-      node.textContent = text(Rules.clockText(left));
-      if (left > 0 && node.isConnected) timer = setTimeout(tick, MS_PER_SECOND);
-    }
-    tick();
-    return function () {
-      clearTimeout(timer);
-    };
-  };
-
-  /**
-   * Puts the live time into a message that names the time left.
-   *
-   * @param {string} message The message, with a time such as `00:30:00`.
-   * @return {function(string): string} The message with a given time.
-   */
-  A.withClock = function (message) {
-    return function (time) {
-      return message.replace(CLOCK_RE, time);
-    };
-  };
+  A.lockEnd = ui.lockEnd;
+  A.countdown = ui.countdown;
+  A.withClock = ui.withClock;
 
   /** Starts loading the picture once, when the lock screen opens. */
   function preloadImage() {

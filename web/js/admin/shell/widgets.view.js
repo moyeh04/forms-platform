@@ -1,23 +1,18 @@
 /**
- * The small controls every dashboard screen is built from: a badge, a
- * labelled field, a checkbox, a text box, a number box and a dropdown.
+ * Admin-only form and action primitives (`A.field`, `A.check`, `A.text`,
+ * `A.number`, `A.savebar`, `A.actButton`) plus aliases to shared `App.ui`
+ * controls (`A.badge`, `A.toggle`, `A.select`).
  */
 (function (App) {
   "use strict";
 
   var A = App.admin;
-  var h = App.ui.h;
+  var ui = App.ui;
+  var h = ui.h;
 
-  /**
-   * Draws a badge, such as the status of a form.
-   *
-   * @param {string} text Its words.
-   * @param {string=} kind Its look; the words in lower case when absent.
-   * @return {!Element} The badge.
-   */
-  A.badge = function (text, kind) {
-    return h("span", { class: "badge " + (kind || String(text).toLowerCase()) }, text);
-  };
+  A.badge = ui.badge;
+  A.toggle = ui.toggle;
+  A.select = ui.select;
 
   /**
    * Draws a control with its label and a help line.
@@ -57,51 +52,9 @@
         name: o.name || null,
         checked: !!checked,
         disabled: !!o.disabled,
-        onchange: function (e) {
-          onchange(e.target.checked);
-        },
+        onchange: (e) => onchange(e.target.checked),
       }),
       label,
-    );
-  };
-
-  /**
-   * Draws an accessible `<input type="checkbox" role="switch">` toggle.
-   *
-   * @param {*} label The label text or node.
-   * @param {boolean} checked Initial checked state.
-   * @param {function(boolean)} onchange Called with the new boolean value.
-   * @param {{name: (string|undefined), disabled: (boolean|undefined),
-   *     help: (string|undefined), className: (string|undefined)}=} opts
-   *     Optional name, disabled state, helper text, and extra class.
-   * @return {!Element} The switch control.
-   */
-  A.toggle = function (label, checked, onchange, opts) {
-    var o = opts || {};
-    var cls = "switch-row" + (o.className ? " " + o.className : "");
-    var copy = o.help
-      ? h(
-          "span",
-          { class: "switch-copy" },
-          h("span", { class: "switch-label" }, label),
-          h("span", { class: "help switch-help" }, o.help),
-        )
-      : h("span", { class: "switch-label" }, label);
-    return h(
-      "label",
-      { class: cls },
-      copy,
-      h("input", {
-        type: "checkbox",
-        role: "switch",
-        class: "switch-input",
-        name: o.name || null,
-        checked: !!checked,
-        disabled: !!o.disabled,
-        onchange: function (e) {
-          onchange(e.target.checked);
-        },
-      }),
     );
   };
 
@@ -122,9 +75,7 @@
           class: "input",
           type: type,
           value: value == null ? "" : value,
-          oninput: function (e) {
-            onchange(e.target.value);
-          },
+          oninput: (e) => onchange(e.target.value),
         },
         attrs || {},
       ),
@@ -156,27 +107,51 @@
   };
 
   /**
-   * Draws a dropdown.
+   * Draws a busy-guarded async action button.
    *
-   * @param {*} value The value picked.
-   * @param {!Array<*>} options Each a value, or a `[value, label]` pair.
-   * @param {function(string)} onchange Called with the new value.
-   * @return {!Element} The dropdown.
+   * @param {!Object} o `{name, cls, content, onclick, ariaLabel}`.
+   * @return {!Element} Button element.
    */
-  A.select = function (value, options, onchange) {
+  A.actButton = function (o) {
     return h(
-      "select",
+      "button",
       {
-        class: "select",
-        onchange: function (e) {
-          onchange(e.target.value);
-        },
+        type: "button",
+        class: o.cls,
+        name: o.name || null,
+        "aria-label": o.ariaLabel || null,
+        onclick: (e) => A.busy(e.currentTarget, o.onclick),
       },
-      options.map(function (o) {
-        var v = Array.isArray(o) ? o[0] : o;
-        var l = Array.isArray(o) ? o[1] : o;
-        return h("option", { value: v, selected: String(v) === String(value) }, l);
-      }),
+      o.content,
     );
+  };
+
+  /**
+   * Draws the shared sticky `.savebar` shell (`Discard` + primary save + notes).
+   *
+   * @param {!Object} o `{saveLabel, saveName, onSave, onDiscard, noteText, withWarn}`.
+   * @return {{node: !Element, note: !Element, warn: ?Element, saveBtn: !Element}} Bar parts.
+   */
+  A.savebar = function (o) {
+    var note = h("span", { class: "savebar-note", role: "status" }, o.noteText || "");
+    var warn = o.withWarn ? h("span", { class: "savebar-warn" }) : null;
+    var saveBtn = h(
+      "button",
+      {
+        type: "button",
+        class: "btn btn-primary",
+        name: o.saveName || "save",
+        onclick: () => A.busy(saveBtn, o.onSave),
+      },
+      o.saveLabel || "Save",
+    );
+    var discardBtn = h(
+      "button",
+      { type: "button", class: "btn btn-quiet", name: "discard", onclick: o.onDiscard },
+      "Discard",
+    );
+    var textSlot = warn ? h("span", { class: "savebar-text" }, note, warn) : note;
+    var node = h("div", { class: "savebar", hidden: true }, textSlot, discardBtn, saveBtn);
+    return { node, note, warn, saveBtn };
   };
 })(window.App);

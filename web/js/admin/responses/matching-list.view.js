@@ -108,7 +108,7 @@
           "button",
           {
             type: "button",
-            class: "btn sm " + (on ? "btn-primary" : "btn-quiet"),
+            class: "toggle-chip sm",
             dataset: { filter: f[0] },
             "aria-pressed": on ? "true" : "false",
             onclick: function () {
@@ -116,7 +116,8 @@
               m.paint();
             },
           },
-          f[1] + " (" + counts[f[0]] + ")",
+          f[1],
+          h("span", { class: "chip-count" }, String(counts[f[0]])),
         );
       }),
     );
@@ -157,12 +158,11 @@
   function requestList(m) {
     var list = R.visibleRequests(m).map(requestButton.bind(null, m));
     if (list.length) return h("div", { class: "req-list" }, list);
-    return h(
-      "div",
-      { class: "empty match-empty" },
+    return ui.empty(
       m.data.requests.length
         ? "No requests in this filter."
         : "No requests yet. Paste the list above.",
+      { cls: "match-empty" },
     );
   }
 

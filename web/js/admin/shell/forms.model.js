@@ -98,25 +98,7 @@
     return Object.keys(set).sort((a, b) => a.localeCompare(b));
   };
 
-  /**
-   * Builds category buckets (`key`, `label`, `cards`) sorted alphabetically
-   * with uncategorized (`""`) last.
-   *
-   * @param {!Array<!Object>} cards Top-level form cards.
-   * @return {!Array<{key: string, label: string, cards: !Array<!Object>}>}
-   *     Category buckets.
-   */
-  A.categoryBuckets = function (cards) {
-    var map = Object.create(null);
-    cards.forEach((f) => {
-      var key = A.categoryOf(f);
-      if (!map[key]) map[key] = [];
-      map[key].push(f);
-    });
-    return Object.keys(map)
-      .sort((a, b) => (!a ? 1 : !b ? -1 : a.localeCompare(b)))
-      .map((key) => ({ key: key, label: A.categoryLabel(key), cards: map[key] }));
-  };
+  A.categoryBuckets = App.ui.categoryBuckets;
 
   /**
    * Draws the optional Category field with a datalist combobox of existing

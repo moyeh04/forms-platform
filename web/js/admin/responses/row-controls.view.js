@@ -19,10 +19,7 @@
    * @param {!Element} td The cell.
    * @return {!Element} The same cell.
    */
-  R.labelled = function (label, td) {
-    td.dataset.label = label;
-    return td;
-  };
+  R.labelled = App.cells.labelled;
 
   /**
    * Draws the select that sets the status of a submission.
@@ -70,33 +67,26 @@
    * @return {!Element} The select.
    */
   R.reviewSelect = function (form, s, step, onChange) {
-    var sel = A.select(
-      s.review?.[step.id] || "pending",
-      A.REVIEW.map(function (x) {
-        return [x, A.SUB_LABEL[x]];
-      }),
-      function (v) {
-        var prev = s.review?.[step.id] || "pending";
+    return App.cells.reviewControl({
+      value: s.review?.[step.id],
+      step,
+      canEdit: true,
+      ariaLabel: step.label.en + " for " + s.ref,
+      save: function (v) {
         var patch = { review: {} };
         patch.review[step.id] = v;
-        A.call("admin.submission.update", {
+        return A.call("admin.submission.update", {
           slug: form.slug,
           submissionId: s.id,
-          patch: patch,
-        })
-          .then(function () {
-            s.review[step.id] = v;
-            if (onChange) onChange(s, step.id, v);
-            toast(step.label.en + ": " + v, "ok");
-          })
-          .catch(function (e) {
-            sel.value = prev;
-            A.fail(e);
-          });
+          patch,
+        });
       },
-    );
-    sel.setAttribute("aria-label", step.label.en + " for " + s.ref);
-    return sel;
+      onSaved: function (v) {
+        s.review[step.id] = v;
+        if (onChange) onChange(s, step.id, v);
+      },
+      onError: A.fail,
+    });
   };
 
   /**

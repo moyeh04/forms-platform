@@ -1,7 +1,7 @@
 /**
- * The toolbar of the Responses page: view switch, search, status filter,
- * Show marks pill, Refresh, and one unified `.split-action` Print / Export
- * control opening the Print Studio or instant/Google Sheet shortcuts.
+ * The toolbar of the Responses page: view switch, search with live filtered
+ * count, status filter, Show marks pill, Refresh, and one unified `.split-action`
+ * Print / Export control.
  */
 (function (App) {
   "use strict";
@@ -10,77 +10,48 @@
   var [R, h, icon] = [A.responses, ui.h, ui.icon];
 
   /**
-   * Draws a small quiet button with an icon.
-   * @param {string} iconName Icon name.
-   * @param {string} text Label text.
-   * @param {function(!Event)} onclick Click handler.
-   * @param {string=} name Optional button name.
-   * @return {!Element} Button element.
+   * Updates the live filtered result count beside the toolbar search input.
+   * @param {!Object} p Responses page state.
+   * @param {number} shown Visible item count after filtering.
+   * @param {number} total Full item count before filtering.
+   * @param {boolean} filtered True when search or status filter is active.
    */
-  function toolButton(iconName, text, onclick, name) {
-    var attrs = { type: "button", class: "btn btn-quiet sm", name, onclick };
-    return h("button", attrs, icon(iconName, A.ICON_SIZE.LINE), text);
-  }
+  R.paintCount = function (p, shown, total, filtered) {
+    if (!p.countEl) return;
+    p.countEl.hidden = !filtered;
+    p.countEl.textContent = filtered ? shown + " of " + total : "";
+  };
 
   /**
-   * Draws the Show marks pill toggle and keeps `.marks-host` and print synced.
-   * @return {!Element} Chip toggle button.
-   */
-  function showMarksChip() {
-    var shown = App.marks.shown();
-    var btn = h(
-      "button",
-      {
-        type: "button",
-        class: "chip-toggle",
-        name: "show-marks",
-        "aria-pressed": shown ? "true" : "false",
-        onclick: function () {
-          shown = !shown;
-          App.marks.setShown(shown);
-          btn.setAttribute("aria-pressed", shown ? "true" : "false");
-          document.querySelectorAll(".marks-host").forEach((el) => {
-            el.classList.toggle("marks-hidden", !shown);
-          });
-          if (App.printSheet) App.printSheet.reset();
-        },
-      },
-      icon("eye", A.ICON_SIZE.LINE),
-      "Show marks",
-    );
-    return btn;
-  }
-
-  /**
-   * Draws the search input and status filter select.
+   * Draws the search input, live filtered count, and status filter select.
    * @param {!Object} p Responses page state.
    * @return {!Array<!Element>} Filter controls.
    */
   function filters(p) {
-    var search = h("input", {
-      class: "input toolbar-search",
-      type: "search",
-      name: "search",
+    p.searchEl = ui.searchInput({
       value: p.state.q,
-      placeholder: "Search name, code, phone, project",
-      "aria-label": "Search",
-      oninput: function (e) {
-        p.state.q = e.target.value;
+      onInput: function (v) {
+        p.state.q = v;
         p.paint();
       },
     });
-    var statusSel = A.select(
+    p.countEl = h("span", {
+      class: "toolbar-count",
+      role: "status",
+      "aria-live": "polite",
+      hidden: true,
+    });
+    p.statusEl = ui.select(
       p.state.status,
       [["all", "All statuses"]].concat(A.SUB_STATUSES.map((s) => [s, A.SUB_LABEL[s]])),
       function (v) {
         p.state.status = v;
         p.paint();
       },
+      { class: "toolbar-select", "aria-label": "Filter by status" },
     );
-    statusSel.classList.add("toolbar-select");
-    statusSel.setAttribute("aria-label", "Filter by status");
-    if (p.parentForm && p.state.bookingTab === "unbooked") statusSel.hidden = true;
-    return [search, statusSel];
+    if (p.parentForm && p.state.bookingTab === "unbooked") p.statusEl.hidden = true;
+    return [p.searchEl, p.countEl, p.statusEl];
   }
 
   /**
@@ -186,7 +157,11 @@
     if (isTeamOrTask && p.all.length) {
       var dlText =
         form.type === FormType.TASK_SUBMISSION ? "Download all tasks" : "Download all projects";
-      items.push(menuAction(details, "download-all", dlText, () => A.downloadAll(form)));
+      items.push(
+        menuAction(details, "download-all", dlText, () =>
+          App.printSheet?.withPrintChunk(() => A.downloadAll(form)),
+        ),
+      );
     }
     return items;
   }
@@ -245,7 +220,7 @@
    * @param {!Object} p The page.
    */
   R.paintStats = function (p) {
-    App.ui.clear(p.stats);
+    ui.clear(p.stats);
     var tip = "Leaders and members. A student code is counted once.";
     p.stats.append(
       stat(p.all.length, "Total"),
@@ -270,19 +245,21 @@
     var filterItems = [];
     if (p.parentForm && Array.isArray(p.unbooked)) filterItems.push(R.bookingSwitch(p));
     if (Rules.progressOn(form)) {
-      filterItems.push(
-        App.progress.viewSwitch(form.slug, p.state.view, (v) => {
-          p.state.view = v;
-          p.toolbar.replaceWith(R.toolbar(p));
-          p.toolbar.querySelector('.seg-btn[name="view-' + v + '"]')?.focus?.();
-          p.paint();
-        }),
-      );
+      var viewSwitch = App.progress.viewSwitch(form.slug, p.state.view, (v) => {
+        p.state.view = v;
+        viewSwitch.sync(v);
+        p.paint();
+      });
+      filterItems.push(viewSwitch);
     }
     filterItems.push(...filters(p));
-    if (Rules.marksOn(form)) filterItems.push(showMarksChip());
+    if (Rules.marksOn(form)) filterItems.push(App.marks.showChip());
     var actions = [
-      toolButton("refresh", "Refresh", (e) => A.busy(e.currentTarget, p.reload)),
+      ui.toolButton({
+        icon: "refresh",
+        label: "Refresh",
+        onclick: (e) => A.busy(e.currentTarget, p.reload),
+      }),
       splitPrintAction(p),
     ];
     p.toolbar = h(

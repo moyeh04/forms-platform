@@ -11,26 +11,16 @@
   var h = ui.h;
 
   /**
-   * Draws a tab of a form with WhatsApp matching.
+   * Clears search and status filters in place and refocuses search.
    * @param {!Object} p The page.
-   * @param {string} tab matching or list.
-   * @param {string} text Label text.
-   * @return {!Element} The tab button.
    */
-  function tabButton(p, tab, text) {
-    var on = p.state.tab === tab;
-    return h(
-      "button",
-      {
-        type: "button",
-        class: "btn sm " + (on ? "btn-primary" : "btn-quiet"),
-        role: "tab",
-        "aria-selected": String(on),
-        name: "tab-" + tab,
-        onclick: () => ((p.state.tab = tab), paintTabs(p)),
-      },
-      text,
-    );
+  function clearFilters(p) {
+    p.state.q = "";
+    p.state.status = "all";
+    if (p.searchEl) p.searchEl.value = "";
+    if (p.statusEl) p.statusEl.value = "all";
+    paintList(p);
+    if (p.searchEl) p.searchEl.focus();
   }
 
   /**
@@ -40,12 +30,21 @@
    */
   function list(p) {
     if (p.parentForm && p.state.bookingTab === "unbooked") {
-      return R.unbooked(p.form, R.filterUnbooked(p.unbooked || [], p.state.q), p);
+      var unbookedAll = p.unbooked || [];
+      var shown = R.filterUnbooked(unbookedAll, p.state.q);
+      R.paintCount(p, shown.length, unbookedAll.length, !!String(p.state.q || "").trim());
+      return R.unbooked(p.form, shown, p);
     }
+    var filtered = !!String(p.state.q || "").trim() || p.state.status !== "all";
     var rows = p.filtered();
+    R.paintCount(p, rows.length, p.all.length, filtered);
     if (!rows.length) {
-      var empty = "No submissions yet. Share the form link to start collecting.";
-      return h("div", { class: "empty" }, p.all.length ? "Nothing matches that search." : empty);
+      return p.all.length
+        ? ui.empty("Nothing matches your filters.", {
+            actionLabel: "Clear filters",
+            onAction: p.clearFilters,
+          })
+        : ui.empty("No submissions yet. Share the form link to start collecting.");
     }
     if (p.form.type === FormType.RESERVATION) return R.bookings(p.form, rows, p);
     if (p.form.type === FormType.WHATSAPP_REGISTRATION) return R.registrations(p.form, rows, p);
@@ -75,18 +74,34 @@
       paintList(p);
       return;
     }
-    ui.clear(p.tabsBox);
-    var bar = h("div", { class: "actions responses-tabs", role: "tablist" });
-    bar.append(
-      tabButton(p, "matching", "Match WhatsApp requests"),
-      tabButton(p, "list", "All registrations"),
-    );
-    p.tabsBox.appendChild(bar);
+    if (!p.tabBar || !p.tabBar.isConnected) {
+      ui.clear(p.tabsBox);
+      p.tabBar = ui.segmented({
+        role: "tablist",
+        cls: "seg-control responses-tabs",
+        label: "Response view",
+        namePrefix: "tab-",
+        value: p.state.tab,
+        items: [
+          ["matching", "Match WhatsApp requests"],
+          ["list", "All registrations"],
+        ],
+        onPick: function (tab) {
+          p.state.tab = tab;
+          paintTabs(p);
+        },
+      });
+      p.tabsBox.appendChild(p.tabBar);
+    } else {
+      p.tabBar.sync(p.state.tab);
+    }
     var isMatch = p.state.tab === "matching";
     p.stats.hidden = p.needsBox.hidden = p.listBox.hidden = isMatch;
     p.matchBox.hidden = !isMatch;
-    if (isMatch) void R.matching(p.form, p.matchBox, p);
-    else paintList(p);
+    if (isMatch) {
+      R.paintCount(p, 0, 0, false);
+      void R.matching(p.form, p.matchBox, p);
+    } else paintList(p);
   }
 
   /**
@@ -239,6 +254,7 @@
     };
     return Object.assign(p, {
       paint: paintList.bind(null, p),
+      clearFilters: clearFilters.bind(null, p),
       refreshNeeds: R.paintNeeds.bind(null, p),
       onStatusChange: onStatusChange.bind(null, p),
       onReviewChange: invalidateMatching.bind(null, p),

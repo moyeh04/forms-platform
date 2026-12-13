@@ -112,48 +112,23 @@
    * @return {!Element} Segmented radio group element.
    */
   function buildScopeControl(g, c) {
-    var btns = [
-      [MarkScope.TEAM, "Team"],
-      [MarkScope.INDIVIDUAL, "Individual"],
-    ].map((pair) => {
-      var active = c.scope === pair[0];
-      return h(
-        "button",
+    return ui.segmented({
+      items: [
+        { value: MarkScope.TEAM, label: "Team", dataset: { scope: MarkScope.TEAM } },
         {
-          type: "button",
-          class: "seg-btn",
-          role: "radio",
-          tabindex: active ? 0 : -1,
-          "aria-checked": active ? "true" : "false",
-          dataset: { scope: pair[0] },
+          value: MarkScope.INDIVIDUAL,
+          label: "Individual",
+          dataset: { scope: MarkScope.INDIVIDUAL },
         },
-        pair[1],
-      );
+      ],
+      value: c.scope,
+      role: "radiogroup",
+      cls: "seg-control marks-scope",
+      onPick: function (next) {
+        c.scope = next;
+        g.onChange();
+      },
     });
-    /**
-     * Switches the criterion scope and updates ARIA checked and roving tabindex.
-     * @param {string} next Target MarkScope value.
-     */
-    function pick(next) {
-      c.scope = next;
-      btns.forEach((b) => {
-        var on = b.dataset.scope === next;
-        b.setAttribute("aria-checked", on ? "true" : "false");
-        b.setAttribute("tabindex", String(on ? 0 : -1));
-      });
-      g.onChange();
-    }
-    btns.forEach((btn, idx) => {
-      btn.addEventListener("click", () => pick(btn.dataset.scope));
-      btn.addEventListener("keydown", (e) => {
-        if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) return;
-        e.preventDefault();
-        var other = btns[1 - idx];
-        pick(other.dataset.scope);
-        other.focus();
-      });
-    });
-    return h("div", { class: "seg-control marks-scope", role: "radiogroup" }, btns);
   }
 
   /**

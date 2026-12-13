@@ -47,5 +47,19 @@
     return copyByCommand(text);
   }
 
+  /**
+   * Copies text to the clipboard and displays a confirmation or error toast.
+   *
+   * @param {string} value Text to copy.
+   * @param {string=} okMsg Toast message on success; `'Copied'` by default.
+   * @return {!Promise<boolean>} True when copied.
+   */
+  async function copyToast(value, okMsg) {
+    var copied = await copyText(value);
+    App.ui.toast(copied ? okMsg || "Copied" : "Could not copy", copied ? "ok" : "err");
+    return copied;
+  }
+
   App.ui.copyText = copyText;
+  App.ui.copyToast = copyToast;
 })(window.App);

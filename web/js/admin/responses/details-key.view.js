@@ -26,20 +26,7 @@
     });
     ui.clear(box);
     box.appendChild(h("span", { class: "key-inline" }, k.key));
-    box.appendChild(
-      h(
-        "button",
-        {
-          type: "button",
-          class: "btn btn-quiet sm",
-          onclick: function () {
-            void A.copyToast(k.key, "Key copied");
-          },
-        },
-        icon("copy", A.ICON_SIZE.MENU),
-        "Copy",
-      ),
-    );
+    box.appendChild(ui.copyButton({ value: k.key, toast: "Key copied" }));
   }
 
   /**

@@ -32,24 +32,16 @@
    * @return {!Element} Radio group element.
    */
   function phoneStates(b, team, m, mark) {
-    return h(
-      "span",
-      { class: "progress-states", role: "radiogroup", "aria-label": "State" },
-      P.STATES.map((x) =>
-        h(
-          "button",
-          {
-            type: "button",
-            role: "radio",
-            class: "toggle-chip sm state-" + x[0],
-            name: "line-" + team.number + "-" + x[0],
-            "aria-checked": mark.s === x[0] ? "true" : "false",
-            onclick: () => P.change(b, team, m.id, { state: x[0] }),
-          },
-          x[1],
-        ),
-      ),
-    );
+    return ui.segmented({
+      items: P.STATES.map((x) => ({ value: x[0], label: x[1], cls: "state-" + x[0] })),
+      value: mark.s,
+      label: "State",
+      role: "radiogroup",
+      cls: "progress-states",
+      btnCls: "toggle-chip sm",
+      namePrefix: "line-" + team.number + "-",
+      onPick: (val) => P.saveChange(b, team, m.id, { state: val }),
+    });
   }
 
   /**
@@ -73,7 +65,7 @@
               class: "icon-btn sm",
               name: "notes-" + team.number,
               "aria-label": "Notes of team " + team.number,
-              onclick: () => P.open(b, team, m),
+              onclick: () => P.openMark(b, team, m),
             },
             icon("note", NOTE_ICON),
           )
@@ -104,18 +96,14 @@
       b.view.picked = firstOpen(b);
       return P.renderPhone(b);
     }
-    var sel = h(
-      "select",
-      {
-        class: "select",
-        name: "progress-milestone",
-        "aria-label": "Milestone",
-        onchange: function (e) {
-          b.view.picked = e.target.value;
-          b.paint();
-        },
+    var sel = ui.select(
+      m.id,
+      b.milestones.map((x) => [x.id, x.label.en]),
+      function (v) {
+        b.view.picked = v;
+        b.paint();
       },
-      b.milestones.map((x) => h("option", { value: x.id, selected: x.id === m.id }, x.label.en)),
+      { name: "progress-milestone", "aria-label": "Milestone" },
     );
     return h(
       "div",
