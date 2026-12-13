@@ -155,7 +155,6 @@ var TransfersView = (function () {
     if (
       form.type === FormType.RESERVATION ||
       form.type === FormType.WHATSAPP_REGISTRATION ||
-      !(form.rules && form.rules.transfers) ||
       !Rules.fieldByRole(form, "members")
     ) {
       return [];

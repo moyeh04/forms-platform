@@ -77,7 +77,15 @@ const RPC_BUDGETS = {
   },
   extendKeys: { openById: 1, getValues: 3, setValues: 2, lockHoldOps: 8 },
   printTeamList: { openById: 1, getValues: 1, setValue: 2, setValues: 3, formatOps: 85 },
-  printMarks: { openById: 2, getValues: 2, setValue: 1, setValues: 2, formatOps: 110 },
+  printMarks: {
+    openById: 2,
+    getValues: 2,
+    setValue: 1,
+    setValues: 2,
+    formatOps: 110,
+    lockWait: 1,
+    propsGetAll: 1,
+  },
   rebuildViews: { openById: 3, getValues: 4, setValue: 0, setFormula: 0, setFormulas: 1 },
 };
 
@@ -607,6 +615,7 @@ test(
     const subs = admin({ action: "admin.submissions", slug: kbForm.slug });
     assert.equal(subs.ok, true);
     assert.equal(subs.submissions.length, SEED_TEAMS);
+    assert.equal(subs.submissions[0].teamMembers.length, 2, "hydrates parent team members");
     assertWithin(
       "warm admin.submissions (keyBooking 20)",
       w.metrics,
@@ -623,6 +632,7 @@ test(
     });
     assert.equal(opened.ok, true);
     assert.equal(opened.data.rows.length, SEED_TEAMS);
+    assert.equal(opened.data.rows[0].mark.members.length, 2, "hydrates parent mark members");
     assertWithin(
       "warm viewer.open (keyBooking 20)",
       w.metrics,
@@ -630,6 +640,7 @@ test(
     );
 
     const revSlotsBefore = w.props.get("REV_SLOTS");
+    assert.ok(revSlotsBefore, "REV_SLOTS initialized before marks save");
     w.resetMetrics();
     const saved = admin({
       action: "admin.marks.save",
