@@ -107,7 +107,7 @@
       { class: "scroll-x" },
       h(
         "table",
-        { class: "data-table" },
+        { class: "data-table cards" },
         V.tableHead(cols),
         h(
           "tbody",
@@ -117,7 +117,9 @@
               "tr",
               { dataset: { id: r.id } },
               cols.map(function (c) {
-                return c.id === "review" ? reviewCell(d, r) : V.cell(c.id, r);
+                var td = c.id === "review" ? reviewCell(d, r) : V.cell(c.id, r);
+                td.dataset.label = c.label;
+                return td;
               }),
             );
           }),

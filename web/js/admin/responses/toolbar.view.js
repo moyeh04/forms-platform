@@ -35,6 +35,38 @@
     );
   }
 
+  /** Storage key matching `App.marks.shown()` in `booking-marks.view.js`. */
+  var SHOW_MARKS_KEY = "forms.marks.show";
+
+  /**
+   * Draws the Show marks pill toggle and keeps `.marks-host` synced.
+   *
+   * @return {!Element} Chip toggle button.
+   */
+  function showMarksChip() {
+    var shown = App.marks.shown();
+    var btn = h(
+      "button",
+      {
+        type: "button",
+        class: "chip-toggle",
+        name: "show-marks",
+        "aria-pressed": shown ? "true" : "false",
+        onclick: function () {
+          shown = !shown;
+          App.storage.set(SHOW_MARKS_KEY, shown ? "show" : "hide");
+          btn.setAttribute("aria-pressed", shown ? "true" : "false");
+          document.querySelectorAll(".marks-host").forEach((el) => {
+            el.classList.toggle("marks-hidden", !shown);
+          });
+        },
+      },
+      icon("eye", A.ICON_SIZE.LINE),
+      "Show marks",
+    );
+    return btn;
+  }
+
   /**
    * Draws the search box and the status filter.
    *
@@ -43,7 +75,7 @@
    */
   function filters(p) {
     var search = h("input", {
-      class: "input",
+      class: "input toolbar-search",
       type: "search",
       name: "search",
       value: p.state.q,
@@ -66,6 +98,7 @@
         p.paint();
       },
     );
+    statusSel.classList.add("toolbar-select");
     statusSel.setAttribute("aria-label", "Filter by status");
     return [search, statusSel];
   }
@@ -157,19 +190,9 @@
   R.toolbar = function (p) {
     var form = p.form;
     var days = form.slots?.days || [];
-    var tools = filters(p).concat([
-      toolButton("refresh", "Refresh", function (e) {
-        A.busy(e.currentTarget, p.reload);
-      }),
-      toolButton("download", "Download CSV", function () {
-        R.downloadCsv(form, p.filtered());
-      }),
-    ]);
-    if (form.type === FormType.TEAM_REGISTRATION || form.type === FormType.TASK_SUBMISSION) {
-      tools = tools.concat(teamTools(p));
-    }
+    var filterItems = [];
     if (Rules.progressOn(form)) {
-      tools.unshift(
+      filterItems.push(
         App.progress.viewSwitch(form.slug, p.state.view, function (v) {
           p.state.view = v;
           p.toolbar.replaceWith(R.toolbar(p));
@@ -177,12 +200,26 @@
         }),
       );
     }
+    filterItems.push(...filters(p));
+    if (Rules.marksOn(form)) filterItems.push(showMarksChip());
+
+    var actionItems = [
+      toolButton("refresh", "Refresh", function (e) {
+        A.busy(e.currentTarget, p.reload);
+      }),
+      toolButton("download", "Download CSV", function () {
+        R.downloadCsv(form, p.filtered());
+      }),
+    ];
+    if (form.type === FormType.TEAM_REGISTRATION || form.type === FormType.TASK_SUBMISSION) {
+      actionItems = actionItems.concat(teamTools(p));
+    }
     // A day sheet needs a day: a reservation with no days has nothing to print.
     if (form.type === FormType.RESERVATION && days.length) {
-      tools.push(daySheet(form, days));
+      actionItems.push(daySheet(form, days));
     }
     if (Rules.marksOn(form)) {
-      tools.push(
+      actionItems.push(
         toolButton(
           "printer",
           "Print marks",
@@ -193,7 +230,12 @@
         ),
       );
     }
-    p.toolbar = h("div", { class: "toolbar" }, tools);
+    p.toolbar = h(
+      "div",
+      { class: "toolbar" },
+      h("div", { class: "toolbar-filters" }, filterItems),
+      h("div", { class: "toolbar-actions" }, actionItems),
+    );
     return p.toolbar;
   };
 })(window.App);

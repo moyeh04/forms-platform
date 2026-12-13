@@ -42,6 +42,9 @@
   /** Pre-indexed normalized search text per row/group object. */
   var searchIndex = new WeakMap();
 
+  /** Cached normalized search query so per-row matching skips repeated normalization. */
+  var cachedQuery = { raw: "", norm: "" };
+
   /**
    * Collects leaf text values from a row or team group object.
    *
@@ -232,9 +235,13 @@
    * @return {boolean} True when it matches, or nothing is searched.
    */
   V.matches = function (obj) {
-    var q = Rules.normalizeSearch(S.q.trim());
-    if (!q) return true;
+    var raw = S.q;
+    if (raw !== cachedQuery.raw) {
+      cachedQuery.raw = raw;
+      cachedQuery.norm = Rules.normalizeSearch(raw.trim());
+    }
+    if (!cachedQuery.norm) return true;
     var hay = searchIndex.has(obj) ? searchIndex.get(obj) : V.reindex(obj);
-    return hay.indexOf(q) !== -1;
+    return hay.indexOf(cachedQuery.norm) !== -1;
   };
 })(window.App);

@@ -139,7 +139,7 @@
   P.viewSwitch = function (slug, view, pick) {
     return h(
       "div",
-      { class: "seg", role: "group", "aria-label": "Show" },
+      { class: "seg-control", role: "group", "aria-label": "Show" },
       [
         ["teams", "Teams"],
         ["progress", "Progress"],
@@ -148,7 +148,7 @@
           "button",
           {
             type: "button",
-            class: "btn sm " + (view === x[0] ? "btn-primary" : "btn-quiet"),
+            class: "seg-btn",
             name: "view-" + x[0],
             "aria-pressed": view === x[0] ? "true" : "false",
             onclick: function () {

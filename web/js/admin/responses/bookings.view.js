@@ -1,7 +1,7 @@
 /**
- * Reservations: each day is its own block with its bookings in the order
- * of the timetable, each with its marks, and the switch that shows or hides
- * the Mark column.
+ * Reservations: each day is its own block with its bookings in timetable
+ * order, using semantic column classes for desktop budgets and <=900px
+ * editorial stacked cards.
  */
 (function (App) {
   "use strict";
@@ -17,17 +17,17 @@
   var LINK_ICON = 15;
 
   /**
-   * Draws the project title, a link to the team's Drive files when it has
-   * one. The server gives the link of the team's registration.
+   * Draws the project title, linked to the team's Drive files when present.
+   * Leaves blank cells truly empty so mobile cards omit unused lines.
    *
    * @param {!Object} s The submission.
    * @return {!Element} The cell.
    */
   function projectCell(s) {
-    if (!s.link) return h("td", null, s.title);
+    if (!s.link) return h("td", { class: "col-title" }, s.title || "");
     return h(
       "td",
-      null,
+      { class: "col-title" },
       h(
         "a",
         { href: s.link, target: "_blank", rel: "noopener" },
@@ -38,15 +38,31 @@
   }
 
   /**
+   * Draws the teammates cell with each Arabic name isolated in `<bdi>`.
+   *
+   * @param {!Array<!Object>} list Teammate objects.
+   * @return {!Element} The cell.
+   */
+  function teammatesCell(list) {
+    var names = list.map((m) => m.name).filter(Boolean);
+    if (!names.length) return h("td", { class: "col-members" });
+    var nodes = [];
+    names.forEach((name, i) => {
+      if (i) nodes.push(", ");
+      nodes.push(ui.bdi(name));
+    });
+    return h("td", { class: "col-members" }, nodes);
+  }
+
+  /**
    * Draws the Mark cell of a booking, which opens its marks.
    *
    * @param {!Object} form The form.
-   * @param {!Object} s The submission, with `marks` as the server gives
-   *     them for the team behind it; they change on save.
+   * @param {!Object} s The submission, with `marks` as the server gives them.
    * @return {!Element} The cell.
    */
   function markCell(form, s) {
-    return App.marks.cell({
+    var td = App.marks.cell({
       title: "Marks · " + (s.title || s.ref),
       view: s.marks,
       canEdit: true,
@@ -60,6 +76,8 @@
         });
       },
     });
+    td.classList.add("col-mark");
+    return td;
   }
 
   /**
@@ -74,33 +92,30 @@
   function bookingRow(form, s, showTeammates, page) {
     var L = R.labelled;
     var slot = s.data?.slot || {};
-    var day = (form.slots?.days || []).find(function (d) {
-      return d.id === slot.day;
-    });
+    var day = (form.slots?.days || []).find((d) => d.id === slot.day);
     var timeLabel = slot.time ? Rules.formatSlotLabel(day || null, slot.time) : "";
     var mateList = s.data.members?.length
       ? s.data.members
-      : (s.teamMembers || []).filter(function (m) {
-          return !m.leader;
-        });
-    var teammates = mateList
-      .map(function (member) {
-        return member.name;
-      })
-      .filter(Boolean)
-      .join(", ");
+      : (s.teamMembers || []).filter((m) => !m.leader);
     return h(
       "tr",
       null,
-      L("Time", h("td", { class: "mono" }, timeLabel)),
-      L("Team leader", h("td", { class: "nm" }, ui.bdi(s.name))),
-      L("Code", h("td", { class: "mono" }, s.code)),
-      L("Phone", h("td", { class: "mono" }, s.phone)),
+      L("Time", h("td", { class: "col-time mono" }, timeLabel)),
+      L("Team leader", h("td", { class: "col-name nm" }, ui.bdi(s.name))),
+      L("Code", h("td", { class: "col-code mono" }, s.code || "")),
+      L(
+        "Phone",
+        h(
+          "td",
+          { class: "col-phone mono tel" },
+          s.phone ? h("a", { href: "tel:" + s.phone }, s.phone) : "",
+        ),
+      ),
       L("Project", projectCell(s)),
-      showTeammates ? L("Teammates", h("td", null, teammates)) : null,
+      showTeammates ? L("Teammates", teammatesCell(mateList)) : null,
       L("Mark", markCell(form, s)),
-      L("Status", h("td", null, R.statusSelect(form, s, page?.onStatusChange))),
-      h("td", null, R.detailsButton(form, s, page)),
+      L("Status", h("td", { class: "col-status" }, R.statusSelect(form, s, page?.onStatusChange))),
+      h("td", { class: "col-actions" }, R.detailsButton(form, s, page)),
     );
   }
 
@@ -117,22 +132,22 @@
       h(
         "tr",
         null,
-        h("th", { scope: "col" }, "Time"),
-        h("th", { scope: "col" }, "Team leader"),
-        h("th", { scope: "col" }, "Code"),
-        h("th", { scope: "col" }, "Phone"),
-        h("th", { scope: "col" }, "Project"),
-        showTeammates ? h("th", { scope: "col" }, "Teammates") : null,
+        h("th", { scope: "col", class: "col-time" }, "Time"),
+        h("th", { scope: "col", class: "col-name" }, "Team leader"),
+        h("th", { scope: "col", class: "col-code" }, "Code"),
+        h("th", { scope: "col", class: "col-phone" }, "Phone"),
+        h("th", { scope: "col", class: "col-title" }, "Project"),
+        showTeammates ? h("th", { scope: "col", class: "col-members" }, "Teammates") : null,
         h("th", { scope: "col", class: "col-mark" }, "Mark"),
-        h("th", { scope: "col" }, "Status"),
-        h("th", { scope: "col" }),
+        h("th", { scope: "col", class: "col-status" }, "Status"),
+        h("th", { scope: "col", class: "col-actions" }),
       ),
     );
   }
 
   /**
-   * Draws the bookings, grouped by day, under the switch of the Mark
-   * column.
+   * Draws the bookings, grouped by day, inside a `.marks-host` container
+   * synced with the toolbar's Show marks toggle.
    *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} rows The submissions.
@@ -142,9 +157,10 @@
   R.bookings = function (form, rows, page) {
     var members = Rules.fieldByRole(form, "members");
     var showTeammates = !!members && members.enabled !== false;
-    var list = h(
+    var hostCls = "marks-host" + (App.marks.shown() ? "" : " marks-hidden");
+    return h(
       "div",
-      null,
+      { class: hostCls },
       R.dayGroups(form, rows).map(function (g, i) {
         return h(
           "section",
@@ -160,23 +176,20 @@
           ),
           h(
             "div",
-            { class: "scroll-x" },
+            { class: "booking-scroll" },
             h(
               "table",
-              { class: "mini" },
+              { class: "mini booking-table" },
               tableHead(showTeammates),
               h(
                 "tbody",
                 null,
-                g.rows.map(function (s) {
-                  return bookingRow(form, s, showTeammates, page);
-                }),
+                g.rows.map((s) => bookingRow(form, s, showTeammates, page)),
               ),
             ),
           ),
         );
       }),
     );
-    return h("div", null, h("div", { class: "marks-bar" }, App.marks.toggle(list)), list);
   };
 })(window.App);
