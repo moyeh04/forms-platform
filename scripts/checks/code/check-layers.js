@@ -11,31 +11,50 @@ const { parse } = require("../lib/parse.js");
 const GLOBAL_OBJECTS = new Set(["globalThis", "self"]);
 
 /**
- * Visits every non-declaration identifier reference and every property read on
- * `globalThis`, `this`, or `self` inside a parsed AST.
+ * Returns the static property name of a member or pattern key, or null.
+ * @param {!Object} node An Identifier or Literal AST node.
+ * @param {boolean} computed Whether the access is computed (`[...]`).
+ * @return {?string} The property name, or null if dynamic.
+ */
+function staticKey(node, computed) {
+  if (!computed && node.type === "Identifier") return node.name;
+  return computed && node.type === "Literal" && typeof node.value === "string" ? node.value : null;
+}
+
+/**
+ * Emits property references read or destructured off `globalThis`/`this`/`self`.
+ * @param {!Object} target A MemberExpression property or ObjectPattern node.
+ * @param {?Object} source The object expression being read or destructured.
+ * @param {function(string, number)} onRef Called with `(name, line)`.
+ */
+function emitGlobal(target, source, onRef) {
+  const isGlob =
+    source &&
+    (source.type === "ThisExpression" ||
+      (source.type === "Identifier" && GLOBAL_OBJECTS.has(source.name)));
+  if (!isGlob) return;
+  if (target.type === "MemberExpression") {
+    const key = staticKey(target.property, target.computed);
+    if (key) onRef(key, target.loc.start.line);
+  } else if (target.type === "ObjectPattern") {
+    for (const p of target.properties) {
+      const key = p.type === "Property" ? staticKey(p.key, p.computed) : null;
+      if (key) onRef(key, p.key.loc.start.line);
+    }
+  }
+}
+
+/**
+ * Visits every non-declaration identifier reference and global property read.
  * @param {!Object} ast The acorn AST.
  * @param {function(string, number)} onRef Called with `(name, line)`.
  */
 function forEachReference(ast, onRef) {
   walk.simple(ast, {
-    Identifier(node) {
-      onRef(node.name, node.loc.start.line);
-    },
-    MemberExpression(node) {
-      const isGlobal =
-        node.object.type === "ThisExpression" ||
-        (node.object.type === "Identifier" && GLOBAL_OBJECTS.has(node.object.name));
-      if (!isGlobal) return;
-      if (!node.computed && node.property.type === "Identifier") {
-        onRef(node.property.name, node.loc.start.line);
-      } else if (
-        node.computed &&
-        node.property.type === "Literal" &&
-        typeof node.property.value === "string"
-      ) {
-        onRef(node.property.value, node.loc.start.line);
-      }
-    },
+    Identifier: (node) => onRef(node.name, node.loc.start.line),
+    MemberExpression: (node) => emitGlobal(node, node.object, onRef),
+    VariableDeclarator: (node) => emitGlobal(node.id, node.init, onRef),
+    AssignmentExpression: (node) => emitGlobal(node.left, node.right, onRef),
   });
 }
 
@@ -113,12 +132,8 @@ function checkSource(file, source, rules) {
         out.push({ file, line, rule: "layers", message: `${name} is in ${home}; ${rule.why}` });
       }
       if (rule.globals.has(name)) {
-        out.push({
-          file,
-          line,
-          rule: "layers",
-          message: `${name} is a raw Apps Script global; ${rule.why}`,
-        });
+        const message = `${name} is a raw Apps Script global; ${rule.why}`;
+        out.push({ file, line, rule: "layers", message });
       }
     }
   });
@@ -137,14 +152,8 @@ function checkNamespace(file, ast, exempt) {
   if (exempt.has(file)) return [];
   const expected = namespaceOf(file);
   if (topLevelVars(ast).includes(expected)) return [];
-  return [
-    {
-      file,
-      line: 1,
-      rule: "layers",
-      message: `must declare top-level namespace ${expected} matching filename`,
-    },
-  ];
+  const message = `must declare top-level namespace ${expected} matching filename`;
+  return [{ file, line: 1, rule: "layers", message }];
 }
 
 /**
@@ -251,22 +260,15 @@ function checkGraph(entries, layerConfig, scope) {
   const { fileGraph, featureGraph, featureFiles } = buildGraphs(parsed, featureRe);
   for (const scc of findSccs(fileGraph)) {
     if (scope && !scc.some((f) => scope.has(f))) continue;
-    out.push({
-      file: scc[0],
-      line: 1,
-      rule: "layers",
-      message: `circular file dependency (${scc.length} files): ${scc.join(", ")}`,
-    });
+    const message = `circular file dependency (${scc.length} files): ${scc.join(", ")}`;
+    out.push({ file: scc[0], line: 1, rule: "layers", message });
   }
   for (const scc of findSccs(featureGraph)) {
     const members = scc.flatMap((feat) => featureFiles.get(feat) || []);
     if (scope && !members.some((f) => scope.has(f))) continue;
-    out.push({
-      file: members.toSorted((a, b) => a.localeCompare(b))[0],
-      line: 1,
-      rule: "layers",
-      message: `circular feature dependency (${scc.length} features): ${scc.join(", ")}`,
-    });
+    const file = members.toSorted((a, b) => a.localeCompare(b))[0];
+    const message = `circular feature dependency (${scc.length} features): ${scc.join(", ")}`;
+    out.push({ file, line: 1, rule: "layers", message });
   }
   return out;
 }

@@ -641,8 +641,10 @@ defines one namespace named after it (`clients.repository.js` defines
 `ClientsRepository`) that holds its functions. `backend/platform/` encapsulates
 every Google Apps Script global (`MailApp`, `DriveApp`, `UrlFetchApp`,
 `ScriptApp`, `PropertiesService`, `CacheService`, `Utilities`,
-`SpreadsheetApp`, `HtmlService`) behind explicit ports, feature dependencies
-form a strict directed acyclic graph with zero file- or feature-level cycles,
+`SpreadsheetApp`, `HtmlService`, `LockService`, `Session`, `ContentService`)
+behind explicit ports, feature rules and repositories stay strictly isolated,
+feature dependencies form a strict directed acyclic graph with zero file- or
+feature-level cycles,
 and `routes.js` acts as the composition root wiring cross-feature hooks and
 joining each action to its controller handler. `entry-points.js` holds the
 functions Apps Script calls by name. The diagram shows the features;

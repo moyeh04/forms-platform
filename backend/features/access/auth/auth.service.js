@@ -77,22 +77,19 @@ var AuthService = (function () {
    */
   function failLocked_(device, untilMs) {
     var details = RateLimit.details(untilMs);
-    var left = Time.clockText(details.seconds);
+    var retry =
+      details.seconds > 0 ? "Try again in " + Time.clockText(details.seconds) : "Try again shortly";
     if (device) {
       ApiError.fail(
         "device_locked",
-        "Too many wrong PINs on this device. Try again in " +
-          left +
+        "Too many wrong PINs on this device. " +
+          retry +
           ", or unlock the admin page from the Forms Platform menu in the " +
           "sheet.",
         details,
       );
     }
-    ApiError.fail(
-      "locked",
-      lockMessage() || "Too many wrong PINs. Try again in " + left + ".",
-      details,
-    );
+    ApiError.fail("locked", lockMessage() || "Too many wrong PINs. " + retry + ".", details);
   }
 
   /**

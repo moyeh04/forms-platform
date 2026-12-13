@@ -128,9 +128,11 @@ test("Layer check: catches aliases, destructuring, bare identifiers, and globalT
       "Object.values(FormsRepository);\n" +
       "globalThis.DriveApp.getFileById('x');\n" +
       "this.MailApp.sendEmail({});\n" +
-      "self['SpreadsheetApp'].flush();\n",
+      "self['SpreadsheetApp'].flush();\n" +
+      "var { UrlFetchApp } = globalThis;\n" +
+      "({ ['LockService']: ls } = this);\n",
   );
-  assert.equal(bypasses.length, 7);
+  assert.equal(bypasses.length, 9);
 
   // Non-reference positions (property keys, member names, params) must not trigger false hits.
   assert.deepEqual(
