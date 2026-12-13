@@ -409,3 +409,72 @@ test(
     assert.equal(noKeys.$$(".banner button").length, 0, "no key button when keys are turned off");
   },
 );
+
+test(
+  "Bylaw 2018: filters section options to -T#, hints on clear, and validates " + "418-420 codes",
+  async () => {
+    const w = boot("team_registration");
+    w.admin({
+      action: "admin.lists.set",
+      key: "sections",
+      values: ["4C-TH1", "4C-TH2", "4C-O1", "4C-T1", "4C-T2"],
+    });
+    const p = await open(w);
+    await fillAbout(p, "4230999");
+    p.submitForm();
+    await settle();
+
+    // Picking Bylaw 2018 clears non-T# section, narrows options to -T#, and shows inline hint.
+    p.pick("major", "حاسبات");
+    p.pick("level", "صفر / الأولى");
+    p.pick("section", "4C-TH1");
+    p.pick("curriculum", "2018");
+    await settle(2);
+    const opts2018 = [...p.$('select[name="section"]').options].map((o) => o.value).filter(Boolean);
+    assert.deepEqual(opts2018, ["4C-T1", "4C-T2"]);
+    assert.equal(p.$('select[name="section"]').value, "");
+    assert.ok(p.$('[data-path="section"] .hint').textContent.includes("-T"));
+
+    // Switching back to 2020 restores all options cleanly.
+    p.pick("curriculum", "2020");
+    await settle(2);
+    const opts2020 = [...p.$('select[name="section"]').options].map((o) => o.value).filter(Boolean);
+    assert.deepEqual(opts2020, ["4C-TH1", "4C-TH2", "4C-O1", "4C-T1", "4C-T2"]);
+
+    // Bylaw 2018 with 423xxxx code blocks with friendly EN/AR error; 419xxxx passes.
+    p.pick("curriculum", "2018");
+    p.pick("section", "4C-T1");
+    p.submitForm();
+    await settle();
+    p.click('input[name="team_size"][value="1"]');
+    p.submitForm();
+    await settle();
+    p.type('[name="title"]', "Bylaw Project");
+    p.submitForm();
+    await settle();
+    p.submitForm();
+    await settle(8);
+    assert.equal(p.$(".trail .is-current .trail-label").textContent, "About you");
+    assert.ok(p.$('[data-path="leader_code"] .error').textContent.includes("418, 419, or 420"));
+
+    // Switch to Arabic to confirm localized error copy, then enter valid 419xxxx code and submit.
+    p.clickText("العربية");
+    await settle(2);
+    p.fire(p.$('[name="leader_code"]'), "blur");
+    assert.ok(p.$('[data-path="leader_code"] .error').textContent.includes("2018"));
+    p.type('[name="leader_code"]', "4190123");
+    p.fire(p.$('[name="leader_code"]'), "blur");
+    assert.equal(p.$('[data-path="leader_code"] .error').textContent, "");
+    p.submitForm();
+    await settle();
+    p.submitForm();
+    await settle();
+    p.submitForm();
+    await settle();
+    p.submitForm();
+    await settle();
+    p.submitForm();
+    await settle(10);
+    assert.ok(p.$(".ticket"), "valid Bylaw 2018 registration completes with ticket");
+  },
+);

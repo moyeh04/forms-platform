@@ -620,3 +620,42 @@ test("Setup SWR: skips onFresh during typing debounce and keeps active tab", asy
   );
   assert.equal(p.$('[name="title"]').value, "Server Renamed");
 });
+
+test("Setup controls overview: syncs live switches, opens panels, and saves cleanly", async () => {
+  const w = boot();
+  const f = w.make("reservation", "Oral Defense");
+  const p = await openAdmin(w, `#/f/${f.slug}/settings`);
+
+  const grid = p.$(".controls-overview");
+  assert.ok(grid, "Form controls summary grid renders on Setup");
+  assert.equal(grid.hidden, false);
+  const emailSw = p.$('[name="overview-confirmEmail"]');
+  const marksSw = p.$('[name="overview-marks"]');
+  assert.equal(emailSw.getAttribute("role"), "switch");
+  assert.equal(marksSw.getAttribute("role"), "switch");
+  assert.equal(emailSw.checked, true);
+  assert.equal(marksSw.checked, true);
+
+  // Toggling overview switch syncs the backing panel checkbox, tile summary, and sticky savebar.
+  emailSw.checked = false;
+  p.fire(emailSw, "change");
+  assert.equal(p.$('[name="confirmEmail"]').checked, false);
+  assert.equal(p.$(".savebar").hidden, false);
+
+  marksSw.checked = false;
+  p.fire(marksSw, "change");
+  assert.equal(p.$('[name="marks-enabled"]').checked, false);
+  assert.equal(p.$(".marks-setup-body").hidden, true);
+
+  // Clicking a control tile opens its Setup panel.
+  const marksTileBtn = [...p.$$(".control-tile-btn")].find((b) =>
+    b.textContent.includes("Booking marks"),
+  );
+  marksTileBtn.click();
+  assert.equal(p.$('[data-panel="Marks"] .panel-body').hidden, false);
+
+  p.click('[name="save"]');
+  await settle(12);
+  const saved = w.admin({ action: "admin.forms.get", id: f.id }).form;
+  assert.deepEqual([saved.notifications.confirmEmail, saved.marks.enabled], [false, false]);
+});

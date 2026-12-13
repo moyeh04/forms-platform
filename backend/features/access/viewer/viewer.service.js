@@ -205,7 +205,9 @@ var ViewerService = (function () {
           members: R.membersOf(form, r.data),
         };
         var alert = client.showSizeAlerts ? R.sizeAlertOf(alerts, g.members.length) : "";
+        var accepted = client.showSizeAlerts ? R.readSizeAccepted(r.data) : null;
         if (alert) g.alert = alert;
+        if (accepted) g.sizeAccepted = accepted;
         if (seesProgress_(form, client)) g.progress = R.linkProgress(form, r.progress);
         if (hidden.indexOf("title") !== -1) delete g.title;
         if (hidden.indexOf("link") !== -1) delete g.link;
@@ -268,29 +270,10 @@ var ViewerService = (function () {
       );
   }
 
-  /**
-   * Sets the status of one review step of a submission and notifies views.
-   * @param {!Object} form The form.
-   * @param {string} submissionId The id of the submission.
-   * @param {string} stepId The review step.
-   * @param {string} status Its new status.
-   * @throws {ApiError} `submission_not_found`.
-   */
-  function reviewSubmission_(form, submissionId, stepId, status) {
-    Lock.withLock(() => {
-      var r = ResponsesRepository.readResponses(form).find((x) => x.id === submissionId);
-      if (!r) ApiError.fail("submission_not_found", "That submission does not exist.");
-      ResponsesReview.setReviewStep(form, r, stepId, status);
-      ResponsesRepository.saveResponse(form, r);
-    });
-    ResponsesNotify.afterChange(form);
-  }
-
   return {
     viewerForms: viewerForms_,
     requireClientForm: requireClientForm_,
     effectiveMarkHidden: effectiveMarkHidden_,
-    reviewSubmission: reviewSubmission_,
     reservationRows: reservationRows_,
     teamGroups: teamGroups_,
     progressOf: progressOf_,

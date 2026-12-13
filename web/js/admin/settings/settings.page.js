@@ -44,8 +44,7 @@
 
   /**
    * Keeps whether a section is open.
-   *
-   * @param {!Object} open The open sections of the form, by title.
+   * @param {!Object} open Open sections by title.
    * @param {string} title The section.
    * @param {boolean} isOpen Whether it is open now.
    */
@@ -104,13 +103,9 @@
   }
 
   /**
-   * Draws every panel and puts them in their tabs. The order matters: the
-   * question list reads the section rule, and the teammates reuse the
-   * question rows.
-   *
+   * Draws every panel and puts them in their tabs.
    * @param {!Object} s The settings page, which keeps the panels.
-   * @return {!Array<!Object>} The tabs: `id`, `label`, `panels`, and
-   *     `alert()` when the tab can ask for attention.
+   * @return {!Array<!Object>} Tabs with `id`, `label`, `panels`, optional `alert`.
    */
   function buildTabs(s) {
     var general = A.generalPanel(s);
@@ -127,8 +122,17 @@
     var review = A.reviewPanel(s);
     var progress = s.f.type === FormType.TEAM_REGISTRATION ? A.progressPanel(s) : null;
     s.marksPanel = s.isReservation ? A.marksPanel(s) : null;
+    var overview = A.controlsOverview(s, {
+      general,
+      editKey,
+      emails,
+      review,
+      progress,
+      alerts: size.alertsPanel,
+      marks: s.marksPanel,
+    });
     var questions = [s.questionsPanel, size.sizePanel, s.teammates?.panel];
-    var setup = [general, who, editKey, emails, limits, size.alertsPanel];
+    var setup = [overview, general, who, editKey, emails, limits, size.alertsPanel];
     return [
       { id: "questions", label: "Questions", panels: questions },
       s.timetablePanel
@@ -148,11 +152,8 @@
   }
 
   /**
-   * Links each panel to its tab, pins the work areas open, and opens the
-   * sections that were open before the page was drawn again.
-   *
-   * @param {!Object} s The settings page: `tabs`. `sections` is set here,
-   *     every panel in order.
+   * Links each panel to its tab, pins work areas open, and restores open state.
+   * @param {!Object} s Settings state (`tabs`; sets `sections`).
    */
   function placePanels(s) {
     s.sections = [];
@@ -175,9 +176,7 @@
   }
 
   /**
-   * Shows a tab and draws the tab bar again. The address follows the tab
-   * without loading the page again, so changes in other tabs stay.
-   *
+   * Shows a tab and redraws the tab bar without reloading the page.
    * @param {!Object} s The settings page: `tabs`, `sections`, `tabBar`.
    * @param {!Object} tab The tab.
    */

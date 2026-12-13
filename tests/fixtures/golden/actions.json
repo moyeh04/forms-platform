@@ -251,6 +251,13 @@
   "form_not_found",
   "bad_pin"
  ],
+ "admin.submission.acceptSize": [
+  "bad_pin",
+  "bad_pin",
+  "bad_pin",
+  "form_not_found",
+  "bad_pin"
+ ],
  "admin.submission.delete": [
   "bad_pin",
   "bad_pin",
@@ -370,6 +377,13 @@
   "bad_token",
   "bad_token"
  ],
+ "viewer.marks.config": [
+  "bad_token",
+  "bad_token",
+  "bad_token",
+  "bad_token",
+  "bad_token"
+ ],
  "viewer.marks.save": [
   "bad_token",
   "bad_token",
@@ -399,6 +413,13 @@
   "bad_token"
  ],
  "viewer.review": [
+  "bad_token",
+  "bad_token",
+  "bad_token",
+  "bad_token",
+  "bad_token"
+ ],
+ "viewer.team.acceptSize": [
   "bad_token",
   "bad_token",
   "bad_token",

@@ -21,6 +21,7 @@ const out = path.join(root, "dist");
 const ESBUILD_OPTIONS = {
   minify: true,
   target: "es2019",
+  charset: "utf8",
 };
 
 /**

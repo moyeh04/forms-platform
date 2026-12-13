@@ -66,6 +66,46 @@
   };
 
   /**
+   * Draws an accessible `<input type="checkbox" role="switch">` toggle.
+   *
+   * @param {*} label The label text or node.
+   * @param {boolean} checked Initial checked state.
+   * @param {function(boolean)} onchange Called with the new boolean value.
+   * @param {{name: (string|undefined), disabled: (boolean|undefined),
+   *     help: (string|undefined), className: (string|undefined)}=} opts
+   *     Optional name, disabled state, helper text, and extra class.
+   * @return {!Element} The switch control.
+   */
+  A.toggle = function (label, checked, onchange, opts) {
+    var o = opts || {};
+    var cls = "switch-row" + (o.className ? " " + o.className : "");
+    var copy = o.help
+      ? h(
+          "span",
+          { class: "switch-copy" },
+          h("span", { class: "switch-label" }, label),
+          h("span", { class: "help switch-help" }, o.help),
+        )
+      : h("span", { class: "switch-label" }, label);
+    return h(
+      "label",
+      { class: cls },
+      copy,
+      h("input", {
+        type: "checkbox",
+        role: "switch",
+        class: "switch-input",
+        name: o.name || null,
+        checked: !!checked,
+        disabled: !!o.disabled,
+        onchange: function (e) {
+          onchange(e.target.checked);
+        },
+      }),
+    );
+  };
+
+  /**
    * Draws an input box that reports each change.
    *
    * @param {string} type The kind of box.

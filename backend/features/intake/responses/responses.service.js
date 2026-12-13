@@ -76,6 +76,7 @@ var ResponsesService = (function () {
   function adminView_(r) {
     var o = Object.assign({}, r);
     o.keyKnown = !!(r.keyHash && r.keySeal);
+    o.sizeAccepted = Rules.readSizeAccepted(r.data);
     delete o._row;
     delete o.keyHash;
     delete o.keySeal;

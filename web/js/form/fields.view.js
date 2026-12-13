@@ -190,6 +190,33 @@
   }
 
   /**
+   * Checks Bylaw 2018 cross-field constraints for one blurred top-level field.
+   *
+   * @param {!Object} field The question.
+   * @param {string} path The path of the answer.
+   * @param {*} value The validated value.
+   * @return {string} Error code, or '' when allowed.
+   */
+  function bylawFieldError(field, path, value) {
+    if (!value || path !== field.id || !Rules.isBylaw2018(S.data.curriculum)) return "";
+    if (
+      field.role === "code" &&
+      Rules.codeLength(field) === Rules.codeLength({}) &&
+      !Rules.isBylaw2018Code(value)
+    ) {
+      return "bylaw_2018_code";
+    }
+    if (
+      field.id === "section" &&
+      Rules.bylaw2018Sections(field.options).length &&
+      !Rules.isBylaw2018Section(value)
+    ) {
+      return "bylaw_2018_section";
+    }
+    return "";
+  }
+
+  /**
    * Checks one answer and shows its error.
    *
    * @param {!Object} field The question.
@@ -197,8 +224,9 @@
    */
   function validateOne(field, path) {
     var v = Rules.validateField(field, P.getVal(path), { form: S.form });
-    if (v.ok) delete S.errors[path];
-    else S.errors[path] = { error: v.error, params: v.params };
+    var bylawErr = v.ok ? bylawFieldError(field, path, v.value) : "";
+    if (v.ok && !bylawErr) delete S.errors[path];
+    else S.errors[path] = bylawErr ? { error: bylawErr } : { error: v.error, params: v.params };
     paintError(path);
   }
 

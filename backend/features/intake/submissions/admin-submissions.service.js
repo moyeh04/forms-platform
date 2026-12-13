@@ -129,6 +129,7 @@ var AdminSubmissionsService = (function () {
     if (!v.ok) ApiError.fail("invalid", "Some answers need fixing.", v.errors);
     if (r.data?._source) v.data._source = r.data._source;
     if (r.data?._manual && !v.data._source) v.data._manual = true;
+    if (r.data?._sizeAccepted) v.data._sizeAccepted = r.data._sizeAccepted;
     var keyBooking = !!(v.data._source?.ref || FormsBooking.keyBookingSource(vform));
     ResponsesRules.checkLimits(vform, v.data, live, { selfId: r.id, keyBooking: keyBooking });
     r.data = v.data;

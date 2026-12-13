@@ -192,3 +192,66 @@ test("Clients SWR: New private link dialog sees forms added during onFresh", asy
     "New private link dialog reads updated forms list after SWR onFresh",
   );
 });
+
+test(
+  "Clients switchboard: role=switch permissions, segmented progress, and " + "capability badges",
+  async () => {
+    const w = boot();
+    w.make("reservation", "Seminar");
+    const p = await openAdmin(w, "#/clients");
+
+    p.click('[name="newClient"]');
+    await settle(2);
+    p.type('[name="clientName"]', "Dr. Salma");
+    const all = p
+      .$$(".dialog .check")
+      .find((l) => l.textContent.includes("All forms"))
+      .querySelector("input");
+    all.checked = true;
+    p.fire(all, "change");
+
+    // Permission switches use accessible role="switch" and save new capability flags.
+    for (const name of [
+      "canReview",
+      "canConfigureMarks",
+      "canAcceptSmallTeams",
+      "showSizeAlerts",
+    ]) {
+      assert.equal(p.$(`.dialog [name="${name}"]`).getAttribute("role"), "switch", name);
+    }
+    for (const name of ["canReview", "canConfigureMarks", "canAcceptSmallTeams"]) {
+      const sw = p.$(`.dialog [name="${name}"]`);
+      sw.checked = true;
+      p.fire(sw, "change");
+    }
+    p.$('.dialog [name="withKey"]').checked = false;
+    p.fire(p.$('.dialog [name="withKey"]'), "change");
+
+    // Progress access uses segmented radiogroup with arrow-key roving focus.
+    const viewBtn = p.$('.dialog [name="progress-see"]');
+    assert.equal(viewBtn.getAttribute("aria-checked"), "true");
+    viewBtn.dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "ArrowRight", bubbles: true }));
+    assert.equal(p.$('.dialog [name="progress-mark"]').getAttribute("aria-checked"), "true");
+    assert.equal(p.$('.dialog [name="progress"]').value, "mark");
+
+    p.clickText("Create link", p.$(".dialog"));
+    await settle(10);
+    p.clickText("Done", p.$(".dialog"));
+    await settle(8);
+
+    const saved = w.admin({ action: "admin.clients.list" }).clients[0];
+    assert.deepEqual(
+      [saved.canReview, saved.canConfigureMarks, saved.canAcceptSmallTeams, saved.progress],
+      [true, true, true, "mark"],
+    );
+    const row = p.$("[data-client]");
+    assert.ok(row.querySelector('[data-label="Can review"]').textContent.includes("Grades"));
+    assert.ok(
+      row.querySelector('[data-label="Can review"]').textContent.includes("Configures marks"),
+    );
+    assert.ok(
+      row.querySelector('[data-label="Small teams"]').textContent.includes("Accepts small teams"),
+    );
+    assert.equal(row.querySelector('[data-label="Progress"]').textContent, "Mark");
+  },
+);

@@ -82,5 +82,20 @@ var AdminSubmissionsController = (function () {
     return AdminSubmissionsService.shownKey(form, req.submissionId);
   }
 
-  return { submissions, update, remove, resetKey, submissionKey };
+  /**
+   * Answers the `admin.submission.acceptSize` action: records or clears a
+   * small-team size exception on one live team submission.
+   *
+   * @param {!Object} req The request body.
+   * @return {*} The answer, sent back as JSON.
+   */
+  function acceptSize(req) {
+    var form = FormsService.requireForm(req.slug || req.id);
+    if (!Rules.fieldByRole(form, "team_size")) {
+      ApiError.fail("wrong_type", "This form does not track team size.");
+    }
+    return TeamsService.acceptSmallTeam(form, req.submissionId, !!req.accepted, "admin");
+  }
+
+  return { submissions, update, remove, resetKey, submissionKey, acceptSize };
 })();

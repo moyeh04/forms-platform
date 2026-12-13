@@ -21,6 +21,15 @@
   /** A whole registration key. */
   var EDIT_KEY = new RegExp("^\\d{" + EDIT_KEY_DIGITS + "}$");
 
+  /** The bylaw value with restricted sections and student code prefixes. */
+  var BYLAW_2018 = "2018";
+
+  /** A Bylaw 2018 section option such as `4C-T1` (excludes `-TH#`). */
+  var BYLAW_2018_SECTION_RE = /-T\d+$/i;
+
+  /** A 7-digit Bylaw 2018 student code (`418xxxx`, `419xxxx`, or `420xxxx`). */
+  var BYLAW_2018_CODE_RE = /^4(?:18|19|20)\d{4}$/;
+
   /**
    * Gives the digits a student code question asks for.
    *
@@ -81,12 +90,109 @@
     return ACCESS_KEY_DIGITS;
   }
 
+  /**
+   * Says whether a curriculum answer is Bylaw 2018.
+   *
+   * @param {*} value The curriculum value.
+   * @return {boolean} True when it is `"2018"`.
+   */
+  function isBylaw2018(value) {
+    return String(value || "").trim() === BYLAW_2018;
+  }
+
+  /**
+   * Says whether a section choice belongs to a Bylaw 2018 `-T#` section.
+   *
+   * @param {*} value The section value.
+   * @return {boolean} True when it ends with `-T` and digits (not `-TH`).
+   */
+  function isBylaw2018Section(value) {
+    return BYLAW_2018_SECTION_RE.test(String(value || "").trim());
+  }
+
+  /**
+   * Says whether a 7-digit student code matches Bylaw 2018 (`418`–`420`).
+   *
+   * @param {*} value The student code.
+   * @return {boolean} True when it starts with `418`, `419`, or `420`.
+   */
+  function isBylaw2018Code(value) {
+    return BYLAW_2018_CODE_RE.test(textRules.latinDigits(value).replace(/\s+/g, ""));
+  }
+
+  /**
+   * Keeps only Bylaw 2018 `-T#` options from a section field's options list.
+   *
+   * @param {?Array<*>} options Raw options (strings or `{value, label}`).
+   * @return {!Array<*>} Matching `-T#` option entries.
+   */
+  function bylaw2018Sections(options) {
+    return (options || []).filter(function (o) {
+      var v = o && typeof o === "object" ? o.value : o;
+      return isBylaw2018Section(v);
+    });
+  }
+
+  /**
+   * Finds an enabled field on `form` matching a predicate.
+   *
+   * @param {?Object} form The form.
+   * @param {function(!Object): boolean} test Predicate on field definitions.
+   * @return {?Object} The matching enabled field, or null.
+   */
+  function enabledField(form, test) {
+    return (
+      (form?.fields || []).find(function (f) {
+        return f.enabled !== false && test(f);
+      }) || null
+    );
+  }
+
+  /**
+   * Applies Bylaw 2018 cross-field checks onto `errors` when `curriculum` is
+   * `"2018"`: requires a `-T#` section (when `-T#` options exist) and a
+   * `418`/`419`/`420` 7-digit leader code.
+   *
+   * @param {?Object} form The form.
+   * @param {!Object} out Cleaned answers so far.
+   * @param {!Object} errors Field errors map, mutated in place.
+   */
+  function applyBylaw2018(form, out, errors) {
+    var curr = enabledField(form, (f) => f.id === "curriculum");
+    if (!curr || !isBylaw2018(out[curr.id])) return;
+    var sec = enabledField(form, (f) => f.id === "section");
+    if (
+      sec &&
+      !errors[sec.id] &&
+      out[sec.id] &&
+      bylaw2018Sections(sec.options).length &&
+      !isBylaw2018Section(out[sec.id])
+    ) {
+      errors[sec.id] = { error: "bylaw_2018_section" };
+    }
+    var code = enabledField(form, (f) => f.role === "code");
+    if (
+      code &&
+      !errors[code.id] &&
+      out[code.id] &&
+      codeLength(code) === CODE_LENGTH &&
+      !isBylaw2018Code(out[code.id])
+    ) {
+      errors[code.id] = { error: "bylaw_2018_code" };
+    }
+  }
+
   var api = {
     codeLength: codeLength,
     validateCode: validateCode,
     editKeyDigits: editKeyDigits,
     isEditKey: isEditKey,
     accessKeyDigits: accessKeyDigits,
+    isBylaw2018: isBylaw2018,
+    isBylaw2018Section: isBylaw2018Section,
+    isBylaw2018Code: isBylaw2018Code,
+    bylaw2018Sections: bylaw2018Sections,
+    applyBylaw2018: applyBylaw2018,
   };
   if (node) module.exports = api;
   root.RulesCodes = api;

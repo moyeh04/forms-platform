@@ -16,6 +16,8 @@ var ClientsRepository = (function () {
     "expires",
     "showSizeAlerts",
     "progress",
+    "canConfigureMarks",
+    "canAcceptSmallTeams",
   ];
 
   /** The per-request memo key for the Clients tab. */
@@ -48,6 +50,7 @@ var ClientsRepository = (function () {
    * @return {!Object} The link, with its `_row`.
    */
   function rowToClient_(r) {
+    var rf = Cell.readFlag;
     return {
       _row: r._row,
       id: String(r.id),
@@ -55,14 +58,16 @@ var ClientsRepository = (function () {
       tokenHash: String(r.tokenHash),
       forms: Json.parseJson(r.forms, []),
       hiddenColumns: Json.parseJson(r.hiddenColumns, []),
-      canReview: Cell.readFlag(r.canReview, false),
-      active: Cell.readFlag(r.active, true),
+      canReview: rf(r.canReview, false),
+      active: rf(r.active, true),
       createdAt: String(r.createdAt),
       keyHash: String(r.keyHash || ""),
       keySeal: String(r.keySeal || ""),
       expires: String(r.expires || ""),
-      showSizeAlerts: Cell.readFlag(r.showSizeAlerts, true),
+      showSizeAlerts: rf(r.showSizeAlerts, true),
       progress: progressAccess_(r.progress),
+      canConfigureMarks: rf(r.canConfigureMarks, false),
+      canAcceptSmallTeams: rf(r.canAcceptSmallTeams, false),
     };
   }
 
@@ -115,20 +120,23 @@ var ClientsRepository = (function () {
    * @return {!Object} The row, by column name.
    */
   function clientToRow_(c) {
+    var wf = Cell.writeFlag;
     return {
       id: c.id,
       name: c.name,
       tokenHash: c.tokenHash,
       forms: JSON.stringify(c.forms),
       hiddenColumns: JSON.stringify(c.hiddenColumns),
-      canReview: Cell.writeFlag(c.canReview, "0"),
-      active: Cell.writeFlag(c.active, "0"),
+      canReview: wf(c.canReview, "0"),
+      active: wf(c.active, "0"),
       createdAt: c.createdAt,
       keyHash: c.keyHash || "",
       keySeal: c.keySeal || "",
       expires: c.expires || "",
-      showSizeAlerts: Cell.writeFlag(c.showSizeAlerts !== false, "0"),
+      showSizeAlerts: wf(c.showSizeAlerts !== false, "0"),
       progress: progressAccess_(c.progress),
+      canConfigureMarks: wf(c.canConfigureMarks, "0"),
+      canAcceptSmallTeams: wf(c.canAcceptSmallTeams, "0"),
     };
   }
 

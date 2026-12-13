@@ -1,13 +1,23 @@
 /**
- * Pre-save grading impact warning banner for the Setup Marks panel. Compares
- * draft criteria against the saved rubric and `res.marksUsage`.
+ * Pre-save grading impact warning banner shared by Admin Setup and Viewer
+ * Configure Marks. Compares draft criteria against the saved rubric and usage.
  */
 (function (App) {
   "use strict";
 
-  var A = App.admin;
   var ui = App.ui;
   var h = ui.h;
+
+  /**
+   * Formats a singular or plural noun with its count.
+   * @param {number} n The count.
+   * @param {string} one Singular form.
+   * @param {string} many Plural form.
+   * @return {string} Counted phrase.
+   */
+  function plural(n, one, many) {
+    return n + " " + (n === 1 ? one : many);
+  }
 
   /**
    * Formats a scope enum value for human-readable impact warnings.
@@ -26,7 +36,7 @@
    * @return {string} Warning sentence, or ''.
    */
   function criterionWarning(old, cur, u) {
-    var teams = A.plural(u.bookings, "booked team", "booked teams");
+    var teams = plural(u.bookings, "booked team", "booked teams");
     if (!cur) {
       return (
         'Removing "' +
@@ -72,22 +82,22 @@
   }
 
   /**
-   * Collects all active pre-save impact warning strings for the Marks panel.
-   * @param {!Object} g Panel state (`f`, `saved`, `res`).
+   * Collects all active pre-save impact warning strings for the criteria builder.
+   * @param {!Object} g Builder state (`marks`, `saved`, `usage`).
    * @return {!Array<string>} Warning sentences.
    */
   function collectWarnings(g) {
-    var usage = g.res.marksUsage || { gradedBookings: 0, byCriterion: {} };
-    if (!g.f.marks.enabled) {
+    var usage = g.usage || { gradedBookings: 0, byCriterion: {} };
+    if (!g.marks.enabled) {
       if (!usage.gradedBookings) return [];
       return [
-        A.plural(usage.gradedBookings, "booked team already has", "booked teams already have") +
+        plural(usage.gradedBookings, "booked team already has", "booked teams already have") +
           " marks. Switching marks off hides them from the table and print sheets; saved marks" +
           " stay in the sheet. Leave marks on to keep them visible.",
       ];
     }
     var byId = Object.create(null);
-    g.f.marks.criteria.forEach((c) => {
+    g.marks.criteria.forEach((c) => {
       if (c.id) byId[c.id] = c;
     });
     var out = [];
@@ -104,9 +114,9 @@
 
   /**
    * Renders pre-save grading impact warnings inside `g.impact`.
-   * @param {!Object} g Panel state (`f`, `saved`, `res`, `impact`).
+   * @param {!Object} g Builder state (`marks`, `saved`, `usage`, `impact`).
    */
-  A.paintMarksImpact = function (g) {
+  function paint(g) {
     var warnings = collectWarnings(g);
     ui.clear(g.impact);
     g.impact.hidden = !warnings.length;
@@ -120,5 +130,7 @@
         ),
       );
     }
-  };
+  }
+
+  App.marksImpact = { paint };
 })(window.App);

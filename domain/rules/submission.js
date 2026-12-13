@@ -277,6 +277,7 @@
       else errors[f.id] = { error: r.error, params: r.params, nested: r.nested };
     });
     markDuplicateCodes(form, out, errors);
+    parts.codes.applyBylaw2018(form, out, errors);
     return { ok: Object.keys(errors).length === 0, errors: errors, data: out };
   }
 

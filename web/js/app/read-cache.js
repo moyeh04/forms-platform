@@ -28,7 +28,8 @@
       "views\\.rebuild|(?:print|download)\\..+)$",
   );
   var FORM_WRITE = /^admin\.(?:submission\.|progress\.|transfer\.|keys\.|matching\.|marks\.)/;
-  var VIEWER_FORM_WRITE = /^viewer\.(?:marks\.save|review|progress\.mark)$/;
+  var VIEWER_FORM_WRITE =
+    /^viewer\.(?:marks\.(?:save|config)|review|progress\.mark|team\.acceptSize)$/;
   var PARENT_PROPAGATE = /^admin\.(?:submission\.(?:update|delete)|transfer\.decide)$/;
   var CLIENT_WRITE = /^admin\.clients\./;
   var LIST_WRITE = /^admin\.lists\./;

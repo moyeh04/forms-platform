@@ -35,7 +35,7 @@
       "Emails go out from your Google account. Students always see their key" +
         " on the success page, and you can look any key up under Responses," +
         " Details.",
-      A.check(
+      A.toggle(
         "Send each student a confirmation email with their reference and key",
         n.confirmEmail !== false,
         function (v) {

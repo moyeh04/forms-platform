@@ -46,7 +46,7 @@
    */
   function levelLine(l, teams) {
     var hit = teams.filter(function (t) {
-      return t.alert === l.level;
+      return t.alert === l.level && !t.sizeAccepted;
     });
     if (!hit.length) return null;
     return h(
@@ -76,19 +76,59 @@
   }
 
   /**
-   * Draws the mark on the card of a small team.
+   * Draws the accepted status pill and optional Undo action for a small team.
+   *
+   * @param {!Object} o Acceptance options (`accepted`, `canAccept`, `onToggle`).
+   * @return {!Element} The pill or pill+Undo group.
+   */
+  function acceptedTag(o) {
+    var okPill = h(
+      "span",
+      {
+        class: "size-tag is-accepted",
+        name: "size-accepted",
+        title: o.accepted.by ? "Accepted by " + o.accepted.by : "Small team accepted",
+      },
+      icon("check", TAG_ICON_SIZE),
+      o.canAccept ? "Small team accepted" : "Accepted",
+    );
+    if (!o.canAccept || !o.onToggle) return okPill;
+    var undoBtn = h(
+      "button",
+      {
+        type: "button",
+        class: "link-btn size-accept-btn",
+        name: "size-accept-undo",
+        "aria-label": "Undo small team acceptance",
+        onclick: function (e) {
+          o.onToggle(false, e.currentTarget);
+        },
+      },
+      "Undo",
+    );
+    return h("span", { class: "size-tag-group" }, okPill, undoBtn);
+  }
+
+  /**
+   * Draws the mark on the card of a small team, or its accepted status pill
+   * with an optional Accept / Undo control for authorized Admin or Client users.
    *
    * @param {?Array<{level: string, below: number}>} levels The levels
    *     that are on.
    * @param {string} alert The level the team falls under, or ''.
-   * @return {?Element} The mark, or null for a team that is not small.
+   * @param {{accepted: (?Object|undefined), canAccept: (boolean|undefined),
+   *     onToggle: (function(boolean, !Element)|undefined)}=} opts Optional
+   *     acceptance state and toggle handler.
+   * @return {?Element} The mark or group, or null for a team that is not small.
    */
-  function tag(levels, alert) {
+  function tag(levels, alert, opts) {
     var l = (levels || []).find(function (x) {
       return x.level === alert;
     });
     if (!l) return null;
-    return h(
+    var o = opts || {};
+    if (o.accepted) return acceptedTag(o);
+    var warnPill = h(
       "span",
       {
         class: "size-tag is-" + l.level,
@@ -98,6 +138,20 @@
       icon("warn", TAG_ICON_SIZE),
       NAME[l.level],
     );
+    if (!o.canAccept || !o.onToggle) return warnPill;
+    var acceptBtn = h(
+      "button",
+      {
+        type: "button",
+        class: "btn btn-quiet sm size-accept-btn",
+        name: "size-accept",
+        onclick: function (e) {
+          o.onToggle(true, e.currentTarget);
+        },
+      },
+      "Accept small team",
+    );
+    return h("span", { class: "size-tag-group" }, warnPill, acceptBtn);
   }
 
   App.sizeAlerts = { summary: summary, tag: tag };

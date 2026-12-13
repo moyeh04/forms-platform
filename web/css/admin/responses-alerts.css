@@ -92,6 +92,28 @@
   font-weight: 700;
   white-space: nowrap;
 }
+.size-tag.is-accepted {
+  --alert: var(--sea);
+  background: var(--tint-a);
+  color: var(--ink);
+}
+.size-tag-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: 8px;
+}
+.size-tag-group .size-tag {
+  margin-inline-start: 0;
+}
+.size-tag-slot {
+  display: inline-flex;
+  align-items: center;
+}
+.size-accept-btn {
+  font-size: var(--fs-help);
+}
 .size-alert-settings .sub-setting .field-row {
   max-width: 22rem;
 }

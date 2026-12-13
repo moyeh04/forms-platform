@@ -27,6 +27,53 @@
   margin: 4px 0 6px;
 }
 
+/* Client permission switchboard and compact column pills. */
+.switchboard {
+  margin: 14px 0;
+  padding: 12px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-md);
+  background: var(--sheet-2);
+}
+.switchboard legend {
+  padding: 0 6px;
+  font-size: var(--fs-label);
+  font-weight: 700;
+  color: var(--ink);
+}
+.switchboard .switch-row + .switch-row {
+  border-top: 1px solid var(--line);
+}
+.col-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 6px;
+}
+.col-pill {
+  position: relative;
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-pill);
+  background: var(--sheet);
+  gap: 8px;
+}
+.col-pill:has(input:checked) {
+  border-color: var(--sea);
+  background: var(--tint-a);
+}
+.col-pill input {
+  width: 16px;
+  height: 16px;
+}
+.cap-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  align-items: center;
+}
+
 /*
  * How long a key or link works: period chips, a date field, and a line saying
  * the result.
