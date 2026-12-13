@@ -21,10 +21,10 @@
         require("./slots.js"),
         require("./form.js"),
         require("./team-size.js"),
-        require("./progress.js"),
-        require("./progress-marks.js"),
-        require("./marks-config.js"),
-        require("./booking-marks.js"),
+        require("./progress/progress.js"),
+        require("./progress/marks.js"),
+        require("./marks/config.js"),
+        require("./marks/booking.js"),
         require("./submission.js"),
       ]
     : [
