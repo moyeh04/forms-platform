@@ -1,7 +1,7 @@
 /**
  * The toolbar of the Responses page: view switch, search, status filter,
  * Show marks pill, Refresh, and one unified `.split-action` Print / Export
- * control separating instant files from Google Sheet & Drive PDF exports.
+ * control opening the Print Studio or instant/Google Sheet shortcuts.
  */
 (function (App) {
   "use strict";
@@ -100,8 +100,22 @@
     return h("button", { type: "button", role: "menuitem", name: name, onclick: onclick }, label);
   }
 
+  /** Prefetches the lazy print/marks chunk quietly in the background. */
+  function prefetchPrintChunk() {
+    App.loadChunk?.("marks")?.catch(() => {});
+  }
+
   /**
-   * Builds Google Sheet & Drive PDF export menu items available for the form.
+   * Prefetches the lazy print/marks chunk once when a print trigger is hovered.
+   * @param {!Element} el Interactive trigger element.
+   */
+  function warmPrintChunk(el) {
+    el.addEventListener("pointerenter", prefetchPrintChunk, { once: true });
+    el.addEventListener("focus", prefetchPrintChunk, { once: true });
+  }
+
+  /**
+   * Builds Google Sheet & Drive PDF/Excel export items available for the form.
    * @param {!Object} form Active form.
    * @param {!Element} details Parent `<details>` closed on pick.
    * @param {!Element} busyBtn Visible split button marked busy while exporting.
@@ -109,11 +123,17 @@
    */
   function sheetExportItems(form, details, busyBtn) {
     var days = form.slots?.days || [];
-    var suffix = " (Google Sheet & PDF)";
     var items = [];
     if (form.type === FormType.RESERVATION && days.length) {
       items.push(
-        menuAction("export-day-sheet", "Day sheet" + suffix, () => {
+        menuAction("export-all-bookings", "All bookings overview", () => {
+          details.open = false;
+          R.printOut(busyBtn, "admin.print.reservations", form, {
+            dayId: "all",
+            includeEmpty: false,
+          });
+        }),
+        menuAction("export-day-sheet", "Day sheet", () => {
           details.open = false;
           R.daySheetDialog(form, days);
         }),
@@ -121,7 +141,7 @@
     }
     if (Rules.marksOn(form)) {
       items.push(
-        menuAction("export-marks-sheet", "Marks sheet" + suffix, () => {
+        menuAction("export-marks-sheet", "Marks sheet", () => {
           details.open = false;
           R.printOut(busyBtn, "admin.print.marks", form);
         }),
@@ -129,7 +149,7 @@
     }
     if (form.type === FormType.TEAM_REGISTRATION || form.type === FormType.TASK_SUBMISSION) {
       items.push(
-        menuAction("export-team-sheet", "Team list" + suffix, () => {
+        menuAction("export-team-sheet", "Team list", () => {
           details.open = false;
           R.printOut(busyBtn, "admin.print.teamList", form);
         }),
@@ -139,7 +159,7 @@
   }
 
   /**
-   * Builds instant-file export items (browser print, CSV, and Download all).
+   * Builds instant-file export items (Print Studio, Quick print, Excel, CSV).
    * @param {!Object} p Responses page state.
    * @param {!Element} details Parent `<details>` closed on pick.
    * @return {!Array<!Element>} Menu nodes.
@@ -148,11 +168,19 @@
     var form = p.form;
     var items = [
       h("span", { class: "menu-group-label" }, "Instant files"),
-      menuAction("print-menu-browser", "Print or save PDF (Ctrl+P)", function () {
+      menuAction("print-menu-studio", "Print & export studio...", () => {
         details.open = false;
-        if (App.printSheet) App.printSheet.print();
+        R.openPrintStudio(p);
       }),
-      menuAction("download-csv", "Download CSV", function () {
+      menuAction("print-menu-browser", "Quick print (Ctrl+P)", () => {
+        details.open = false;
+        App.printSheet?.withPrintChunk(() => App.printSheet.print());
+      }),
+      menuAction("export-xlsx-menu", "Export Excel (.xlsx)", () => {
+        details.open = false;
+        App.printSheet?.exportExcel(() => R.buildPrintDoc(p));
+      }),
+      menuAction("download-csv", "Download CSV", () => {
         details.open = false;
         R.downloadCsv(form, p.filtered());
       }),
@@ -163,7 +191,7 @@
       var dlText =
         form.type === FormType.TASK_SUBMISSION ? "Download all tasks" : "Download all projects";
       items.push(
-        menuAction("download-all", dlText, function () {
+        menuAction("download-all", dlText, () => {
           details.open = false;
           A.downloadAll(form);
         }),
@@ -173,7 +201,7 @@
   }
 
   /**
-   * Draws the unified `.split-action` Print / PDF control and export menu.
+   * Draws the unified `.split-action` Print / Export control and menu.
    * @param {!Object} p Responses page state.
    * @return {!Element} Split action container.
    */
@@ -184,30 +212,28 @@
         type: "button",
         class: "btn btn-quiet sm split-main",
         name: "print-page",
-        onclick: () => App.printSheet?.print(),
+        onclick: () => R.openPrintStudio(p),
       },
       icon("printer", A.ICON_SIZE.LINE),
-      "Print / PDF",
+      "Print / Export",
     );
+    warmPrintChunk(mainBtn);
     var menu = h("div", { class: "more-menu", role: "menu" });
-    var details = h(
-      "details",
-      { class: "more split-more" },
-      h(
-        "summary",
-        {
-          class: "btn btn-quiet sm split-toggle",
-          "aria-label": "More print and export options",
-          "aria-haspopup": "menu",
-        },
-        h("span", { class: "split-caret", "aria-hidden": "true" }),
-      ),
-      menu,
+    var summary = h(
+      "summary",
+      {
+        class: "btn btn-quiet sm split-toggle",
+        "aria-label": "More print and export options",
+        "aria-haspopup": "menu",
+      },
+      h("span", { class: "split-caret", "aria-hidden": "true" }),
     );
+    warmPrintChunk(summary);
+    var details = h("details", { class: "more split-more" }, summary, menu);
     menu.append(...instantExportItems(p, details));
     var sheets = sheetExportItems(p.form, details, mainBtn);
     if (sheets.length) {
-      menu.append(h("span", { class: "menu-group-label" }, "Google Sheet & Drive PDF"), ...sheets);
+      menu.append(h("span", { class: "menu-group-label" }, "Google Sheet & Drive"), ...sheets);
     }
     return h("div", { class: "split-action" }, mainBtn, details);
   }

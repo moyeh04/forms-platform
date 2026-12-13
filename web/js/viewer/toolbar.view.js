@@ -206,6 +206,11 @@
     );
   }
 
+  /** Prefetches the lazy print/marks chunk quietly in the background. */
+  function prefetchPrintChunk() {
+    App.loadChunk?.("marks")?.catch(() => {});
+  }
+
   /**
    * Draws the toolbar of the open form.
    *
@@ -241,12 +246,18 @@
       }),
     );
     var hasMarks = d.kind === "reservation" && d.columns.some((c) => c.id === "mark");
-    if (hasMarks) filterItems.push(showMarksChip());
+    if (hasMarks) {
+      filterItems.push(showMarksChip());
+      prefetchPrintChunk();
+    }
+    var printBtn = toolButton("print", "printer", "Print / Export", V.openPrintStudio);
+    printBtn.addEventListener("pointerenter", prefetchPrintChunk, { once: true });
+    printBtn.addEventListener("focus", prefetchPrintChunk, { once: true });
     var actionItems = [
       toolButton("refresh", "refresh", "Refresh", function () {
         V.reload("Updated", true);
       }),
-      toolButton("print", "printer", "Print / PDF", V.print),
+      printBtn,
     ];
     return h(
       "div",

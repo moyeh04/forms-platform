@@ -19,6 +19,7 @@ test("Print: exports day sheets, team list sheets, and builds shared A4 print sh
   await settle(12);
   assert.ok(pr.text().includes("Ready to print"));
   assert.ok(pr.$('.dialog a[href*="#gid="]'));
+  assert.ok(pr.$('.dialog a[href*="format=xlsx"]'), "Ready to print shows Download Excel link");
 
   const teams = w.make("team_registration", "Projects");
   submit(
@@ -30,12 +31,16 @@ test("Print: exports day sheets, team list sheets, and builds shared A4 print sh
   pt.click('[name="export-team-sheet"]');
   await settle(12);
   assert.ok(pt.text().includes("Ready to print"));
+  assert.ok(pt.$('.dialog a[href*="format=xlsx"]'));
+  pt.click("dialog[open] .dialog-close");
 
   let printedTimes = 0;
   pt.win.print = () => {
     printedTimes++;
   };
   pt.click('[name="print-page"]');
+  assert.ok(pt.$("dialog.print-dialog[open]"), "Print / Export opens Unified Print Studio");
+  pt.click('[name="studio-print"]');
   assert.equal(printedTimes, 1);
   const sheet = pt.$(".print-sheet");
   assert.equal(sheet.querySelector("h1").textContent, "Projects");
@@ -76,7 +81,7 @@ test(
     });
     const p = await openAdmin(w, `#/f/${f.slug}`);
     p.win.print = () => {};
-    p.click('[name="print-page"]');
+    p.click('[name="print-menu-browser"]');
     const sheet = p.$(".print-sheet");
     assert.ok(sheet, "booking print sheet rendered");
     assert.ok(
@@ -192,5 +197,178 @@ test(
     const safeA = p.$("dialog[open] a");
     assert.equal(safeA.getAttribute("href"), safeUrl);
     assert.equal(safeA.getAttribute("rel"), "noopener noreferrer");
+  },
+);
+
+test(
+  "Print Studio: column picker, persistence, empty-column guard, marks-only " +
+    "default vs overview, rowspan merges, All Bookings, and client Excel",
+  async () => {
+    const w = boot();
+    const f = w.make("reservation", "Defense Seminar", {
+      slots: {
+        days: [
+          {
+            id: "sun",
+            label: "Sunday",
+            date: "2027-11-14",
+            times: ["12:30 - 12:50", "13:00 - 13:20"],
+          },
+          { id: "tue", label: "Tuesday", date: "2027-11-16", times: ["12:30 - 12:50"] },
+        ],
+        capacity: 1,
+      },
+    });
+    const full = w.admin({ action: "admin.forms.get", id: f.id }).form;
+    w.admin({
+      action: "admin.forms.update",
+      id: f.id,
+      patch: {
+        fields: full.fields.map((fd) =>
+          fd.role === "members" ? { ...fd, enabled: true, min: 0, max: 3 } : fd,
+        ),
+      },
+    });
+    const b1 = w.api({
+      action: "submit",
+      slug: f.slug,
+      data: person({
+        leader_code: "4230701",
+        section: "4C-TH1",
+        title: "Alpha Bridge",
+        slot: { day: "sun", time: "12:30 - 12:50" },
+        members: [
+          {
+            name: "سارة خالد حسن علي",
+            phone: "01112345678",
+            code: "4230702",
+            level: "صفر / الأولى",
+            curriculum: "2020",
+            section: "4C-TH2",
+          },
+        ],
+      }),
+    });
+    assert.equal(b1.ok, true);
+    w.api({
+      action: "submit",
+      slug: f.slug,
+      data: person({
+        leader_code: "4230703",
+        section: "4C-TH3",
+        title: "Beta Rover",
+        slot: { day: "sun", time: "13:00 - 13:20" },
+        members: [],
+      }),
+    });
+
+    const p = await openAdmin(w, `#/f/${f.slug}`);
+    let prints = 0;
+    p.win.print = () => {
+      prints += 1;
+    };
+
+    // Print Studio defaults: Section checked; clearing all blocks print.
+    p.click('[name="print-page"]');
+    const dlg = p.$("dialog.print-dialog[open]");
+    assert.ok(dlg, "Unified Print Studio opens");
+    assert.equal(
+      dlg.querySelector('input[name="print-col"][value="section"]').checked,
+      true,
+      "Section column included by default",
+    );
+    assert.equal(
+      dlg.querySelector('input[name="print-include-overview"]').checked,
+      false,
+      "booking overview unchecked by default",
+    );
+    for (const box of dlg.querySelectorAll('input[name="print-col"]')) {
+      if (box.checked) {
+        box.checked = false;
+        p.fire(box, "change");
+      }
+    }
+    p.click('[name="studio-print"]');
+    assert.equal(prints, 0, "empty column selection blocks printing");
+    assert.ok(dlg.querySelector(".dialog-error").textContent.includes("at least one column"));
+
+    // Reset defaults -> marks-only print with rowspan, team bands, and Section.
+    p.click('[name="print-cols-reset"]');
+    p.click('[name="studio-print"]');
+    assert.equal(prints, 1);
+    const sheet = p.$(".print-sheet");
+    assert.equal(sheet.querySelectorAll("table").length, 1, "marks-only omits redundant overview");
+    assert.ok(sheet.querySelector(".marks-print tbody.group-a"), "first team uses group-a");
+    assert.ok(sheet.querySelector(".marks-print tbody.group-b"), "second team uses group-b");
+    assert.ok(
+      sheet.querySelector('.marks-print td[rowspan="2"]'),
+      "multi-member team uses rowspan",
+    );
+    assert.ok(sheet.textContent.includes("4C-TH1") && sheet.textContent.includes("4C-TH2"));
+    p.win.dispatchEvent(new p.win.Event("afterprint"));
+
+    // Opt into overview + uncheck Code -> persisted without Code column.
+    p.click('[name="print-page"]');
+    const dlg2 = p.$("dialog.print-dialog[open]");
+    const codeBox = dlg2.querySelector('input[name="print-col"][value="code"]');
+    codeBox.checked = false;
+    p.fire(codeBox, "change");
+    const overBox = dlg2.querySelector('input[name="print-include-overview"]');
+    overBox.checked = true;
+    p.fire(overBox, "change");
+    p.click('[name="studio-print"]');
+    const sheet2 = p.$(".print-sheet");
+    assert.equal(sheet2.querySelectorAll("table").length, 2, "overview + marks both rendered");
+    const ths = [...sheet2.querySelectorAll(".marks-print thead th")].map((x) => x.textContent);
+    assert.equal(ths.includes("Code"), false, "unchecked Code column omitted");
+    p.win.dispatchEvent(new p.win.Event("afterprint"));
+
+    // Preferences survive reopening Print Studio.
+    p.click('[name="print-page"]');
+    const dlg3 = p.$("dialog.print-dialog[open]");
+    assert.equal(dlg3.querySelector('input[name="print-col"][value="code"]').checked, false);
+    assert.equal(dlg3.querySelector('input[name="print-include-overview"]').checked, true);
+
+    // Client-side Excel export produces a valid PK ZIP Blob with .xlsx MIME type.
+    let exportedBlob = null;
+    const origCreate = p.win.URL.createObjectURL;
+    const origClick = p.win.HTMLAnchorElement.prototype.click;
+    p.win.HTMLAnchorElement.prototype.click = () => {};
+    p.win.URL.createObjectURL = (blob) => {
+      exportedBlob = blob;
+      return "blob:test-xlsx";
+    };
+    p.win.URL.revokeObjectURL = () => {};
+    p.click('[name="studio-xlsx"]');
+    p.win.URL.createObjectURL = origCreate;
+    p.win.HTMLAnchorElement.prototype.click = origClick;
+    assert.ok(exportedBlob, "Export Excel created a Blob");
+    assert.equal(
+      exportedBlob.type,
+      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    );
+    const bytes = await new Promise((res, rej) => {
+      const r = new p.win.FileReader();
+      r.addEventListener("load", () => res(new Uint8Array(r.result)));
+      r.addEventListener("error", () => rej(r.error));
+      r.readAsArrayBuffer(exportedBlob);
+    });
+    assert.deepEqual(Array.from(bytes.slice(0, 4)), [0x50, 0x4b, 0x03, 0x04], "valid PK ZIP");
+
+    // Admin Google Sheet All Bookings action forwards selected columns and shows xlsxUrl.
+    let lastPrintReq = null;
+    const origFetch = p.win.fetch;
+    p.win.fetch = async (url, opts) => {
+      const body = JSON.parse(opts.body);
+      if (body.action.startsWith("admin.print.")) lastPrintReq = body;
+      return origFetch(url, opts);
+    };
+    p.click('[name="print-page"]');
+    p.click('[name="studio-all-bookings"]');
+    await settle(12);
+    assert.equal(lastPrintReq.action, "admin.print.reservations");
+    assert.equal(lastPrintReq.dayId, "all");
+    assert.equal(lastPrintReq.columns.includes("code"), false, "selected columns forwarded");
+    assert.ok(p.$('.dialog a[href*="format=xlsx"]'), "Ready to print shows Excel link");
   },
 );
