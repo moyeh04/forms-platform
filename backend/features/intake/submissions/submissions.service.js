@@ -88,7 +88,7 @@ var SubmissionsService = (function () {
       );
     }
     try {
-      ResponsesRules.checkLimits(vform, data, live, null);
+      ResponsesRules.checkLimits(vform, data, live, { selfId: null, keyBooking: keyBooking });
     } catch (e) {
       if (keyBooking && e.code === "duplicate")
         ApiError.fail(
@@ -129,13 +129,18 @@ var SubmissionsService = (function () {
    *
    * @param {!Object} form The form.
    * @param {!Object} vform The form as it validates.
-   * @param {!Object} data The answers.
+   * @param {!Object} rawData The answers.
    * @param {{source: ?Object, sourceKey: *, transfer: *}} how The form a
    *     key booking comes from, its key, and the members asked for.
    * @return {!Object} The id, ref, key, key end and asked transfers.
    */
-  function addSubmission_(form, vform, data, how) {
+  function addSubmission_(form, vform, rawData, how) {
     return Lock.withLock(function () {
+      var data = how.source
+        ? keyBookingAnswers_(vform, how.source, how.sourceKey, rawData)
+        : form.type === FormType.RESERVATION
+          ? Object.assign({}, rawData, { _manual: true })
+          : rawData;
       var live = ResponsesRepository.readResponses(form);
       var wants = how.source
         ? []
@@ -156,6 +161,7 @@ var SubmissionsService = (function () {
         ref: r.ref,
         key: form.editKey.enabled ? k.key : "",
         keyExpires: r.keyExpires,
+        savedData: data,
         asked: TransfersService.recordTransfers(form, r, wants),
       };
     });
@@ -173,23 +179,25 @@ var SubmissionsService = (function () {
    * @throws {ApiError} `bad_key` when the submission or key is gone.
    */
   function editSubmission_(form, vform, id, change) {
-    var data = change.data;
+    var data = Object.assign({}, change.data);
     return Lock.withLock(function () {
       var live = ResponsesRepository.readResponses(form);
-      var current = live.find(function (r) {
-        return r.id === id;
-      });
+      var current = live.find((r) => r.id === id);
       if (!current || !change.keyHash || current.keyHash !== change.keyHash) {
         ApiError.fail("bad_key", "That key is not right.");
       }
+      if (current.data?._source && !data._source) data._source = current.data._source;
+      if (current.data?._manual && !data._source) data._manual = true;
       var wants = TransfersService.takeOutTransfers(vform, data, live, {
         selfId: current.id,
         asked: change.transfer,
       });
-      ResponsesRules.checkLimits(vform, data, live, current.id);
+      var keyBooking = !!(data._source?.ref || FormsBooking.keyBookingSource(form));
+      ResponsesRules.checkLimits(vform, data, live, { selfId: current.id, keyBooking: keyBooking });
       current.data = data;
       ResponsesService.applyDerived(vform, current);
       ResponsesRepository.saveResponse(form, current);
+      TransfersService.closeUnheldFrom(form, current);
       return TransfersService.recordTransfers(form, current, wants);
     });
   }
@@ -222,28 +230,35 @@ var SubmissionsService = (function () {
   }
 
   /**
-   * Cancels a live registration: the row stays, marked deleted, without its
-   * key, its member requests are closed, and any child key-bookings are
-   * cancelled too. Call it inside Lock.withLock.
+   * Cancels a live registration inside `Lock.withLock` and cascades to any
+   * child key-bookings, returning modified child forms to notify after unlock.
    *
    * @param {!Object} form The form.
    * @param {string} id The id of the registration.
    * @param {string=} keyHash Optional verified key hash to re-check in lock.
    * @param {string=} skipTransferId Optional transfer id left open to approve.
-   * @return {?Object} The row, or null when there is no matching registration.
+   * @return {?{row: !Object, changedChildren: !Array<!Object>}} Result or null.
    */
   function cancelResponse_(form, id, keyHash, skipTransferId) {
     var rows = ResponsesRepository.readResponses(form);
     var r = rows.find((x) => x.id === id);
-    if (!r || (keyHash !== undefined && r.keyHash !== keyHash)) return null;
+    if (!r || (keyHash !== undefined && (!keyHash || r.keyHash !== keyHash))) return null;
+    var parentKey = r.keySeal ? KeysService.unsealKey(form, r.id, r.keySeal) : "";
+    if (parentKey && r.keyHash && KeysService.keyHash(form, parentKey) !== r.keyHash) {
+      parentKey = "";
+    }
+    var sharedCode = !!r.code && rows.some((x) => x.id !== r.id && x.code === r.code);
     TeamNumbers.keepTeamNumbers(form, rows);
     r.deleted = true;
     r.keyHash = "";
     r.keySeal = "";
     ResponsesRepository.saveResponse(form, r);
     TransfersService.closeTransfersOf(form, r.id, skipTransferId);
-    KeyBookingSeries.cancelChildBookings(form, r);
-    return r;
+    var changedChildren = KeyBookingSeries.cancelChildBookings(form, r, {
+      parentKey: parentKey,
+      sharedCode: sharedCode,
+    });
+    return { row: r, changedChildren: changedChildren };
   }
 
   /**
@@ -252,11 +267,11 @@ var SubmissionsService = (function () {
    * @param {!Object} form The form.
    * @param {string} id The id of the registration.
    * @param {string=} keyHash Optional verified key hash to re-check in lock.
-   * @return {boolean} True when it cancelled one.
+   * @return {?{row: !Object, changedChildren: !Array<!Object>}} Cancelled info.
    */
   function cancelSubmission_(form, id, keyHash) {
     return Lock.withLock(function () {
-      return !!cancelResponse_(form, id, keyHash);
+      return cancelResponse_(form, id, keyHash);
     });
   }
 

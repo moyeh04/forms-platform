@@ -29,16 +29,16 @@ var SheetViewsTeamList = (function () {
    * Makes the rows, their tints and the block of each team.
    *
    * @param {!Array<!Object>} teams The teams of `TeamsService.teamBlocks`.
-   * @return {{values: !Array<!Array<*>>, shades: !Array<!Array<string>>,
-   *     blocks: !Array<!Object>}} The rows, tints and blocks.
+   * @return {{values: !Array<!Array<*>>, links: !Array<?string>,
+   *     shades: !Array<!Array<string>>, blocks: !Array<!Object>}} Rows & links.
    */
   function teamRows_(teams) {
-    var out = { values: [], shades: [], blocks: [] };
+    var out = { values: [], links: [], shades: [], blocks: [] };
     teams.forEach(function (t, g) {
       var style = SheetStyle.PALETTE.groups[g % 2];
       var start = out.values.length + SheetViewsLayout.FIRST_ROW;
       var title = t.response.title || NO_TITLE_;
-      var task = t.response.link ? SheetViewsLayout.hyperlink(t.response.link, title) : title;
+      var formula = t.response.link ? SheetViewsLayout.linkFormula(t.response.link, title) : "";
       t.members.forEach(function (m, i) {
         var mark = m.leader ? LEADER_MARK_ : "";
         var tint = style.shades[i % 2];
@@ -46,8 +46,9 @@ var SheetViewsTeamList = (function () {
           i + 1 + ".  " + m.name + mark,
           m.section || "",
           m.code,
-          i === 0 ? task : "",
+          i === 0 ? (formula ? "" : title) : "",
         ]);
+        out.links.push(i === 0 ? formula || null : "");
         out.shades.push([tint, tint, tint, style.solid]);
       });
       out.blocks.push({ start: start, length: t.members.length });
@@ -79,6 +80,7 @@ var SheetViewsTeamList = (function () {
     var first = SheetViewsLayout.FIRST_ROW;
     var n = rows.values.length;
     SheetViewsLayout.writeRows(sh, rows.values, rows.shades);
+    SheetViewsLayout.writeLinks(sh, first, TASK_COL_, rows.links);
     sh.getRange(first, 1, n, 1).setFontWeight("bold").setHorizontalAlignment("left");
     sh.getRange(first, 2, n, 2).setHorizontalAlignment("center").setFontWeight("bold");
     SheetViewsLayout.styleLabelColumn(sh, { row: first, col: TASK_COL_, rows: n });

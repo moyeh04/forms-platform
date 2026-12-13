@@ -169,16 +169,24 @@ var ResponsesRules = (function () {
    * @param {!Object} form The form.
    * @param {!Object} data The answers.
    * @param {!Array<!Object>} rows The saved submissions.
-   * @param {string=} selfId The id of the submission being edited.
+   * @param {(string|?Object)=} selfOrOpts Submission id being edited, or
+   *     `{selfId, keyBooking}` options.
    * @throws {ApiError} When a limit is broken.
    */
-  function checkLimits_(form, data, rows, selfId) {
+  function checkLimits_(form, data, rows, selfOrOpts) {
+    var opts = typeof selfOrOpts === "object" && selfOrOpts ? selfOrOpts : { selfId: selfOrOpts };
+    var selfId = opts.selfId || null;
     var others = rows.filter(function (r) {
       return r.id !== selfId;
     });
     var rules = form.rules || {};
     checkFull_(rules, others, selfId);
-    checkUnique_(rules, data, others);
+    var uniqueOthers = opts.keyBooking
+      ? others.filter(function (r) {
+          return !r.data?._source?.ref && !r.data?._manual;
+        })
+      : others;
+    checkUnique_(rules, data, uniqueOthers);
     if (rules.uniqueBy && rules.uniqueAcrossForm) checkMembers_(form, data, others);
     if (rules.uniqueLink) checkUniqueLinks_(form, data, others);
     var self = rows.find(function (r) {

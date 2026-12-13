@@ -42,28 +42,29 @@ var ViewerService = (function () {
   }
 
   /**
-   * Joins the names of the teammates of a booking, the leader left out.
+   * Says whether a reservation form collects a scalar field by role or id.
    * @param {!Object} form The form.
-   * @param {!Object} r The response.
-   * @return {string} The names, separated by commas.
+   * @param {string} key Role or field id (`name`, `phone`, `level`, etc.).
+   * @return {boolean} True when the field exists and is enabled.
    */
-  function teammates_(form, r) {
-    return Rules.membersOf(form, r.data)
-      .filter((m) => !m.leader)
-      .map((m) => m.name)
-      .join(", ");
+  function fieldEnabled_(form, key) {
+    var fd =
+      Rules.fieldByRole(form, key) ||
+      (form.fields || []).find(function (f) {
+        return f.id === key;
+      });
+    return !!fd && fd.enabled !== false;
   }
 
   /**
-   * Makes the row of one booking, with the order it sorts in.
+   * Makes the timing and sorting shell of one booking row.
    *
    * @param {!Object} form The form.
    * @param {!Object} r The response.
    * @param {!Array<!Object>} days The days of the form.
-   * @param {boolean} includeMembers True when the form asks for teammates.
-   * @return {!Object} The row, with `_order` for sorting.
+   * @return {!Object} The row shell, with `_order` for sorting.
    */
-  function reservationRow_(form, r, days, includeMembers) {
+  function reservationRow_(form, r, days) {
     var p = SlotsRules.slotParts(form, r.slot);
     var di = days.indexOf(p.day);
     var day = p.day || { label: p.dayId, date: "", times: [] };
@@ -79,14 +80,6 @@ var ViewerService = (function () {
       effectiveDate: effectiveDate,
       overnight: overnight,
       time: p.time,
-      name: r.name,
-      code: r.code,
-      phone: r.phone,
-      email: r.email,
-      title: r.title,
-      level: r.data.level || "",
-      section: r.data.section || "",
-      members: includeMembers ? teammates_(form, r) : "",
     };
   }
 
@@ -95,15 +88,17 @@ var ViewerService = (function () {
    * @param {!Object} form The reservation form.
    * @param {!Object} client The private link.
    * @param {{r: !Object, row: !Object}} it The booking and initial row.
-   * @param {{teamOf: function(!Object): !Object, includeMembers: boolean}} opts Options.
+   * @param {{teamOf: function(!Object): !Object, includeMembers: boolean,
+   *     canReadParent: boolean}} opts Options.
    * @return {!Object} The stripped viewer row.
    */
   function finalizeBookingRow_(form, client, it, opts) {
     var row = it.row;
     var behind = opts.teamOf(it.r);
     var marks = Rules.bookingMarksView(form, behind.team, it.r.mark);
+    var hidden = client.hiddenColumns;
     ["name", "code", "phone", "email", "title", "level", "section"].forEach(function (k) {
-      row[k] = behind[k];
+      row[k] = opts.canReadParent || fieldEnabled_(form, k) ? behind[k] : "";
     });
     row.titleLink = behind.link;
     if (opts.includeMembers) {
@@ -112,10 +107,10 @@ var ViewerService = (function () {
         .filter(Boolean)
         .join(", ");
     }
-    row.mark = BookingMarksService.linkView(marks, client.hiddenColumns);
+    row.mark = BookingMarksService.linkView(marks, hidden);
     delete row._order;
-    if (client.hiddenColumns.indexOf("title") !== -1) delete row.titleLink;
-    return ViewerRules.stripHidden(row, client.hiddenColumns);
+    if (hidden.indexOf("title") !== -1 || hidden.indexOf("link") !== -1) delete row.titleLink;
+    return ViewerRules.stripHidden(row, hidden);
   }
 
   /**
@@ -130,11 +125,13 @@ var ViewerService = (function () {
   function reservationRows_(form, client, mode, dayId) {
     var days = form.slots?.days || [];
     var today = Time.todayIso();
+    var hidden = client.hiddenColumns;
     var membersField = Rules.fieldByRole(form, "members");
-    var includeMembers = !!membersField && membersField.enabled !== false;
+    var hideMembers = hidden.indexOf("members") !== -1 || hidden.indexOf("name") !== -1;
+    var includeMembers = !!membersField && membersField.enabled !== false && !hideMembers;
     var items = ResponsesRepository.readResponses(form)
       .filter((r) => r.slot)
-      .map((r) => ({ r: r, row: reservationRow_(form, r, days, includeMembers) }));
+      .map((r) => ({ r: r, row: reservationRow_(form, r, days) }));
     if (mode === "today") {
       items = items.filter(
         (it) =>
@@ -144,7 +141,12 @@ var ViewerService = (function () {
     }
     if (mode === "day") items = items.filter((it) => it.row.dayId === dayId);
     if (!items.length) return [];
-    var opts = { teamOf: KeyBookingService.bookingTeams(form), includeMembers: includeMembers };
+    var source = FormsBooking.keyBookingSource(form);
+    var opts = {
+      teamOf: KeyBookingService.bookingTeams(form),
+      includeMembers: includeMembers,
+      canReadParent: !!(source && ClientsAccess.clientAllows(client, source)),
+    };
     items.sort((a, b) => a.row._order - b.row._order);
     return items.map((it) => finalizeBookingRow_(form, client, it, opts));
   }

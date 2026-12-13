@@ -7,6 +7,22 @@ var Table = (function () {
   /** How many rows a full tab grows by, so a row added later is in range. */
   var GROW_ROWS_ = 50;
 
+  /** Leading spreadsheet formula triggers, allowing preceding ASCII whitespace. */
+  var FORMULA_PREFIX_ = /^[\t\r ]*[=+\-@]/;
+
+  /**
+   * Neutralizes a spreadsheet cell value so untrusted strings starting with a
+   * formula trigger (`=`, `+`, `-`, `@`) are stored as plain text.
+   *
+   * @param {*} value The raw cell value.
+   * @return {*} Safe cell value (`""` for null/undefined).
+   */
+  function safeCell_(value) {
+    if (value === undefined || value === null) return "";
+    if (typeof value !== "string") return value;
+    return FORMULA_PREFIX_.test(value) ? "'" + value : value;
+  }
+
   /**
    * Reads every row under the header as an object keyed by column name.
    *
@@ -37,7 +53,7 @@ var Table = (function () {
    */
   function rowValues(cols, obj) {
     return cols.map(function (c) {
-      return obj[c] === undefined || obj[c] === null ? "" : obj[c];
+      return safeCell_(obj[c]);
     });
   }
 
@@ -152,6 +168,7 @@ var Table = (function () {
     writeRow,
     appendPlain: appendPlain_,
     appendManyPlain: appendManyPlain_,
+    safeCell: safeCell_,
     rowValues,
     ensureTab,
   };

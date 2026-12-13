@@ -40,24 +40,25 @@ var PrintTeamList = (function () {
    * Makes the rows, their tints and the block of each team.
    *
    * @param {!Object} form The form.
-   * @return {{values: !Array<!Array<*>>, shades: !Array<!Array<string>>,
-   *     blocks: !Array<!Object>}} The rows, tints and blocks.
+   * @return {{values: !Array<!Array<*>>, links: !Array<?string>,
+   *     shades: !Array<!Array<string>>, blocks: !Array<!Object>}} Rows & links.
    */
   function teamRows_(form) {
-    var out = { values: [], shades: [], blocks: [] };
+    var out = { values: [], links: [], shades: [], blocks: [] };
     TeamsService.teamBlocks(form).forEach(function (t, g) {
       var tints = SheetStyle.PALETTE.groups[g % 2].shades;
       var start = out.values.length + PrintLayout.FIRST_ROW;
       var title = t.response.title || NO_TITLE_;
-      var task = t.response.link ? SheetViewsLayout.hyperlink(t.response.link, title) : title;
+      var formula = t.response.link ? SheetViewsLayout.linkFormula(t.response.link, title) : "";
       t.members.forEach(function (m, i) {
         var mark = m.leader ? LEADER_MARK_ : "";
         out.values.push([
           i === 0 ? t.number : "",
           i + 1 + ".  " + m.name + mark,
           m.code,
-          i === 0 ? task : "",
+          i === 0 ? (formula ? "" : title) : "",
         ]);
+        out.links.push(i === 0 ? formula || null : "");
         out.shades.push([
           PrintLayout.LABEL_FILL,
           tints[i % 2],
@@ -75,18 +76,19 @@ var PrintTeamList = (function () {
    * each team.
    *
    * @param {!SpreadsheetApp.Sheet} sh The tab.
-   * @param {{values: !Array<!Array<*>>, shades: !Array<!Array<string>>,
-   *     blocks: !Array<!Object>}} rows The rows of `teamRows_`.
+   * @param {{values: !Array<!Array<*>>, links: !Array<?string>,
+   *     shades: !Array<!Array<string>>, blocks: !Array<!Object>}} rows Data.
    */
   function writeRows_(sh, rows) {
     var first = PrintLayout.FIRST_ROW;
     var n = rows.values.length;
     sh.getRange(first, 1, n, COLS_)
-      .setValues(rows.values)
+      .setValues(SheetViewsLayout.safeGrid(rows.values))
       .setBackgrounds(rows.shades)
       .setFontFamily(SheetStyle.PALETTE.font)
       .setFontSize(PrintLayout.BODY_FONT)
       .setVerticalAlignment("middle");
+    SheetViewsLayout.writeLinks(sh, first, TASK_COL_, rows.links);
     sh.getRange(first, NAME_COL_, n, 1).setFontWeight("bold");
     sh.getRange(first, CODE_COL_, n, 1).setHorizontalAlignment("center");
     SheetViewsLayout.styleLabelColumn(sh, { row: first, col: 1, rows: n }, PrintLayout.BLACK);

@@ -29,6 +29,9 @@ var PrintReservations = (function () {
   /** The column of the code, which is centred. */
   var CODE_COL_ = 4;
 
+  /** The column of the project title / hyperlink. */
+  var PROJECT_COL_ = 5;
+
   /**
    * Finds a day of the timetable.
    *
@@ -68,19 +71,19 @@ var PrintReservations = (function () {
 
   /**
    * Makes the row of one booking using live parent registration fields and
-   * Drive link when available, with its number left empty.
+   * Drive link when available, returning plain cell values and any link formula.
    *
    * @param {string} time The time of the slot.
    * @param {!Object} r The booking.
    * @param {{withMembers: boolean, teamOf: function(!Object): !Object}} opts
    *     Teammate toggle and parent-team resolver.
-   * @return {!Array<*>} The row.
+   * @return {{vals: !Array<*>, link: ?string}} Plain values and link formula.
    */
   function bookingRow_(time, r, opts) {
     var behind = opts.teamOf(r);
     var title = behind.title || r.title || "";
-    var project = behind.link ? SheetViewsLayout.hyperlink(behind.link, title || "Link") : title;
-    var row = ["", time, behind.name, behind.code, project];
+    var formula = behind.link ? SheetViewsLayout.linkFormula(behind.link, title || "Link") : "";
+    var row = ["", time, behind.name, behind.code, formula ? "" : title];
     if (opts.withMembers) {
       row.push(
         behind.teammates
@@ -92,7 +95,7 @@ var PrintReservations = (function () {
       );
     }
     row.push("");
-    return row;
+    return { vals: row, link: formula || (title ? null : "") };
   }
 
   /**
@@ -116,19 +119,25 @@ var PrintReservations = (function () {
    * @param {!Object<string, !Array<!Object>>} byTime The bookings by time.
    * @param {{withMembers: boolean, includeEmpty: boolean, slots: ?Object}} opts
    *     Options for teammates, free times, and slot formatting.
-   * @return {!Array<!Array<*>>} The rows.
+   * @return {{values: !Array<!Array<*>>, links: !Array<?string>}} Rows & links.
    */
   function dayRows_(day, byTime, opts) {
     var values = [];
+    var links = [];
     var cols = WIDTHS_.length + (opts.withMembers ? 2 : 1);
     var seen = {};
     day.times.forEach(function (t) {
       seen[t] = true;
       var label = Rules.formatSlotLabel(day, t);
       var list = byTime[t] || [];
-      if (!list.length && opts.includeEmpty) values.push(emptyRow_(label, cols));
+      if (!list.length && opts.includeEmpty) {
+        values.push(emptyRow_(label, cols));
+        links.push("");
+      }
       list.forEach(function (r) {
-        values.push(bookingRow_(label, r, opts));
+        var built = bookingRow_(label, r, opts);
+        values.push(built.vals);
+        links.push(built.link);
       });
     });
     Object.keys(byTime)
@@ -139,29 +148,33 @@ var PrintReservations = (function () {
       .forEach(function (t) {
         var label = Rules.formatSlotLabel(day, t);
         byTime[t].forEach(function (r) {
-          values.push(bookingRow_(label, r, opts));
+          var built = bookingRow_(label, r, opts);
+          values.push(built.vals);
+          links.push(built.link);
         });
       });
     values.forEach(function (v, i) {
       v[0] = i + 1;
     });
-    return values;
+    return { values: values, links: links };
   }
 
   /**
    * Writes the rows of a day under the header and frames them.
    *
    * @param {!SpreadsheetApp.Sheet} sh The tab.
-   * @param {!Array<!Array<*>>} values The rows.
+   * @param {{values: !Array<!Array<*>>, links: !Array<?string>}} rows Data.
    * @param {number} cols How many columns the tab has.
    */
-  function writeRows_(sh, values, cols) {
+  function writeRows_(sh, rows, cols) {
     var first = PrintLayout.FIRST_ROW;
+    var values = rows.values;
     sh.getRange(first, 1, values.length, cols)
-      .setValues(values)
+      .setValues(SheetViewsLayout.safeGrid(values))
       .setFontFamily(SheetStyle.PALETTE.font)
       .setFontSize(PrintLayout.BODY_FONT)
       .setVerticalAlignment("middle");
+    SheetViewsLayout.writeLinks(sh, first, PROJECT_COL_, rows.links);
     sh.getRange(first, 1, values.length, 2).setHorizontalAlignment("center");
     sh.getRange(first, CODE_COL_, values.length, 1).setHorizontalAlignment("center");
     sh.setRowHeights(first, values.length, ROW_PX_);
@@ -184,11 +197,12 @@ var PrintReservations = (function () {
     var day = requireDay_(form, dayId);
     var membersField = Rules.fieldByRole(form, "members");
     var withMembers = !!(membersField && membersField.enabled !== false);
-    var values = dayRows_(day, bookingsByTime_(form, form, dayId), {
+    var byTime = bookingsByTime_(form, form, dayId);
+    var rows = dayRows_(day, byTime, {
       withMembers: withMembers,
       includeEmpty: includeEmpty,
       slots: form.slots,
-      teamOf: KeyBookingService.bookingTeams(form),
+      teamOf: Object.keys(byTime).length ? KeyBookingService.bookingTeams(form) : null,
     });
     var ss = RequestMemo.openById(form.sheetId);
     var sh = SheetViewsLayout.freshView(ss, PrintLayout.sheetName(day.label));
@@ -198,11 +212,11 @@ var PrintReservations = (function () {
     var date = day.date ? "  (" + day.date + ")" : "";
     PrintLayout.paintHeader(sh, form.title + "  -  " + day.label + date, headers);
     SheetStyle.setWidths(sh, WIDTHS_.concat(withMembers ? [TEAMMATES_PX_] : [], [SIGNATURE_PX_]));
-    if (values.length) writeRows_(sh, values, headers.length);
+    if (rows.values.length) writeRows_(sh, rows, headers.length);
     else {
       PrintLayout.emptyNote(sh, headers.length, "No bookings for this day.");
     }
-    return PrintLayout.printed(sh, values.length);
+    return PrintLayout.printed(sh, rows.values.length);
   }
 
   return { printDay };

@@ -7,6 +7,19 @@ var ResponsesNotify = (function () {
   /** The length of a date at the start of an ISO instant: `yyyy-MM-dd`. */
   var ISO_DATE_LENGTH_ = 10;
 
+  /** Cross-feature hooks wired at startup in `backend/routes.js`. */
+  var hooks_ = { linkedBookings: null };
+
+  /**
+   * Wires cross-feature read hooks once at startup.
+   *
+   * @param {{linkedBookings: (function(!Object): !Array<!Object>|undefined)}} hooks
+   *     Hook callbacks.
+   */
+  function configure_(hooks) {
+    Object.assign(hooks_, hooks || {});
+  }
+
   /**
    * Gives the address of a form on the website.
    *
@@ -98,8 +111,23 @@ var ResponsesNotify = (function () {
     }
   }
 
+  /**
+   * Marks the sheet views of non-draft child key-booking reservations dirty
+   * when a parent registration changes. Call outside `Lock.withLock`.
+   *
+   * @param {!Object} form The parent registration form.
+   */
+  function afterSourceChange_(form) {
+    if (form.type === FormType.RESERVATION || !hooks_.linkedBookings) return;
+    hooks_.linkedBookings(form).forEach(function (child) {
+      if (child.status !== FormStatus.DRAFT) afterChange_(child);
+    });
+  }
+
   return {
+    configure: configure_,
     afterChange: afterChange_,
+    afterSourceChange: afterSourceChange_,
     sendConfirmation: sendConfirmation_,
     siteLink: siteLink_,
   };

@@ -13,6 +13,8 @@
 
   /** How long the saved CSV blob URL is kept before revocation. */
   var REVOKE_AFTER_MS = 2000;
+  /** Leading spreadsheet formula triggers neutralized in CSV cells. */
+  var CSV_FORMULA = /^[\t\r ]*[=+\-@]/;
   /** Shared base person columns for admin print sheets. */
   var PERSON_COLS = [
     ["name", "Name"],
@@ -128,6 +130,18 @@
   };
 
   /**
+   * Formats one CSV cell, neutralizing leading formula characters for Excel.
+   * @param {*} v Raw cell value.
+   * @return {string} Quoted, neutralized CSV cell.
+   */
+  function csvCell(v) {
+    var s = String(v ?? "");
+    if (CSV_FORMULA.test(s)) s = "'" + s;
+    return '"' + s.replace(/"/g, '""') + '"';
+  }
+  R.csvCell = csvCell;
+
+  /**
    * Downloads the filtered submissions as a UTF-8 CSV file.
    * @param {!Object} form The form.
    * @param {!Array<!Object>} rows Filtered submissions.
@@ -136,7 +150,7 @@
     var csv =
       "\ufeff" +
       R.csvLines(form, rows)
-        .map((r) => r.map((v) => '"' + String(v ?? "").replace(/"/g, '""') + '"').join(","))
+        .map((r) => r.map(csvCell).join(","))
         .join("\r\n");
     try {
       var url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));

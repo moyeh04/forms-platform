@@ -190,6 +190,27 @@ var TransfersService = (function () {
   }
 
   /**
+   * Closes waiting outgoing transfers from `team` for students it no longer
+   * holds after an edit, preventing stale cross-team approvals.
+   *
+   * @param {!Object} form The form.
+   * @param {!Object} team The updated team registration.
+   */
+  function closeUnheldFrom_(form, team) {
+    if (!transfersOn_(form)) return;
+    var held = Object.create(null);
+    Rules.membersOf(form, team.data).forEach(function (m) {
+      if (m.code) held[String(m.code)] = true;
+    });
+    TransfersRepository.readTransfers(form).forEach(function (t) {
+      if (t.status === "pending" && t.fromId === team.id && !held[String(t.code)]) {
+        t.status = "closed";
+        TransfersRepository.saveTransfer(form, t);
+      }
+    });
+  }
+
+  /**
    * Closes the waiting requests of a team that no longer exists.
    *
    * @param {!Object} form The form.
@@ -247,6 +268,7 @@ var TransfersService = (function () {
     findTeam: findTeam_,
     takeOutTransfers: takeOutTransfers_,
     recordTransfers: recordTransfers_,
+    closeUnheldFrom: closeUnheldFrom_,
     closeTransfersOf: closeTransfersOf_,
     cancelTransfer: cancelTransfer_,
   };

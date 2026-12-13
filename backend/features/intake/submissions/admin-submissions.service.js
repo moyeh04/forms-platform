@@ -39,6 +39,9 @@ var AdminSubmissionsService = (function () {
     });
     if (behind.level && data.level !== undefined) data.level = behind.level;
     if (behind.section && data.section !== undefined) data.section = behind.section;
+    var linkField =
+      Rules.fieldByRole(form, "link") || (form.fields || []).find((f) => f.type === "drive_link");
+    if (linkField && (behind.parentRef || behind.link)) data[linkField.id] = behind.link;
     view.link = behind.link;
     if (behind.parentRef) view.parentRef = behind.parentRef;
     view.teamMembers = behind.members;
@@ -69,7 +72,7 @@ var AdminSubmissionsService = (function () {
   function adminRows_(form, includeDeleted) {
     var booking = form.type === FormType.RESERVATION;
     var membersField = booking ? Rules.fieldByRole(form, "members") : null;
-    var noMembers = !!(booking && membersField && membersField.enabled === false);
+    var noMembers = booking && !(membersField && membersField.enabled !== false);
     var teamOf = booking ? KeyBookingService.bookingTeams(form) : null;
     return TeamNumbers.numberedResponses(form, includeDeleted).map(function (r) {
       var view = ResponsesService.adminView(r);
@@ -124,7 +127,10 @@ var AdminSubmissionsService = (function () {
   function patchData_(vform, r, answers, live) {
     var v = Rules.validateSubmission(vform, answers);
     if (!v.ok) ApiError.fail("invalid", "Some answers need fixing.", v.errors);
-    ResponsesRules.checkLimits(vform, v.data, live, r.id);
+    if (r.data?._source) v.data._source = r.data._source;
+    if (r.data?._manual && !v.data._source) v.data._manual = true;
+    var keyBooking = !!(v.data._source?.ref || FormsBooking.keyBookingSource(vform));
+    ResponsesRules.checkLimits(vform, v.data, live, { selfId: r.id, keyBooking: keyBooking });
     r.data = v.data;
     ResponsesService.applyDerived(vform, r);
   }
@@ -149,6 +155,7 @@ var AdminSubmissionsService = (function () {
       if (patch.status !== undefined) patchStatus_(r, patch.status);
       if (patch.data) patchData_(vform, r, patch.data, live);
       ResponsesRepository.saveResponse(form, r);
+      if (patch.data) TransfersService.closeUnheldFrom(form, r);
       return !!patch.data;
     });
   }

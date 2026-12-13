@@ -129,6 +129,15 @@ var KeysService = (function () {
   }
 
   /**
+   * Fast-fails key-enabled and lockout checks before taking the script lock.
+   * @param {!Object} form The form.
+   */
+  function assertAttemptAllowed_(form) {
+    requireKeyEnabled_(form);
+    readBadKeys_(Constants.CACHE.BAD_KEY_PREFIX + form.id);
+  }
+
+  /**
    * Finds the registration a key belongs to. Fast-fails an active lockout
    * before locking, then checks the live Responses sheet atomically.
    * @param {!Object} form The form.
@@ -138,9 +147,8 @@ var KeysService = (function () {
    * @throws {ApiError} `too_many_attempts`, `bad_key` or `key_expired`.
    */
   function findByKey_(form, key, anyAge) {
-    requireKeyEnabled_(form);
+    assertAttemptAllowed_(form);
     var tag = Constants.CACHE.BAD_KEY_PREFIX + form.id;
-    readBadKeys_(tag);
     var trimmed = String(key || "").trim();
     var validFormat = Rules.isEditKey(trimmed);
     var hit = Lock.withLock(function () {
@@ -273,6 +281,7 @@ var KeysService = (function () {
 
   return {
     requireKeyEnabled: requireKeyEnabled_,
+    assertAttemptAllowed: assertAttemptAllowed_,
     findByKey: findByKey_,
     issueKey: issueKey_,
     sealKey: sealKey_,

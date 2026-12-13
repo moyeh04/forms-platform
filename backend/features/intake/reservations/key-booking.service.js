@@ -126,6 +126,7 @@ var KeyBookingService = (function () {
     if (src?.ref) {
       return src.ref === reg.ref && (!src.form || src.form === source.id);
     }
+    if (booking.data?._manual) return false;
     var regCode = String(Rules.valueByRole(source, reg.data, "code") || "");
     var rowCode = String((codeField ? booking.data[codeField.id] : "") || booking.code || "");
     return !!(regCode && rowCode === regCode);
@@ -171,6 +172,20 @@ var KeyBookingService = (function () {
   }
 
   /**
+   * Says whether a form defines a Drive link field by role or type.
+   * @param {?Object} form The form.
+   * @return {?Object} The Drive link field, or null.
+   */
+  function linkFieldOf_(form) {
+    if (!form) return null;
+    return (
+      Rules.fieldByRole(form, "link") ||
+      (form.fields || []).find((f) => f.type === "drive_link") ||
+      null
+    );
+  }
+
+  /**
    * Builds the live resolved view of a booking from its parent registration
    * (when present) and its own answers as fallback.
    * @param {!Object} form The reservation form.
@@ -183,10 +198,14 @@ var KeyBookingService = (function () {
     var pData = parent ? parent.data : {};
     var rData = r.data || {};
     var team = parent ? { form: source, data: pData } : { form: form, data: rData };
-    var parentLink = parent ? parent.link || Rules.driveLinkOf(source, pData) : "";
+    var parentLink = parent
+      ? Rules.safeHttpUrl(parent.link) || Rules.driveLinkOf(source, pData)
+      : "";
+    var ownLink = Rules.safeHttpUrl(r.link) || Rules.driveLinkOf(form, rData);
+    var link = parent ? (linkFieldOf_(source) ? parentLink : parentLink || ownLink) : ownLink;
     var out = {
       parentRef: parent ? parent.ref : (rData._source && rData._source.ref) || "",
-      link: r.link || Rules.driveLinkOf(form, rData) || parentLink || "",
+      link: link || "",
       level: String(pData.level || rData.level || ""),
       section: String(pData.section || rData.section || ""),
       team: team,
@@ -201,7 +220,7 @@ var KeyBookingService = (function () {
 
   /**
    * Resolves the live parent team behind each booking via `data._source.ref`
-   * (falling back to leader code only on legacy rows without `_source`).
+   * (falling back to leader code only on legacy non-manual rows).
    * @param {!Object} form The reservation form.
    * @return {function(!Object): !Object} Resolver returning live fields,
    *     Drive link, parentRef, team, members, and teammates.
@@ -220,13 +239,46 @@ var KeyBookingService = (function () {
     return function (r) {
       var src = r.data?._source;
       var same = !src?.form || !source || src.form === source.id;
-      var parent = src?.ref ? (same ? byRef[src.ref] : null) : byCode[r.code];
+      var parent = src?.ref
+        ? same
+          ? byRef[src.ref]
+          : null
+        : r.data?._manual
+          ? null
+          : byCode[r.code];
       return resolvedBooking_(form, source, r, parent || null);
     };
   }
 
+  /**
+   * Overlays live parent registration fields onto a booking's public lookup
+   * payload so students see current leader, title, link, and teammates.
+   * @param {!Object} form The reservation form.
+   * @param {!Object} r The booking response.
+   * @param {!Object} submission The base `ResponsesService.publicSubmission`.
+   * @return {!Object} Public submission with live parent fields overlaid.
+   */
+  function publicBooking_(form, r, submission) {
+    var behind = bookingTeams_(form)(r);
+    var data = Object.assign({}, submission.data);
+    ["name", "code", "phone", "email", "title"].forEach(function (role) {
+      var fd = Rules.fieldByRole(form, role);
+      if (fd && fd.enabled !== false && behind[role]) data[fd.id] = behind[role];
+    });
+    ["level", "section"].forEach(function (k) {
+      var fd = (form.fields || []).find((f) => f.id === k);
+      if (fd && fd.enabled !== false && behind[k]) data[fd.id] = behind[k];
+    });
+    var lf = linkFieldOf_(form);
+    if (lf && lf.enabled !== false && (behind.parentRef || behind.link)) data[lf.id] = behind.link;
+    var mf = Rules.fieldByRole(form, "members");
+    if (mf && mf.enabled !== false && behind.parentRef) data[mf.id] = behind.teammates;
+    return Object.assign({}, submission, { data: data });
+  }
+
   return {
     bookingTeams: bookingTeams_,
+    publicBooking: publicBooking_,
     requireKeyBookingSource: requireKeyBookingSource_,
     registrationByKey: registrationByKey_,
     teamPreview: teamPreview_,
