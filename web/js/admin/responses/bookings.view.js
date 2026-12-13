@@ -74,18 +74,18 @@
    *
    * @param {!Object} form The form.
    * @param {!Object} s The submission, with `marks` as the server gives them.
-   * @param {?Object} day Slot day descriptor.
-   * @param {string} timeLabel Formatted slot time label.
+   * @param {{day: ?Object, time: string, page: (!Object|function())}} ctx Cell context.
    * @return {!Element} The cell.
    */
-  function markCell(form, s, day, timeLabel) {
+  function markCell(form, s, ctx) {
     var td = App.marks.cell({
       title: "Marks · " + (s.title || s.name || s.ref),
-      subtitle: markSubtitle(day, timeLabel, s.marks),
+      subtitle: markSubtitle(ctx.day, ctx.time, s.marks),
       view: s.marks,
       canEdit: true,
       onSync: function (view) {
         s.marks = view;
+        ctx.page?.syncSnap?.();
         if (App.printSheet) App.printSheet.reset();
       },
       save: function (change) {
@@ -104,15 +104,15 @@
    *
    * @param {!Object} form The form.
    * @param {!Object} s The submission.
-   * @param {{teammates: boolean, marks: boolean}} cols Optional columns to show.
+   * @param {{teammates: boolean, marks: boolean, dayMap: !Object}} cols Column options and day map.
    * @param {(!Object|function())} page Responses page state or reload callback.
    * @return {!Element} The row.
    */
   function bookingRow(form, s, cols, page) {
     var L = R.labelled;
     var slot = s.data?.slot || {};
-    var day = (form.slots?.days || []).find((d) => d.id === slot.day);
-    var timeLabel = slot.time ? Rules.formatSlotLabel(day || null, slot.time) : "";
+    var day = slot.day ? cols.dayMap[slot.day] || null : null;
+    var timeLabel = slot.time ? Rules.formatSlotLabel(day, slot.time) : "";
     var mateList = s.data.members?.length
       ? s.data.members
       : (s.teamMembers || []).filter((m) => !m.leader);
@@ -132,7 +132,7 @@
       ),
       L("Project", projectCell(s)),
       cols.teammates ? L("Teammates", teammatesCell(mateList)) : null,
-      cols.marks ? L("Mark", markCell(form, s, day || null, timeLabel)) : null,
+      cols.marks ? L("Mark", markCell(form, s, { day, time: timeLabel, page })) : null,
       L("Status", h("td", { class: "col-status" }, R.statusSelect(form, s, page?.onStatusChange))),
       h("td", { class: "col-actions" }, R.detailsButton(form, s, page)),
     );
@@ -176,7 +176,11 @@
   R.bookings = function (form, rows, page) {
     var members = Rules.fieldByRole(form, "members");
     var showMarks = Rules.marksOn(form);
-    var cols = { teammates: !!members && members.enabled !== false, marks: showMarks };
+    var dayMap = Object.create(null);
+    (form.slots?.days || []).forEach((d) => {
+      dayMap[d.id] = d;
+    });
+    var cols = { teammates: !!members && members.enabled !== false, marks: showMarks, dayMap };
     var hostCls = "marks-host" + (showMarks && !App.marks.shown() ? " marks-hidden" : "");
     return h(
       "div",

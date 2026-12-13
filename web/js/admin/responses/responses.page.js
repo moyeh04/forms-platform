@@ -1,8 +1,6 @@
 /**
- * Admin responses. Every team, day, or registration is its own block with a
- * tint and a heavy border, matching the Google Sheet. Search filtering updates
- * only the list container while keeping stats, cached needs-attention warnings,
- * and WhatsApp matching state intact.
+ * Admin responses: tinted blocks by team, day, or registration. Search updates
+ * only the list container while keeping stats, warnings, and matching intact.
  */
 (function (App) {
   "use strict";
@@ -184,7 +182,8 @@
    */
   function applyResponse(p, subRes) {
     var wasEmpty = p.all.length === 0;
-    p.snap = JSON.stringify(subRes);
+    p.rawRes = subRes;
+    p.snap = R.responseSnap(subRes);
     if (subRes.form) {
       p.form = subRes.form;
       if (p.head?.isConnected) {
@@ -221,12 +220,12 @@
    * @param {?Object} p The page.
    * @param {!Object} fresh Fresh `admin.submissions` response.
    */
-  function onFreshResponse(p, fresh) {
+  function onFresh(p, fresh) {
     if (!p?.content.isConnected) return;
     if (document.querySelector("dialog[open], details.more[open]")) return;
     if (p.matchState?.note || p.matchState?.sel) return;
     if (p.matchBox.querySelector('[name="paste"]')?.value.trim()) return;
-    if (JSON.stringify(fresh) !== p.snap) applyResponse(p, fresh);
+    if (R.responseSnap(fresh) !== p.snap) applyResponse(p, fresh);
   }
 
   /**
@@ -241,7 +240,8 @@
       all: subRes.submissions || [],
       transfers: subRes.transfers || [],
       seedMatching: subRes.matching || null,
-      snap: JSON.stringify(subRes),
+      rawRes: subRes,
+      snap: R.responseSnap(subRes),
       tabsBox: h("div"),
       needsBox: h("div"),
       listBox: h("div"),
@@ -264,25 +264,23 @@
       onReviewChange: invalidateMatching.bind(null, p),
       syncSubmissions: syncSubmissions.bind(null, p),
       onDelete: onDelete.bind(null, p),
+      syncSnap: function () {
+        p.snap = R.responseSnap(p.rawRes);
+      },
       reload: reloadInPlace.bind(null, p),
       filtered: () => R.filtered(p.form, p.all, p.state),
     });
   }
 
   /**
-   * Draws the Responses page, using `form` and `matching` returned inline by
-   * `admin.submissions` and refreshing seamlessly when background SWR finishes.
+   * Draws the Responses page using inline `form`/`matching` and SWR updates.
    * @param {!Element} mount Where the page goes.
    * @param {string} slug The form.
    * @return {!Promise} Settles once drawn.
    */
   A.views.responses = async function (mount, slug) {
     var p = null;
-    var subRes = await A.call(
-      "admin.submissions",
-      { slug: slug },
-      { onFresh: (f) => onFreshResponse(p, f) },
-    );
+    var subRes = await A.call("admin.submissions", { slug }, { onFresh: (f) => onFresh(p, f) });
     if (!mount.isConnected) return;
     var form = subRes.form || (await A.call("admin.forms.get", { id: slug })).form;
     if (!mount.isConnected) return;

@@ -64,30 +64,52 @@
   }
 
   /**
-   * Draws one segmented button of a booking view mode.
+   * Draws the Day select for reservation `day` mode.
    *
    * @param {!Object} d The data of the form.
-   * @param {!Array<string>} m The view, as [mode, label].
-   * @return {!Element} The button.
+   * @return {!Element} The day selector.
    */
-  function modeButton(d, m) {
-    return h(
-      "button",
-      {
-        type: "button",
-        class: "seg-btn",
-        dataset: { mode: m[0] },
-        "aria-pressed": S.mode === m[0] ? "true" : "false",
-        onclick: function () {
-          S.mode = m[0];
-          if (m[0] === "day" && !S.dayId && d.days[0]) S.dayId = d.days[0].id;
-          V.applyView();
-          V.render();
-          document.querySelector('.seg-btn[data-mode="' + m[0] + '"]')?.focus?.();
-        },
+  function daySelect(d) {
+    var sel = V.select(
+      S.dayId,
+      d.days.map(function (x) {
+        return [x.id, x.label];
+      }),
+      function (v) {
+        S.dayId = v;
+        V.applyView();
+        V.paintBody();
       },
-      m[1],
     );
+    sel.classList.add("toolbar-select");
+    sel.setAttribute("aria-label", "Day");
+    return sel;
+  }
+
+  /**
+   * Updates mode button pressed states and toggles the Day picker in place
+   * without tearing down the header or search input.
+   *
+   * @param {!Element} seg The mode segmented control.
+   * @param {!Object} d The data of the form.
+   * @param {?Element} daySel The currently mounted Day select, if any.
+   * @return {?Element} The mounted Day select, or null.
+   */
+  function syncMode(seg, d, daySel) {
+    seg.querySelectorAll(".seg-btn").forEach(function (btn) {
+      btn.setAttribute("aria-pressed", btn.dataset.mode === S.mode ? "true" : "false");
+    });
+    if (S.mode !== "day") {
+      if (daySel) daySel.remove();
+      return null;
+    }
+    if (!daySel) {
+      daySel = daySelect(d);
+      seg.after(daySel);
+    } else {
+      daySel.value = S.dayId;
+    }
+    return daySel;
   }
 
   /**
@@ -104,30 +126,31 @@
     var modes = [];
     if (dated) modes.push(["today", "Today"]);
     modes.push(["day", "By day"], ["all", "All"]);
-    var out = [
-      h(
-        "div",
-        { class: "seg-control", role: "group", "aria-label": "View" },
-        modes.map((m) => modeButton(d, m)),
-      ),
-    ];
-    if (S.mode === "day") {
-      var sel = V.select(
-        S.dayId,
-        d.days.map(function (x) {
-          return [x.id, x.label];
-        }),
-        function (v) {
-          S.dayId = v;
-          V.applyView();
-          V.render();
-        },
-      );
-      sel.classList.add("toolbar-select");
-      sel.setAttribute("aria-label", "Day");
-      out.push(sel);
-    }
-    return out;
+    var daySel = S.mode === "day" ? daySelect(d) : null;
+    var seg = h(
+      "div",
+      { class: "seg-control", role: "group", "aria-label": "View" },
+      modes.map(function (m) {
+        return h(
+          "button",
+          {
+            type: "button",
+            class: "seg-btn",
+            dataset: { mode: m[0] },
+            "aria-pressed": S.mode === m[0] ? "true" : "false",
+            onclick: function () {
+              S.mode = m[0];
+              if (m[0] === "day" && !S.dayId && d.days[0]) S.dayId = d.days[0].id;
+              V.applyView();
+              daySel = syncMode(seg, d, daySel);
+              V.paintBody();
+            },
+          },
+          m[1],
+        );
+      }),
+    );
+    return daySel ? [seg, daySel] : [seg];
   }
 
   /**
@@ -194,13 +217,14 @@
     if (S.me.forms.length > 1) filterItems.push(formPicker());
     if (d.kind === "reservation") filterItems.push(...reservationTools(d));
     if (d.milestones) {
-      filterItems.push(
-        App.progress.viewSwitch(S.slug, V.view(), function (v) {
-          S.views[S.slug] = v;
-          V.render();
-          document.querySelector('.seg-btn[name="view-' + v + '"]')?.focus?.();
-        }),
-      );
+      var switcher = App.progress.viewSwitch(S.slug, V.view(), function (v) {
+        S.views[S.slug] = v;
+        switcher.querySelectorAll(".seg-btn").forEach(function (btn) {
+          btn.setAttribute("aria-pressed", btn.name === "view-" + v ? "true" : "false");
+        });
+        V.paintBody();
+      });
+      filterItems.push(switcher);
     }
     filterItems.push(
       h("input", {

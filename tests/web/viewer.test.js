@@ -513,6 +513,8 @@ test(
     assert.equal(p.$('[data-mode="today"]').getAttribute("aria-pressed"), "true");
     assert.equal(p.$$(".block").length, 1);
 
+    const bar = p.$("header.admin-bar");
+    const search = p.$('[name="search"]');
     p.click('[data-mode="all"]');
     assert.equal(p.$$(".block").length, 2);
     p.click('[data-mode="day"]');
@@ -525,6 +527,8 @@ test(
     assert.ok(p.text().includes("Later"));
     p.click('[data-mode="today"]');
     assert.equal(p.$$(".block").length, 1);
+    assert.equal(p.$("header.admin-bar"), bar, "mode and day toggles keep header mounted");
+    assert.equal(p.$('[name="search"]'), search, "mode and day toggles keep search mounted");
     assert.equal(actions.length, 1, "Today, By day, and All make zero network requests");
 
     p.click('[data-mode="all"]');
@@ -631,8 +635,12 @@ test(
     );
 
     // Marking a progress note reindexes the team so search matches the new note immediately.
+    const bar = p.$("header.admin-bar");
+    const search = p.$('[name="search"]');
     p.click('[name="view-progress"]');
     await settle(4);
+    assert.equal(p.$("header.admin-bar"), bar, "Teams/Progress switch keeps header mounted");
+    assert.equal(p.$('[name="search"]'), search, "Teams/Progress switch keeps search mounted");
     p.click('[name="cell-1-m_1"]');
     await settle(2);
     p.type('.mark-box [name="teamNote"]', "UniqueRemark42");
