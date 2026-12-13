@@ -837,3 +837,174 @@ test(
     assert.equal(timers.size, 0, "expired countdown clears its timer");
   },
 );
+
+function makeMarkedBookingForm(w) {
+  const f = w.make("reservation", "Booking Form 1", {
+    slots: {
+      days: [{ id: "sun", label: "Sunday", date: "2027-11-14", times: ["12:30 - 12:50"] }],
+      capacity: 1,
+    },
+    marks: {
+      enabled: true,
+      criteria: [
+        { id: "demo", name: "Demo", scope: "team", max: 10 },
+        { id: "qa", name: "Q&A", scope: "individual", max: 10 },
+      ],
+    },
+  });
+  const fields = f.fields.map((fd) =>
+    fd.role === "members" ? { ...fd, enabled: true, min: 0, max: 3 } : fd,
+  );
+  return w.admin({ action: "admin.forms.update", id: f.id, patch: { fields } }).form;
+}
+
+test("Instructor link: marks dialog edit + reindex, read-only text, and disabled", async (t) => {
+  const w = boot();
+  const f = makeMarkedBookingForm(w);
+  const sub = w.api({
+    action: "submit",
+    slug: f.slug,
+    data: person({
+      leader_name: "أحمد محمد محمود علي",
+      leader_code: "4230001",
+      title: "Project 1",
+      slot: { day: "sun", time: "12:30 - 12:50" },
+      members: [
+        {
+          name: "سارة خالد حسن علي",
+          code: "4230002",
+          phone: "01112345678",
+          level: "صفر / الأولى",
+          curriculum: "2020",
+          section: "4C-TH1",
+        },
+      ],
+    }),
+  });
+  assert.equal(sub.ok, true, JSON.stringify(sub));
+
+  // Read-only link renders plain em-dash (zero dead button) when ungraded.
+  const roTok = w.client({ canReview: false });
+  const roDom = await openPage("viewer.html", w, { query: `?t=${roTok}&f=${f.slug}` });
+  t.after(() => roDom.window.close());
+  await roDom.window.App.viewer.start();
+  await settle(8);
+  const ro = helpers(roDom.window);
+  ro.click('[data-mode="all"]');
+  await settle(4);
+  assert.equal(ro.$('[name="marks-open"]'), null, "read-only empty cell has no dead button");
+  assert.equal(ro.$("td.col-mark").textContent, "—");
+
+  // Reviewer link opens dialog, saves marks, updates button, and reindexes row for search.
+  const rwTok = w.client({ canReview: true });
+  const rwDom = await openPage("viewer.html", w, { query: `?t=${rwTok}&f=${f.slug}` });
+  t.after(() => rwDom.window.close());
+  await rwDom.window.App.viewer.start();
+  await settle(8);
+  const rw = helpers(rwDom.window);
+  rw.click('[data-mode="all"]');
+  await settle(4);
+  rw.click('[name="marks-open"]');
+  await settle(4);
+  rw.type('[name="team-demo"]', "9.25");
+  rw.type('[name="member-0-qa"]', "8.5");
+  rw.type('[name="member-1-qa"]', "8.5");
+  rw.click('[name="marks-save"]');
+  await settle(10);
+  assert.equal(rw.$('[name="marks-open"]').textContent, "17.75/20");
+  rw.type('[name="search"]', "17.75");
+  assert.equal(rw.$$(".booking-table tbody tr").length, 1, "V.reindex indexes saved marks");
+
+  // Read-only link sees uniform total button and renders ZERO <input readonly> in dialog.
+  ro.click('[name="refresh"]');
+  await settle(10);
+  ro.click('[data-mode="all"]');
+  await settle(4);
+  assert.equal(ro.$('[name="marks-open"]').textContent, "17.75/20");
+  ro.click('[name="marks-open"]');
+  await settle(4);
+  assert.equal(ro.$("dialog[open] input"), null, "read-only marks dialog renders zero inputs");
+  assert.ok(ro.$("dialog[open]").textContent.includes("9.25"));
+  ro.click('[name="marks-close"]');
+
+  // Disabling marks removes Show marks toggle and Mark column from viewer.
+  w.admin({ action: "admin.forms.update", id: f.id, patch: { marks: { enabled: false } } });
+  const offDom = await openPage("viewer.html", w, { query: `?t=${rwTok}&f=${f.slug}` });
+  t.after(() => offDom.window.close());
+  await offDom.window.App.viewer.start();
+  await settle(8);
+  const off = helpers(offDom.window);
+  assert.equal(off.$('[name="show-marks"]'), null, "Show marks hidden when marks disabled");
+  assert.equal(off.$("th.col-mark"), null, "Mark column absent when marks disabled");
+});
+
+test("Instructor link: restricted links edit marks and recover conflicts safely", async (t) => {
+  const w = boot();
+  const f = makeMarkedBookingForm(w);
+  const sub = w.api({
+    action: "submit",
+    slug: f.slug,
+    data: person({
+      leader_name: "أحمد محمد محمود علي",
+      leader_code: "4230001",
+      title: "Project 1",
+      slot: { day: "sun", time: "12:30 - 12:50" },
+      members: [
+        {
+          name: "سارة خالد حسن علي",
+          code: "4230002",
+          phone: "01112345678",
+          level: "صفر / الأولى",
+          curriculum: "2020",
+          section: "4C-TH1",
+        },
+      ],
+    }),
+  });
+  assert.equal(sub.ok, true, JSON.stringify(sub));
+
+  // Hidden code + members link uses opaque keys and never exposes redacted codes or teammate name.
+  const tok = w.client({ canReview: true, hiddenColumns: ["code", "members"] });
+  const dom = await openPage("viewer.html", w, { query: `?t=${tok}&f=${f.slug}` });
+  t.after(() => dom.window.close());
+  await dom.window.App.viewer.start();
+  await settle(8);
+  const p = helpers(dom.window);
+  p.click('[data-mode="all"]');
+  await settle(4);
+  p.click('[name="marks-open"]');
+  await settle(4);
+  const dlgText = p.$("dialog[open]").textContent;
+  assert.equal(dlgText.includes("4230001"), false, "leader code hidden in dialog");
+  assert.equal(dlgText.includes("4230002"), false, "teammate code hidden in dialog");
+  assert.equal(dlgText.includes("سارة"), false, "teammate name hidden in dialog");
+
+  // Save marks through opaque keys, then trigger a conflict and verify redacted Load latest.
+  p.type('[name="team-demo"]', "8");
+  p.type('[name="member-1-qa"]', "9");
+  p.click('[name="marks-save"]');
+  await settle(10);
+  assert.equal(p.$('[name="marks-open"]').textContent, "Team 8/10 · 1/2");
+
+  p.click('[name="marks-open"]');
+  await settle(4);
+  w.setNow(Date.parse("2027-11-14T09:05:00Z"));
+  w.admin({
+    action: "admin.marks.save",
+    slug: f.slug,
+    submissionId: sub.id,
+    team: { demo: 7 },
+    members: { 4230002: { qa: 6 } },
+  });
+  p.type('[name="team-demo"]', "10");
+  p.click('[name="marks-save"]');
+  await settle(10);
+  assert.equal(p.$(".marks-conflict").hidden, false, "conflict revealed on restricted viewer");
+  const afterConflictText = p.$("dialog[open]").textContent;
+  assert.equal(afterConflictText.includes("4230001"), false);
+  assert.equal(afterConflictText.includes("4230002"), false);
+  assert.equal(afterConflictText.includes("سارة"), false);
+  p.click('[name="marks-load-latest"]');
+  assert.equal(p.$('[name="team-demo"]').value, "7");
+  assert.equal(p.$('[name="member-1-qa"]').value, "6");
+});
