@@ -128,30 +128,6 @@
   }
 
   /**
-   * Draws a button that waits for its action.
-   *
-   * @param {string} cls Its class.
-   * @param {string} name Its name.
-   * @param {!Array<*>} content Its icon and text.
-   * @param {function(): !Promise} act What it does.
-   * @return {!Element} The button.
-   */
-  function actButton(cls, name, content, act) {
-    return h(
-      "button",
-      {
-        type: "button",
-        class: "btn " + cls,
-        name: name,
-        onclick: function (e) {
-          A.busy(e.currentTarget, act);
-        },
-      },
-      content,
-    );
-  }
-
-  /**
    * Removes a request from the list.
    *
    * @param {!Object} m The matching state.
@@ -179,25 +155,30 @@
     return h(
       "div",
       { class: "actions" },
-      actButton(
-        "btn-primary",
-        "approve",
-        [icon("check", A.ICON_SIZE.BUTTON), "Approve"],
-        decide.bind(null, "approved"),
-      ),
-      actButton(
-        "btn-danger",
-        "reject",
-        [icon("x", A.ICON_SIZE.BUTTON), "Reject"],
-        decide.bind(null, "rejected"),
-      ),
-      actButton("btn-quiet", "pending", ["Back to pending"], decide.bind(null, "pending")),
-      actButton(
-        "btn-quiet",
-        "remove",
-        [icon("trash", A.ICON_SIZE.LINE), "Remove from list"],
-        removeRequest.bind(null, m, q),
-      ),
+      A.actButton({
+        cls: "btn btn-primary",
+        name: "approve",
+        content: [icon("check", A.ICON_SIZE.BUTTON), "Approve"],
+        onclick: decide.bind(null, "approved"),
+      }),
+      A.actButton({
+        cls: "btn btn-danger",
+        name: "reject",
+        content: [icon("x", A.ICON_SIZE.BUTTON), "Reject"],
+        onclick: decide.bind(null, "rejected"),
+      }),
+      A.actButton({
+        cls: "btn btn-quiet",
+        name: "pending",
+        content: ["Back to pending"],
+        onclick: decide.bind(null, "pending"),
+      }),
+      A.actButton({
+        cls: "btn btn-quiet",
+        name: "remove",
+        content: [icon("trash", A.ICON_SIZE.LINE), "Remove from list"],
+        onclick: removeRequest.bind(null, m, q),
+      }),
     );
   }
 
@@ -254,11 +235,7 @@
     ui.clear(right);
     if (!q) {
       right.appendChild(
-        h(
-          "div",
-          { class: "empty" },
-          "Choose a request from the list to see the student's registration and timetable.",
-        ),
+        ui.empty("Choose a request from the list to see the student's registration and timetable."),
       );
       return;
     }

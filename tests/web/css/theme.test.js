@@ -93,3 +93,21 @@ test("Contrast: light and dark themes meet WCAG AA for every token pair", () => 
 test("Contrast: the device dark theme and the dark toggle use the same colours", () => {
   assert.deepEqual(darkDevice, darkToggle);
 });
+
+test("Select chevron: uses pure CSS var(--mute) gradient without select-arrow.svg", () => {
+  const root = path.join(__dirname, "..", "..", "..");
+  assert.equal(
+    fs.existsSync(path.join(root, "web", "img", "select-arrow.svg")),
+    false,
+    "select-arrow.svg is removed",
+  );
+  const fieldsCss = fs.readFileSync(path.join(root, "web", "css", "app", "fields.css"), "utf8");
+  assert.match(fieldsCss, /linear-gradient\([^)]*var\(--mute\)/);
+  assert.match(fieldsCss, /\[dir="rtl"\]\s+\.select/);
+  const cssDir = path.join(root, "web", "css");
+  for (const entry of fs.readdirSync(cssDir, { recursive: true, withFileTypes: true })) {
+    if (!entry.isFile() || !entry.name.endsWith(".css")) continue;
+    const text = fs.readFileSync(path.join(entry.parentPath || entry.path, entry.name), "utf8");
+    assert.equal(text.includes("select-arrow.svg"), false, entry.name);
+  }
+});

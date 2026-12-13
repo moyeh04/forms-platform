@@ -130,32 +130,30 @@
   /**
    * Draws a few choices as chips.
    *
-   * @param {!Array<!Object>} opts The active options.
-   * @param {string} path The path of its answer.
-   * @param {string} id The id of the control.
-   * @param {*} cur The answer now.
+   * @param {{opts: !Array<!Object>, path: string, id: string, cur: *, describedBy: string}} c
+   *     Control configuration.
    * @return {!Element} The chips.
    */
-  function chips(opts, path, id, cur) {
+  function chips(c) {
     return h(
       "div",
       {
         class: "chips",
         role: "radiogroup",
-        id: id,
-        "aria-describedby": id + "-err",
+        id: c.id,
+        "aria-describedby": c.describedBy,
       },
-      opts.map(function (o) {
+      c.opts.map(function (o) {
         return h(
           "label",
           { class: "chip" },
           h("input", {
             type: "radio",
-            name: path,
+            name: c.path,
             value: o.value,
-            checked: String(cur) === String(o.value),
+            checked: String(c.cur) === String(o.value),
             onchange: function () {
-              pick(path, o.value);
+              pick(c.path, o.value);
             },
           }),
           h("span", null, L(o.label)),
@@ -167,29 +165,27 @@
   /**
    * Draws many choices as a dropdown.
    *
-   * @param {!Array<!Object>} opts The active options.
-   * @param {string} path The path of its answer.
-   * @param {string} id The id of the control.
-   * @param {*} cur The answer now.
+   * @param {{opts: !Array<!Object>, path: string, id: string, cur: *, describedBy: string}} c
+   *     Control configuration.
    * @return {!Element} The dropdown.
    */
-  function dropdown(opts, path, id, cur) {
+  function dropdown(c) {
     return h(
       "select",
       {
-        id: id,
+        id: c.id,
         class: "select",
-        name: path,
-        "aria-describedby": id + "-help " + id + "-err",
+        name: c.path,
+        "aria-describedby": c.describedBy,
         onchange: function (e) {
-          pick(path, e.target.value);
+          pick(c.path, e.target.value);
         },
       },
       h("option", { value: "" }, t("choose")),
-      opts.map(function (o) {
+      c.opts.map(function (o) {
         return h(
           "option",
-          { value: o.value, selected: String(cur) === String(o.value) },
+          { value: o.value, selected: String(c.cur) === String(o.value) },
           L(o.label),
         );
       }),
@@ -218,8 +214,9 @@
   function selectControl(field, path, id) {
     var opts = effectiveOptions(field, path);
     var cur = onlyChoice(field, path, opts);
-    if (usesChips(field)) return chips(opts, path, id, cur);
-    return dropdown(opts, path, id, cur);
+    var describedBy = field.help ? id + "-help " + id + "-err" : id + "-err";
+    var cfg = { opts, path, id, cur, describedBy };
+    return usesChips(field) ? chips(cfg) : dropdown(cfg);
   }
 
   P.selectControl = selectControl;

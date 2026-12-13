@@ -183,6 +183,11 @@
     P.paintError(path);
     P.saveDraft();
     paintSlots(wrap, path);
+    if (value.day && !value.time && window.matchMedia?.("(max-width: 600px)")?.matches) {
+      var box = wrap.querySelector(".slot-times-box");
+      var reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      box?.scrollIntoView?.({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+    }
   }
 
   /**

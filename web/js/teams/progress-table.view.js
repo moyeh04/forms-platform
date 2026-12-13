@@ -56,7 +56,7 @@
             name: "cell-" + team.number + "-" + m.id,
             "aria-label": label,
             title: label,
-            onclick: () => P.open(b, team, m),
+            onclick: () => P.openMark(b, team, m),
           },
           inner,
         )

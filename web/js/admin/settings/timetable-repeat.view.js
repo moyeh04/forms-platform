@@ -132,7 +132,7 @@
           "button",
           {
             type: "button",
-            class: "tt-preset",
+            class: "toggle-chip sm",
             name: "rw-weeks-" + w,
             "aria-pressed": state.weeks === w ? "true" : "false",
             onclick: () => ((state.weeks = w), TT.paintRepeatWeek(t)),

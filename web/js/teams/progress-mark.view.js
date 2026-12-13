@@ -72,28 +72,20 @@
    */
   function stateGroup(m) {
     var now = Rules.markOf(m.team.progress, m.id).s;
-    return h(
-      "div",
-      { class: "progress-states", role: "radiogroup", "aria-label": "State" },
-      P.STATES.map(function (x) {
-        return h(
-          "button",
-          {
-            type: "button",
-            role: "radio",
-            class: "toggle-chip state-" + x[0],
-            name: "state-" + x[0],
-            "aria-checked": now === x[0] ? "true" : "false",
-            disabled: !m.b.canMark,
-            onclick: function () {
-              P.change(m.b, m.team, m.id, { state: x[0] }).then(m.said);
-              m.paint();
-            },
-          },
-          x[1],
-        );
-      }),
-    );
+    return ui.segmented({
+      items: P.STATES.map((x) => ({ value: x[0], label: x[1], cls: "state-" + x[0] })),
+      value: now,
+      label: "State",
+      role: "radiogroup",
+      cls: "progress-states",
+      btnCls: "toggle-chip",
+      namePrefix: "state-",
+      disabled: !m.b.canMark,
+      onPick: function (val) {
+        P.change(m.b, m.team, m.id, { state: val }).then(m.said);
+        m.paint();
+      },
+    });
   }
 
   /**
@@ -179,9 +171,7 @@
    */
   function syncBox(m, confirmed) {
     var mark = Rules.markOf(m.team.progress, m.id);
-    m.states.querySelectorAll('[role="radio"]').forEach(function (btn) {
-      btn.setAttribute("aria-checked", btn.name === "state-" + mark.s ? "true" : "false");
-    });
+    m.states.sync(mark.s);
     m.stamp.textContent = mark.at ? P.word(mark.s) + " on " + P.day(mark.at) : "";
     m.stamp.hidden = !mark.at;
     m.noteSyncs.forEach(function (fn) {

@@ -148,26 +148,6 @@ button.pcell:hover {
   color: var(--mute);
   font-weight: 400;
 }
-.progress-copy {
-  margin: 8px 0 12px;
-  padding-inline-start: 22px;
-}
-.progress-copy li {
-  margin: 2px 0;
-}
-.progress-update {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px 12px;
-  align-items: center;
-  margin: 0 0 12px;
-  padding: 10px 12px;
-  border: 1.5px dashed var(--line);
-  border-radius: var(--radius-md);
-}
-.progress-update p {
-  margin: 0;
-}
 @media (max-width: 900px) {
   .progress-scroll {
     display: none;

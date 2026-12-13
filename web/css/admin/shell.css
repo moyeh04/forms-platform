@@ -1,0 +1,657 @@
+/*
+ * Admin-only shell, tabs, settings panels, savebar, response alerts, split
+ * print menu, unbooked cards, and admin mobile layout (admin.html only).
+ */
+
+.admin-nav {
+  display: flex;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.admin-nav a {
+  padding: 8px 16px;
+  border: 1.5px solid transparent;
+  border-radius: var(--radius-pill);
+  color: var(--ink);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: var(--fs-label);
+}
+.admin-nav a:hover {
+  background: var(--sheet-2);
+}
+.admin-nav a[aria-current="page"] {
+  background: var(--ink);
+  color: var(--sheet);
+}
+
+.pin-input {
+  font-family: var(--font-code);
+  letter-spacing: 0.5em;
+  text-align: center;
+  font-size: 1.5rem;
+}
+
+.page-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 16px;
+  margin-bottom: 16px;
+}
+.page-head h2 {
+  font-size: 1.7rem;
+  margin-inline-end: auto;
+}
+.page-head .page-head-main h2 {
+  margin-inline-end: 0;
+}
+
+/* Form tabs bar shown across Responses, Questions, Timetable, and Setup. */
+.form-tabs {
+  display: flex;
+  gap: 4px;
+  margin: 0 0 16px;
+  border-bottom: 1.5px solid var(--line);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+.form-tabs a {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 16px;
+  margin-bottom: -1.5px;
+  border-bottom: 3px solid transparent;
+  color: var(--mute);
+  text-decoration: none;
+  font-weight: 700;
+  font-size: var(--fs-label);
+}
+.form-tabs a:hover {
+  color: var(--ink);
+}
+.form-tabs a[aria-current="page"] {
+  color: var(--ink);
+  border-bottom-color: var(--accent);
+}
+.tab-alert {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: var(--radius-pill);
+  background: var(--err);
+  color: var(--sheet);
+  font-size: 0.75rem;
+}
+.status-pick {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+.status-pick .select {
+  width: auto;
+  min-height: 38px;
+  font-size: 1rem;
+}
+
+/* Settings collapsible panels. */
+.panel {
+  background: var(--sheet);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-md);
+  padding: 18px 20px;
+  margin-bottom: 18px;
+  transition: border-color var(--duration-fast) var(--ease-smooth-out);
+}
+.panel.is-focused {
+  border-color: var(--sea);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--sea) 25%, transparent);
+}
+.panel > h2 {
+  font-size: 1.3rem;
+  margin-bottom: 4px;
+}
+.panel > .help {
+  margin: 0 0 14px;
+}
+.panel.fold {
+  padding: 0;
+  margin-bottom: 10px;
+}
+.panel.fold > h2 {
+  font-size: 1.15rem;
+  margin: 0;
+}
+.panel-head {
+  display: flex;
+  align-items: baseline;
+  gap: 6px 14px;
+  flex-wrap: wrap;
+  width: 100%;
+  padding: 14px 18px;
+  border: 0;
+  background: none;
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+.panel-head::after {
+  content: "";
+  flex: none;
+  align-self: center;
+  width: 9px;
+  height: 9px;
+  margin-inline-start: auto;
+  border-inline-end: 2px solid var(--mute);
+  border-bottom: 2px solid var(--mute);
+  transform: rotate(45deg);
+  transition: transform 0.15s;
+}
+.panel-head:hover {
+  background: var(--sheet-2);
+}
+.panel-title {
+  flex: none;
+  font-weight: 700;
+}
+.panel-sum {
+  flex: 1 1 12rem;
+  min-width: 0;
+  color: var(--mute);
+  font-family: var(--font-body);
+  font-size: var(--fs-help);
+  font-weight: 400;
+}
+.panel.open .panel-sum {
+  display: none;
+}
+.panel-body {
+  padding: 4px 18px 18px;
+}
+.panel-body > .help {
+  margin: 0 0 14px;
+}
+.panel.pinned {
+  margin-bottom: 18px;
+}
+.panel.pinned .panel-head {
+  cursor: default;
+  padding-bottom: 6px;
+  font-size: 1.3rem;
+}
+.panel.pinned .panel-head:hover {
+  background: none;
+}
+.panel.pinned .panel-head::after,
+.panel.pinned .panel-sum {
+  display: none;
+}
+.panel.open > h2 .panel-head::after {
+  transform: rotate(-135deg);
+}
+
+/* Admin layout helpers. */
+.l-split {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 20px;
+}
+.l-split > .l-main {
+  flex: 999 1 520px;
+  min-width: 0;
+}
+.l-split > .l-side {
+  flex: 1 1 320px;
+  min-width: 0;
+}
+.l-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--l-min, 260px)), 1fr));
+  gap: 12px;
+}
+.l-stack {
+  display: flex;
+  flex-direction: column;
+  gap: var(--l-gap, 10px);
+}
+
+/* Unified sticky savebar across Setup, Timetable, Questions and Lists. */
+.savebar {
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 20px;
+  padding: 12px 16px;
+  background: var(--sheet);
+  border: 1.5px solid var(--ink);
+  border-radius: var(--radius-md);
+  box-shadow: 0 -4px 16px var(--shadow);
+}
+.savebar-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-inline-end: auto;
+  min-width: 0;
+}
+.savebar-note {
+  margin-inline-end: auto;
+  font-weight: 700;
+}
+.savebar-text .savebar-note {
+  margin: 0;
+}
+.savebar-note.is-error,
+.savebar-warn {
+  color: var(--err);
+  font-size: var(--fs-help);
+  font-weight: 700;
+}
+.savebar-warn:empty {
+  display: none;
+}
+
+/* Admin Responses tabs, split export control, stats, block actions, unbooked cards. */
+.responses-tabs {
+  margin-bottom: 14px;
+}
+.split-action {
+  display: inline-flex;
+  align-items: stretch;
+  border: 1.5px solid var(--field-line);
+  border-radius: var(--radius-sm);
+  background: var(--sheet);
+}
+.split-action .split-main,
+.split-action .split-toggle {
+  border: 0;
+  border-radius: 0;
+  min-height: 36px;
+}
+.split-action .split-main {
+  border-inline-end: 1px solid var(--line);
+  padding-inline: 12px;
+}
+.split-action .split-toggle {
+  padding-inline: 10px;
+}
+.split-action .more-menu {
+  inset-inline: auto 0;
+  min-width: 256px;
+}
+.split-caret {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-inline-end: 2px solid currentcolor;
+  border-bottom: 2px solid currentcolor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.split-more[open] .split-caret {
+  transform: translateY(2px) rotate(-135deg);
+}
+.menu-group-label {
+  padding: 6px 12px 3px;
+  color: var(--mute);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.menu-group-label + button,
+.menu-group-label + a {
+  margin-top: 0;
+}
+.more-menu button + .menu-group-label,
+.more-menu a + .menu-group-label {
+  margin-top: 6px;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.stats {
+  display: flex;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 14px;
+}
+.stat {
+  padding: 6px 14px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--sheet);
+  font-weight: 700;
+  font-size: var(--fs-label);
+}
+.stat b {
+  font-size: 1.15rem;
+  margin-inline-end: 6px;
+}
+.block-actions {
+  margin-inline-start: auto;
+}
+.block-actions .select {
+  min-height: 34px;
+  font-size: 0.95rem;
+  width: auto;
+  padding-block: 0;
+  padding-inline: 6px 26px;
+}
+
+/* Unbooked parent team cards & Book/Move slot dialogs. */
+.unbooked-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
+  gap: 10px 16px;
+  padding: 12px 16px;
+}
+.unbooked-item {
+  min-width: 0;
+}
+.unbooked-item.is-wide {
+  grid-column: 1 / -1;
+  padding-top: 8px;
+  border-top: 1px dashed var(--line);
+}
+.unbooked-item .kicker {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--mute);
+  font-size: 0.7rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+.unbooked-val {
+  font-size: 0.95rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+.unbooked-item.is-name .unbooked-val {
+  font-weight: 700;
+}
+.unbooked-phone {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.unbooked-phone a {
+  color: inherit;
+  text-decoration: none;
+}
+.unbooked-phone a:hover {
+  color: var(--sea);
+  text-decoration: underline;
+}
+.copy-inline {
+  min-height: 28px;
+  padding: 0 8px;
+  font-size: var(--fs-help);
+  gap: 4px;
+}
+.unbooked-email {
+  color: var(--mute);
+  font-size: 0.9rem;
+}
+.unbooked-mates {
+  line-height: 1.5;
+}
+.slot-dialog-summary {
+  margin-bottom: 14px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--sheet-2);
+}
+.slot-dialog-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  font-weight: 700;
+}
+.slot-dialog-title {
+  margin: 4px 0 0;
+  font-weight: 700;
+}
+.slot-dialog-summary .muted-note {
+  margin: 4px 0 0;
+}
+
+/* Admin-only requests box, small-team settings, and progress Setup helpers. */
+.requests {
+  margin-bottom: 18px;
+  padding: 14px 16px;
+  border: 1.5px solid var(--sea);
+  border-radius: var(--radius-sm);
+  background: var(--sheet);
+}
+.requests h3 {
+  font-size: 1.15rem;
+}
+.requests .help {
+  margin: 2px 0 8px;
+}
+.request-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 16px;
+  padding: 8px 0;
+  border-top: 1px solid var(--line);
+}
+.request-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.request-warn {
+  margin: 8px 0 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+  color: var(--err);
+  font-weight: 700;
+}
+.requests > .request-warn:first-child {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+.requests > .size-alerts {
+  margin: 10px 0 0;
+}
+.requests > .size-alerts:first-child {
+  margin: 0;
+}
+.size-alert-settings .sub-setting .field-row {
+  max-width: 22rem;
+}
+.sub-setting {
+  margin-inline-start: 34px;
+}
+.sub-setting[hidden] {
+  display: none;
+}
+.sub-setting > .help {
+  margin: 0 0 6px;
+  padding-inline-start: 34px;
+}
+.progress-copy {
+  margin: 8px 0 12px;
+  padding-inline-start: 22px;
+}
+.progress-copy li {
+  margin: 2px 0;
+}
+.progress-update {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  align-items: center;
+  margin: 0 0 12px;
+  padding: 10px 12px;
+  border: 1.5px dashed var(--line);
+  border-radius: var(--radius-md);
+}
+.progress-update p {
+  margin: 0;
+}
+
+/* Radio chips inside the admin leader-handover transfer dialog. */
+.handover .chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 8px;
+}
+.handover .chip {
+  position: relative;
+}
+.handover .chip input {
+  position: absolute;
+  opacity: 0;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  cursor: pointer;
+}
+.handover .chip span {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  padding: 4px 16px;
+  border: 1.5px solid var(--field-line);
+  border-radius: var(--radius-pill);
+  font-size: var(--fs-label);
+}
+.handover .chip input:checked + span {
+  background: var(--sea);
+  border-color: var(--sea);
+  color: var(--on-sea);
+  font-weight: 700;
+}
+.handover .chip input:focus-visible + span {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Admin mobile layout & >=44px touch-target floor (<= 600px). */
+@media (max-width: 600px) {
+  .page-head h2 {
+    flex-basis: 100%;
+    font-size: 1.45rem;
+  }
+  .page-head .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+  .page-head .more {
+    flex: 1 1 auto;
+  }
+  .page-head .more > summary {
+    width: 100%;
+  }
+  .page-head .status-pick {
+    flex: 1 1 100%;
+  }
+  .page-head .status-pick .select {
+    flex: 1;
+    min-height: 44px;
+  }
+  .stats {
+    gap: 6px;
+  }
+  .admin-nav {
+    order: 3;
+    width: 100%;
+  }
+  .admin-nav a {
+    flex: 1;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-height: 44px;
+    text-align: center;
+  }
+  .form-tabs a {
+    min-height: 44px;
+    padding: 10px 9px;
+  }
+  .panel-head {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 2px 12px;
+    padding: 12px 14px;
+  }
+  .panel-head::after {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+  .panel-sum {
+    grid-column: 1;
+  }
+  .panel-body {
+    padding: 4px 14px 14px;
+  }
+  .value-chip button {
+    width: 44px;
+    height: 44px;
+  }
+  .block-actions .select,
+  .booking-table .col-status .select,
+  .copy-inline {
+    min-height: 44px;
+  }
+  .savebar-text,
+  .savebar-note {
+    flex: 1 0 100%;
+  }
+  .savebar .btn {
+    flex: 1 1 0;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .toolbar-actions > .split-action {
+    width: 100%;
+    min-width: 0;
+    min-height: 44px;
+    justify-content: center;
+  }
+  .toolbar-actions:has(> .split-action) {
+    grid-template-columns: auto minmax(0, 1fr);
+  }
+  .toolbar-actions > .split-action:has(.split-more[open]) {
+    grid-column: 1 / -1;
+  }
+  .split-action {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .split-action .split-main {
+    flex: 1 1 auto;
+    min-height: 44px;
+  }
+  .split-action .split-toggle {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .split-action .split-more[open] {
+    flex-basis: 100%;
+  }
+  .split-action .more-menu {
+    min-width: 0;
+    width: 100%;
+  }
+}

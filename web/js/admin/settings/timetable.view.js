@@ -31,7 +31,7 @@
         "button",
         {
           type: "button",
-          class: "tt-seg-btn",
+          class: "seg-btn",
           name: "display-" + mode,
           "aria-pressed": t.display === mode ? "true" : "false",
           onclick: () => ((t.display = mode), TT.paintHours(t), paintResult(t)),
@@ -41,7 +41,7 @@
     }
     return h(
       "div",
-      { class: "tt-seg", role: "group", "aria-label": "Time display preview" },
+      { class: "seg-control", role: "group", "aria-label": "Time display preview" },
       btn("12h", "AM / PM"),
       btn("24h", "24-hour"),
     );
@@ -134,7 +134,7 @@
           "button",
           {
             type: "button",
-            class: "tt-preset",
+            class: "toggle-chip sm",
             name: "filter-" + o.id,
             "aria-pressed": t.filter === o.id ? "true" : "false",
             onclick: () => ((t.filter = o.id), paintResult(t)),

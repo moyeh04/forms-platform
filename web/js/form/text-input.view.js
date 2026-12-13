@@ -164,7 +164,7 @@
       class: field.type === "textarea" ? "textarea" : "input",
       name: path,
       value: value == null ? "" : String(value),
-      "aria-describedby": id + "-help " + id + "-err",
+      "aria-describedby": field.help ? id + "-help " + id + "-err" : id + "-err",
       autocomplete: "off",
       placeholder: PLACEHOLDERS[field.type] || null,
     };

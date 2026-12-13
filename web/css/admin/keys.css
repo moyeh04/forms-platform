@@ -73,6 +73,23 @@
   gap: 4px;
   align-items: center;
 }
+.cap-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.client-form-group {
+  margin-top: 8px;
+}
+.client-form-group-title {
+  display: block;
+  margin-bottom: 2px;
+  color: var(--mute);
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
 
 /*
  * How long a key or link works: period chips, a date field, and a line saying
@@ -96,17 +113,6 @@
 }
 .extend-keys > .label {
   margin-top: 8px;
-}
-.chip-count {
-  margin-inline-start: 8px;
-  padding: 0 6px;
-  border-radius: var(--radius-pill);
-  background: var(--sheet-2);
-  color: var(--ink);
-  font-size: 0.8em;
-}
-.toggle-chip[aria-pressed="true"] .chip-count {
-  background: var(--sheet);
 }
 .key-tools {
   display: flex;

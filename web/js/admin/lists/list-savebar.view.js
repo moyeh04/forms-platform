@@ -9,7 +9,6 @@
   var A = App.admin;
   var L = A.lists;
   var ui = App.ui;
-  var h = ui.h;
 
   /**
    * Saves the open list, or shows why it cannot be saved.
@@ -49,35 +48,20 @@
    * @return {!Element} The bar, hidden until there is a change.
    */
   L.saveBar = function (p) {
-    p.barNote = h("span", { class: "savebar-note", role: "status" });
-    p.barWarn = h("span", { class: "savebar-warn" });
-    p.saveBtn = h("button", {
-      type: "button",
-      class: "btn btn-primary",
-      name: "save-list",
-      onclick: function () {
-        A.busy(p.saveBtn, save.bind(null, p));
+    var parts = A.savebar({
+      saveLabel: "",
+      saveName: "save-list",
+      withWarn: true,
+      onSave: save.bind(null, p),
+      onDiscard: function () {
+        L.load(p, p.key);
+        p.paint();
       },
     });
-    return h(
-      "div",
-      { class: "savebar", hidden: true },
-      h("span", { class: "savebar-text" }, p.barNote, p.barWarn),
-      h(
-        "button",
-        {
-          type: "button",
-          class: "btn btn-quiet",
-          name: "discard",
-          onclick: function () {
-            L.load(p, p.key);
-            p.paint();
-          },
-        },
-        "Discard",
-      ),
-      p.saveBtn,
-    );
+    p.barNote = parts.note;
+    p.barWarn = parts.warn;
+    p.saveBtn = parts.saveBtn;
+    return parts.node;
   };
 
   /**

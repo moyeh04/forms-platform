@@ -22,27 +22,23 @@
    * @return {!Element} The action bar.
    */
   function cardActions(f, page, link) {
-    return h(
-      "div",
-      { class: "actions card-actions" },
-      A.bindPrefetch(
-        h("a", { class: "btn btn-primary sm", href: page }, "Responses"),
-        "admin.submissions",
-        { slug: f.slug },
-      ),
-      A.bindPrefetch(
-        h("a", { class: "btn btn-quiet sm", href: page + "/settings" }, "Setup"),
-        "admin.forms.get",
-        { id: f.slug },
-      ),
-      h(
-        "a",
-        { class: "btn btn-quiet sm", href: link, target: "_blank", rel: "noopener" },
-        "Open form",
-      ),
-      A.copyLinkButton(f, link),
-      A.formMore(f),
+    var resp = A.bindPrefetch(
+      h("a", { class: "btn btn-primary sm", href: page }, "Responses"),
+      "admin.submissions",
+      { slug: f.slug },
     );
+    var setup = A.bindPrefetch(
+      h("a", { class: "btn btn-quiet sm", href: page + "/settings" }, "Setup"),
+      "admin.forms.get",
+      { id: f.slug },
+    );
+    var open = h(
+      "a",
+      { class: "btn btn-quiet sm", href: link, target: "_blank", rel: "noopener" },
+      "Open form",
+    );
+    var copy = A.copyLinkButton(f, link, { label: "Copy" });
+    return h("div", { class: "actions card-actions" }, resp, setup, open, copy, A.formMore(f));
   }
 
   /**
@@ -56,23 +52,31 @@
     var link = A.formLink(f.slug);
     var page = "#/f/" + encodeURIComponent(f.slug);
     var cat = A.categoryOf(f);
+    var titleLink = A.bindPrefetch(
+      h("a", { class: "card-title-link", href: page }, f.title),
+      "admin.submissions",
+      { slug: f.slug },
+    );
+    var top = h(
+      "div",
+      { class: "card-top" },
+      h("span", { class: "card-icon" }, icon(type.icon, SIZE.CARD)),
+      h("div", null, h("h4", null, titleLink), h("div", { class: "card-tags" }, A.termTags(f))),
+    );
+    var meta = h(
+      "div",
+      { class: "actions card-meta-row" },
+      A.badge(A.STATUS_LABEL[f.status] || f.status, f.status),
+      h("span", { class: "muted-note" }, type.label),
+      cat ? h("span", { class: "cat-label", dataset: { category: cat } }, cat) : null,
+      f.type === FormType.RESERVATION ? A.daysNote(f) : null,
+    );
+    var cls = "card" + (kids.length ? " has-series" : "");
     return h(
       "article",
-      { class: "card" + (kids.length ? " has-series" : ""), dataset: { slug: f.slug } },
-      h(
-        "div",
-        { class: "card-top" },
-        h("span", { class: "card-icon" }, icon(type.icon, SIZE.CARD)),
-        h("div", null, h("h4", null, f.title), h("div", { class: "card-tags" }, A.termTags(f))),
-      ),
-      h(
-        "div",
-        { class: "actions card-meta-row" },
-        A.badge(A.STATUS_LABEL[f.status] || f.status, f.status),
-        h("span", { class: "muted-note" }, type.label),
-        cat ? h("span", { class: "cat-label", dataset: { category: cat } }, cat) : null,
-        f.type === FormType.RESERVATION ? A.daysNote(f) : null,
-      ),
+      { class: cls, dataset: { slug: f.slug } },
+      top,
+      meta,
       cardActions(f, page, link),
       A.series(f, kids),
     );
@@ -83,12 +87,13 @@
    * @return {!Element} The head.
    */
   function listHead() {
-    return h(
-      "div",
-      { class: "page-head" },
-      h("h2", null, "Forms"),
-      h("a", { class: "btn btn-primary", href: "#/new" }, icon("plus", SIZE.BUTTON), "New form"),
+    var add = h(
+      "a",
+      { class: "btn btn-primary", href: "#/new" },
+      icon("plus", SIZE.BUTTON),
+      "New form",
     );
+    return h("div", { class: "page-head" }, h("h2", null, "Forms"), add);
   }
 
   /**
@@ -96,24 +101,18 @@
    * @param {string} title Group heading text.
    * @param {!Object} dataset Section `data-*` attributes.
    * @param {!Array<!Object>} group Cards in this section.
-   * @param {function(!Object): !Array<!Object>} kidsOf Child bookings lookup.
+   * @param {function(!Object): !Array<!Object>} childrenOf Child bookings lookup.
    * @return {!Element} Group section element.
    */
-  function cardGroup(title, dataset, group, kidsOf) {
+  function cardGroup(title, dataset, group, childrenOf) {
+    var count = h("span", { class: "group-count" }, String(group.length));
+    var head = h("h3", { class: "group-title" }, title, count);
+    var cards = group.map((f) => formCard(f, childrenOf(f)));
     return h(
       "section",
-      { class: "form-group", dataset: dataset },
-      h(
-        "h3",
-        { class: "group-title" },
-        title,
-        h("span", { class: "group-count" }, String(group.length)),
-      ),
-      h(
-        "div",
-        { class: "cards" },
-        group.map((f) => formCard(f, kidsOf(f))),
-      ),
+      { class: "form-group", dataset },
+      head,
+      h("div", { class: "cards" }, cards),
     );
   }
 
@@ -128,50 +127,41 @@
   function controlsBar(mount, forms, buckets, activeGroup) {
     var total = 0;
     buckets.forEach((b) => (total += b.cards.length));
-    var pills = [{ key: "all", label: "All (" + total + ")" }].concat(
-      buckets.map((b) => ({ key: b.key, label: b.label + " (" + b.cards.length + ")" })),
+    var items = [
+      { value: "all", label: "All (" + total + ")", name: "cat-all", dataset: { category: "all" } },
+    ].concat(
+      buckets.map((b) => ({
+        value: b.key,
+        label: b.label + " (" + b.cards.length + ")",
+        name: "cat-filter",
+        dataset: { category: b.key },
+      })),
     );
-    var pillBar = h(
+    var pillBar = App.ui.segmented({
+      cls: "cat-pills",
+      btnCls: "toggle-chip sm",
+      label: "Filter by category",
+      value: viewState.category,
+      items,
+      onPick: (k) => ((viewState.category = k), paintForms(mount, forms)),
+    });
+    var seg = App.ui.segmented({
+      label: "Group forms by",
+      namePrefix: "group-",
+      value: activeGroup,
+      items: [
+        ["category", "Category"],
+        ["status", "Status"],
+      ],
+      onPick: (v) => ((viewState.groupBy = v), paintForms(mount, forms)),
+    });
+    var lbl = h("span", { class: "tool-label" }, "Group by");
+    return h(
       "div",
-      { class: "cat-pills", role: "group", "aria-label": "Filter by category" },
-      pills.map((p) =>
-        h(
-          "button",
-          {
-            type: "button",
-            class: "toggle-chip sm",
-            name: p.key === "all" ? "cat-all" : "cat-filter",
-            dataset: { category: p.key },
-            "aria-pressed": viewState.category === p.key ? "true" : "false",
-            onclick: () => ((viewState.category = p.key), paintForms(mount, forms)),
-          },
-          p.label,
-        ),
-      ),
+      { class: "forms-controls" },
+      pillBar,
+      h("div", { class: "group-switch" }, lbl, seg),
     );
-    var modes = [
-      ["category", "Category"],
-      ["status", "Status"],
-    ].map((g) =>
-      h(
-        "button",
-        {
-          type: "button",
-          class: "seg-btn",
-          name: "group-" + g[0],
-          "aria-pressed": activeGroup === g[0] ? "true" : "false",
-          onclick: () => ((viewState.groupBy = g[0]), paintForms(mount, forms)),
-        },
-        g[1],
-      ),
-    );
-    var groupToggle = h(
-      "div",
-      { class: "group-switch" },
-      h("span", { class: "tool-label" }, "Group by"),
-      h("div", { class: "seg-control", role: "group", "aria-label": "Group forms by" }, modes),
-    );
-    return h("div", { class: "forms-controls" }, pillBar, groupToggle);
   }
 
   /**
@@ -186,6 +176,17 @@
   }
 
   /**
+   * Lists child bookings nested beneath a parent registration card.
+   * @param {!Array<!Object>} forms Full forms list.
+   * @param {!Array<string>} ids All listed form ids.
+   * @param {!Object} f Parent form card.
+   * @return {!Array<!Object>} Child booking forms.
+   */
+  function kidsOf(forms, ids, f) {
+    return forms.filter((k) => parentIdOf(k, ids) === f.id);
+  }
+
+  /**
    * Renders the forms list into `mount` from the in-memory `forms` array.
    * @param {!Element} mount Where the list is drawn.
    * @param {!Array<!Object>} forms The sorted forms.
@@ -195,18 +196,11 @@
     mount.appendChild(listHead());
     if (!forms.length) {
       var msg = "No forms yet. Create the first one and choose what it collects.";
-      mount.appendChild(h("div", { class: "empty" }, msg));
+      mount.appendChild(App.ui.empty(msg));
       return;
     }
     var ids = forms.map((f) => f.id);
-    /**
-     * Lists child bookings nested beneath a parent registration card.
-     * @param {!Object} f Parent form card.
-     * @return {!Array<!Object>} Child booking forms.
-     */
-    function kidsOf(f) {
-      return forms.filter((k) => parentIdOf(k, ids) === f.id);
-    }
+    var childLookup = kidsOf.bind(null, forms, ids);
     var cards = forms.filter((f) => !parentIdOf(f, ids));
     var buckets = A.categoryBuckets(cards);
     var hasCats = buckets.some((b) => !!b.key);
@@ -218,18 +212,33 @@
         ? cards
         : cards.filter((f) => A.categoryOf(f) === viewState.category);
     if (group === "category") {
-      A.categoryBuckets(visible).forEach((b) =>
-        mount.appendChild(cardGroup(b.label, { category: b.key || "general" }, b.cards, kidsOf)),
-      );
+      A.categoryBuckets(visible).forEach((b) => {
+        mount.appendChild(
+          cardGroup(b.label, { category: b.key || "general" }, b.cards, childLookup),
+        );
+      });
       return;
     }
     A.STATUSES.forEach((st) => {
       var list = visible.filter(
-        (f) => (A.STATUSES.indexOf(f.status) !== -1 ? f.status : FormStatus.DRAFT) === st,
+        (f) => (A.STATUSES.includes(f.status) ? f.status : FormStatus.DRAFT) === st,
       );
       if (list.length)
-        mount.appendChild(cardGroup(A.STATUS_LABEL[st], { status: st }, list, kidsOf));
+        mount.appendChild(cardGroup(A.STATUS_LABEL[st], { status: st }, list, childLookup));
     });
+  }
+
+  /**
+   * Patches `current.forms` in place and repaints the Forms list when mounted.
+   * @param {function(!Array<!Object>): !Array<!Object>} transform List transform.
+   * @return {boolean} True when patched in place.
+   */
+  function patchList(transform) {
+    if (!current || !current.mount.isConnected) return false;
+    current.forms = transform(current.forms);
+    A.rememberCategories(current.forms);
+    paintForms(current.mount, current.forms);
+    return true;
   }
 
   /**
@@ -237,31 +246,20 @@
    * @param {string} id The deleted form id.
    * @return {boolean} True when patched in place.
    */
-  A.removeListedForm = function (id) {
-    if (!current || !current.mount.isConnected) return false;
-    current.forms = current.forms.filter((f) => f.id !== id);
-    A.rememberCategories(current.forms);
-    paintForms(current.mount, current.forms);
-    return true;
-  };
+  A.removeListedForm = (id) => patchList((list) => list.filter((f) => f.id !== id));
 
   /**
    * Updates one form on the mounted Forms list in place and re-groups cleanly.
    * @param {!Object} updated Saved form from `admin.forms.update`.
    * @return {boolean} True when patched in place.
    */
-  A.updateListedForm = function (updated) {
-    if (!current || !current.mount.isConnected) return false;
-    current.forms = current.forms.map((f) => (f.id === updated.id ? updated : f));
-    A.rememberCategories(current.forms);
-    paintForms(current.mount, current.forms);
-    return true;
-  };
+  A.updateListedForm = (updated) =>
+    patchList((list) => list.map((f) => (f.id === updated.id ? updated : f)));
 
   /**
-   * Sorts forms newest-first for dashboard display.
-   * @param {!Array<!Object>} list The forms.
-   * @return {!Array<!Object>} Sorted shallow copy.
+   * Sorts forms newest-first.
+   * @param {!Array<!Object>} list Forms array.
+   * @return {!Array<!Object>} Sorted copy.
    */
   function sortForms(list) {
     return list.slice().sort((a, b) => String(b.createdAt).localeCompare(String(a.createdAt)));
@@ -276,9 +274,8 @@
     var res = await A.call("admin.forms.list", undefined, {
       onFresh: function (fresh) {
         if (!mount.isConnected || !current || current.mount !== mount) return;
-        if (document.querySelector("dialog[open]") || mount.querySelector("details.more[open]")) {
+        if (document.querySelector("dialog[open]") || mount.querySelector("details.more[open]"))
           return;
-        }
         var nextSnap = JSON.stringify(fresh.forms);
         if (nextSnap === snap) return;
         snap = nextSnap;
@@ -291,7 +288,7 @@
     snap = JSON.stringify(res.forms);
     var forms = sortForms(res.forms);
     A.rememberCategories(forms);
-    current = { mount: mount, forms: forms };
+    current = { mount, forms };
     paintForms(mount, forms);
   };
 })(window.App);

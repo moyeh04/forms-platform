@@ -87,7 +87,7 @@ test(
       .admin({ action: "admin.clients.list" })
       .clients.find((c) => c.name === "Dr. Mona");
     assert.equal(Math.round((Date.parse(made2.expires) - Date.now()) / 86400000), 30);
-    assert.ok(row2.querySelector('[data-label="Link"]').textContent.includes("Until"));
+    assert.ok(row2.querySelector('[data-label="Link & expiry"]').textContent.includes("Until"));
 
     // Show lost key returns same key without link.
     row2.querySelector('[name="show-key"]').click();
@@ -121,7 +121,9 @@ test(
       "link_expired",
     );
     const row2Expired = p.$$("[data-client]").find((r) => r.textContent.includes("Dr. Mona"));
-    assert.ok(row2Expired.querySelector('[data-label="Link"]').textContent.includes("Ended"));
+    assert.ok(
+      row2Expired.querySelector('[data-label="Link & expiry"]').textContent.includes("Ended"),
+    );
     row2Expired.querySelector('[name="change-end"]').click();
     await settle(2);
     p.click('[name="link-end-none"]');
@@ -194,14 +196,21 @@ test("Clients SWR: New private link dialog sees forms added during onFresh", asy
 });
 
 test(
-  "Clients switchboard: role=switch permissions, segmented progress, and " + "capability badges",
+  "Clients switchboard: 6-col table, category-grouped form picker, " +
+    "role=switch permissions, and capability badges",
   async () => {
     const w = boot();
-    w.make("reservation", "Seminar");
+    w.make("reservation", "Seminar", { category: "Database" });
+    w.make("team_registration", "HW Projects", { category: "Hardware" });
     const p = await openAdmin(w, "#/clients");
 
     p.click('[name="newClient"]');
     await settle(2);
+    assert.deepEqual(
+      p.$$(".dialog .client-form-group-title").map((n) => n.textContent),
+      ["Database", "Hardware"],
+      "groups form checkboxes by category when two or more categories exist",
+    );
     p.type('[name="clientName"]', "Dr. Salma");
     const all = p
       .$$(".dialog .check")
@@ -209,6 +218,12 @@ test(
       .querySelector("input");
     all.checked = true;
     p.fire(all, "change");
+    const phone = p
+      .$$(".dialog .check")
+      .find((l) => l.textContent === "Phone")
+      .querySelector("input");
+    phone.checked = true;
+    p.fire(phone, "change");
 
     // Permission switches use accessible role="switch" and save new capability flags.
     for (const name of [
@@ -244,14 +259,14 @@ test(
       [saved.canReview, saved.canConfigureMarks, saved.canAcceptSmallTeams, saved.progress],
       [true, true, true, "mark"],
     );
+    assert.equal(p.$$("thead th").length, 6, "consolidated 6-column Clients table");
     const row = p.$("[data-client]");
-    assert.ok(row.querySelector('[data-label="Can review"]').textContent.includes("Grades"));
-    assert.ok(
-      row.querySelector('[data-label="Can review"]').textContent.includes("Configures marks"),
-    );
-    assert.ok(
-      row.querySelector('[data-label="Small teams"]').textContent.includes("Accepts small teams"),
-    );
-    assert.equal(row.querySelector('[data-label="Progress"]').textContent, "Mark");
+    const perms = row.querySelector('[data-label="Permissions"]').textContent;
+    assert.ok(perms.includes("Reviews & marks"));
+    assert.ok(perms.includes("Configures marks"));
+    assert.ok(perms.includes("Accepts small teams"));
+    assert.ok(perms.includes("Small-team alerts"));
+    assert.ok(perms.includes("Progress: Mark"));
+    assert.ok(perms.includes("Hides: phone"));
   },
 );

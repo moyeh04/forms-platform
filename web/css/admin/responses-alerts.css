@@ -1,56 +1,11 @@
-/* Responses: what waits for the admin, above the answers. */
-.requests {
-  margin-bottom: 18px;
-  padding: 14px 16px;
-  border: 1.5px solid var(--sea);
-  border-radius: var(--radius-sm);
-  background: var(--sheet);
-}
-.requests h3 {
-  font-size: 1.15rem;
-}
-.requests .help {
-  margin: 2px 0 8px;
-}
-.request-row {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 16px;
-  padding: 8px 0;
-  border-top: 1px solid var(--line);
-}
-.request-text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.request-warn {
-  margin: 8px 0 0;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-  color: var(--err);
-  font-weight: 700;
-}
-.requests > .request-warn:first-child {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
 /*
  * Warnings about small teams: a line for each level, and a mark on the card of
- * each small team.
+ * each small team (shared by Admin and Viewer).
  */
 .size-alerts {
   display: grid;
   gap: 8px;
   margin-bottom: 18px;
-}
-.requests > .size-alerts {
-  margin: 10px 0 0;
-}
-.requests > .size-alerts:first-child {
-  margin: 0;
 }
 .size-alert {
   display: flex;
@@ -113,17 +68,4 @@
 }
 .size-accept-btn {
   font-size: var(--fs-help);
-}
-.size-alert-settings .sub-setting .field-row {
-  max-width: 22rem;
-}
-.sub-setting {
-  margin-inline-start: 34px;
-}
-.sub-setting[hidden] {
-  display: none;
-}
-.sub-setting > .help {
-  margin: 0 0 6px;
-  padding-inline-start: 34px;
 }

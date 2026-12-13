@@ -25,26 +25,33 @@ body.admin {
   font-size: 1.6rem;
   margin-inline-end: auto;
 }
-.admin-nav {
+.page-head-main {
   display: flex;
-  gap: 6px;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1 1 280px;
+}
+.page-head-row {
+  display: flex;
   flex-wrap: wrap;
+  align-items: baseline;
+  gap: 6px 10px;
+  min-width: 0;
 }
-.admin-nav a {
-  padding: 8px 16px;
-  border: 1.5px solid transparent;
-  border-radius: var(--radius-pill);
-  color: var(--ink);
-  text-decoration: none;
-  font-weight: 700;
-  font-size: var(--fs-label);
+.page-head-main h1,
+.page-head-main h2 {
+  margin-inline-end: 0;
 }
-.admin-nav a:hover {
-  background: var(--sheet-2);
+.page-head-sub {
+  margin: 0;
 }
-.admin-nav a[aria-current="page"] {
-  background: var(--ink);
-  color: var(--sheet);
+.page-head-tools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  margin-inline-start: auto;
 }
 
 .login {
@@ -64,161 +71,6 @@ body.admin {
 }
 .login-top .tool-label {
   margin-inline-end: auto;
-}
-.pin-input {
-  font-family: var(--font-code);
-  letter-spacing: 0.5em;
-  text-align: center;
-  font-size: 1.5rem;
-}
-
-/*
- * The tabs of one form: the same bar on the responses page and on every
- * settings tab.
- */
-.form-tabs {
-  display: flex;
-  gap: 4px;
-  margin: 0 0 16px;
-  border-bottom: 1.5px solid var(--line);
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.form-tabs a {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  padding: 10px 16px;
-  margin-bottom: -1.5px;
-  border-bottom: 3px solid transparent;
-  color: var(--mute);
-  text-decoration: none;
-  font-weight: 700;
-  font-size: var(--fs-label);
-}
-.form-tabs a:hover {
-  color: var(--ink);
-}
-.form-tabs a[aria-current="page"] {
-  color: var(--ink);
-  border-bottom-color: var(--accent);
-}
-.tab-alert {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 18px;
-  height: 18px;
-  border-radius: var(--radius-pill);
-  background: var(--err);
-  color: var(--sheet);
-  font-size: 0.75rem;
-}
-.status-pick {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-}
-.status-pick .select {
-  width: auto;
-  min-height: 38px;
-  font-size: 1rem;
-}
-
-/*
- * A settings section: one line (name and current value) that opens to its
- * controls.
- */
-.panel {
-  background: var(--sheet);
-  border: 1.5px solid var(--line);
-  border-radius: var(--radius-md);
-  padding: 18px 20px;
-  margin-bottom: 18px;
-}
-.panel > h2 {
-  font-size: 1.3rem;
-  margin-bottom: 4px;
-}
-.panel > .help {
-  margin: 0 0 14px;
-}
-.panel.fold {
-  padding: 0;
-  margin-bottom: 10px;
-}
-.panel.fold > h2 {
-  font-size: 1.15rem;
-  margin: 0;
-}
-.panel-head {
-  display: flex;
-  align-items: baseline;
-  gap: 6px 14px;
-  flex-wrap: wrap;
-  width: 100%;
-  padding: 14px 18px;
-  border: 0;
-  background: none;
-  color: var(--ink);
-  font: inherit;
-  text-align: start;
-  cursor: pointer;
-}
-.panel-head::after {
-  content: "";
-  flex: none;
-  align-self: center;
-  width: 9px;
-  height: 9px;
-  margin-inline-start: auto;
-  border-inline-end: 2px solid var(--mute);
-  border-bottom: 2px solid var(--mute);
-  transform: rotate(45deg);
-  transition: transform 0.15s;
-}
-.panel-head:hover {
-  background: var(--sheet-2);
-}
-.panel-title {
-  flex: none;
-  font-weight: 700;
-}
-.panel-sum {
-  flex: 1 1 12rem;
-  min-width: 0;
-  color: var(--mute);
-  font-family: var(--font-body);
-  font-size: var(--fs-help);
-  font-weight: 400;
-}
-.panel.open .panel-sum {
-  visibility: hidden;
-}
-.panel-body {
-  padding: 4px 18px 18px;
-}
-.panel-body > .help {
-  margin: 0 0 14px;
-}
-.panel.pinned {
-  margin-bottom: 18px;
-}
-.panel.pinned .panel-head {
-  cursor: default;
-  padding-bottom: 6px;
-  font-size: 1.3rem;
-}
-.panel.pinned .panel-head:hover {
-  background: none;
-}
-.panel.pinned .panel-head::after,
-.panel.pinned .panel-sum {
-  display: none;
-}
-.panel.open > h2 .panel-head::after {
-  transform: rotate(-135deg);
 }
 
 /* Shared layout & form primitives used across dashboard and viewer screens. */
@@ -287,29 +139,12 @@ body.admin {
   border-radius: var(--radius-sm);
   margin-inline-end: 6px;
 }
-.l-split {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  gap: 20px;
-}
-.l-split > .l-main {
-  flex: 999 1 520px;
-  min-width: 0;
-}
-.l-split > .l-side {
-  flex: 1 1 320px;
-  min-width: 0;
-}
-.l-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, var(--l-min, 260px)), 1fr));
-  gap: 12px;
-}
-.l-stack {
-  display: flex;
-  flex-direction: column;
-  gap: var(--l-gap, 10px);
+.cat-label {
+  color: var(--mute);
+  font-size: var(--fs-help);
+  font-weight: 700;
+  padding-inline-start: 8px;
+  border-inline-start: 1.5px solid var(--line);
 }
 .data-table {
   width: 100%;
@@ -373,6 +208,17 @@ body.admin {
   min-height: 32px;
   padding: 2px 12px;
   font-size: var(--fs-help);
+}
+.chip-count {
+  margin-inline-start: 6px;
+  padding: 0 6px;
+  border-radius: var(--radius-pill);
+  background: var(--sheet-2);
+  color: var(--ink);
+  font-size: 0.8em;
+}
+.toggle-chip[aria-pressed="true"] .chip-count {
+  background: var(--sheet);
 }
 .seg-control {
   display: inline-flex;
@@ -492,45 +338,14 @@ a.badge {
 a.badge:hover {
   text-decoration: underline;
 }
-
-/* Unified sticky savebar across Setup, Timetable, Questions and Lists. */
-.savebar {
-  position: sticky;
-  bottom: 0;
-  z-index: 10;
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px 12px;
-  margin-top: 20px;
-  padding: 12px 16px;
-  background: var(--sheet);
-  border: 1.5px solid var(--ink);
-  border-radius: var(--radius-md);
-  box-shadow: 0 -4px 16px var(--shadow);
-}
-.savebar-text {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin-inline-end: auto;
-  min-width: 0;
-}
-.savebar-note {
-  margin-inline-end: auto;
-  font-weight: 700;
-}
-.savebar-text .savebar-note {
-  margin: 0;
-}
-.savebar-note.is-error,
-.savebar-warn {
-  color: var(--err);
+.toolbar-count {
+  color: var(--mute);
   font-size: var(--fs-help);
   font-weight: 700;
+  white-space: nowrap;
 }
-.savebar-warn:empty {
-  display: none;
+.empty-action {
+  margin-top: 12px;
 }
 
 @media (max-width: 900px) {
@@ -539,30 +354,26 @@ a.badge:hover {
   }
 }
 
-/* Mobile touch-target floor (<= 600px). */
+/* Mobile touch-target floor (<= 600px) across shared Admin & Viewer controls. */
 @media (max-width: 600px) {
   .btn.sm,
   .icon-btn.sm,
   .seg-btn,
   .chip-toggle,
+  .toggle-chip,
   .toggle-chip.sm,
+  .check,
+  .switch-row,
+  .mini .select,
   .pcell {
     min-height: 44px;
   }
   .icon-btn.sm {
     min-width: 44px;
   }
-  .value-chip button {
-    width: 36px;
-    height: 36px;
-  }
-  .savebar-text,
-  .savebar-note {
-    flex: 1 0 100%;
-  }
-  .savebar .btn {
-    flex: 1 1 0;
+  .link-btn {
+    display: inline-flex;
+    align-items: center;
     min-height: 44px;
-    justify-content: center;
   }
 }

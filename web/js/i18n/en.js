@@ -91,6 +91,7 @@
     editTitle: "Open your registration",
     editHelp: "Type the 5-digit key you saved when you registered.",
     editOpen: "Open my registration",
+    opening: "Opening...",
     keyLabel: "Your key",
     editing: "Editing {ref}",
     keyUntil: "Key valid until {date}",

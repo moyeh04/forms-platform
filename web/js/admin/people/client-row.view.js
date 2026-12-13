@@ -11,30 +11,6 @@
   var toast = ui.toast;
 
   /**
-   * Draws a button that waits for its action, then draws the page again.
-   *
-   * @param {string} name The name of the button.
-   * @param {string} cls Its class.
-   * @param {*} text What it shows.
-   * @param {function(): !Promise} act What it does.
-   * @return {!Element} The button.
-   */
-  function actButton(name, cls, text, act) {
-    return h(
-      "button",
-      {
-        type: "button",
-        class: cls,
-        name: name,
-        onclick: function (e) {
-          A.busy(e.currentTarget, act);
-        },
-      },
-      text,
-    );
-  }
-
-  /**
    * Names the forms a link shows.
    *
    * @param {!Object} c The client.
@@ -152,9 +128,28 @@
       "div",
       { class: "client-key" },
       c.hasKey ? "Asked" : h("span", { class: "warn-text" }, "Not asked"),
-      c.keyKnown ? actButton("show-key", "link-btn", "Show", showKey.bind(null, c)) : null,
-      actButton("new-key", "link-btn", c.hasKey ? "New key" : "Add a key", newKey.bind(null, c)),
-      c.hasKey ? actButton("remove-key", "link-btn", "Remove", removeKey.bind(null, c)) : null,
+      c.keyKnown
+        ? A.actButton({
+            name: "show-key",
+            cls: "link-btn",
+            content: "Show",
+            onclick: showKey.bind(null, c),
+          })
+        : null,
+      A.actButton({
+        name: "new-key",
+        cls: "link-btn",
+        content: c.hasKey ? "New key" : "Add a key",
+        onclick: newKey.bind(null, c),
+      }),
+      c.hasKey
+        ? A.actButton({
+            name: "remove-key",
+            cls: "link-btn",
+            content: "Remove",
+            onclick: removeKey.bind(null, c),
+          })
+        : null,
     );
   }
 
@@ -219,59 +214,53 @@
    */
   function actions(c, forms) {
     var quiet = "btn btn-quiet sm";
-    var del = actButton("delete", quiet, ui.icon("trash", A.ICON_SIZE.LINE), remove.bind(null, c));
-    del.setAttribute("aria-label", "Delete " + c.name);
     return h(
       "div",
       { class: "actions" },
       h(
         "button",
-        {
-          type: "button",
-          class: quiet,
-          name: "edit",
-          onclick: function () {
-            A.clientDialog(c, forms);
-          },
-        },
+        { type: "button", class: quiet, name: "edit", onclick: () => A.clientDialog(c, forms) },
         "Edit",
       ),
-      actButton("regenerate", quiet, "New link", newLink.bind(null, c)),
-      actButton("toggle", quiet, c.active ? "Turn off" : "Turn on", toggle.bind(null, c)),
-      del,
+      A.actButton({
+        name: "regenerate",
+        cls: quiet,
+        content: "New link",
+        onclick: newLink.bind(null, c),
+      }),
+      A.actButton({
+        name: "toggle",
+        cls: quiet,
+        content: c.active ? "Turn off" : "Turn on",
+        onclick: toggle.bind(null, c),
+      }),
+      A.actButton({
+        name: "delete",
+        cls: quiet,
+        ariaLabel: "Delete " + c.name,
+        content: ui.icon("trash", A.ICON_SIZE.LINE),
+        onclick: remove.bind(null, c),
+      }),
     );
   }
 
   /**
-   * Draws a cell with the label the narrow layout shows beside it.
-   *
-   * @param {string} label The label.
-   * @param {*} content What it holds.
-   * @return {!Element} The cell.
-   */
-  function cell(label, content) {
-    return h("td", { dataset: { label: label } }, content);
-  }
-
-  /**
-   * Draws a private link as a row of the table.
+   * Draws a private link as a 6-column row of the Clients table.
    *
    * @param {!Object} c The client.
    * @param {!Array<!Object>} forms Every form.
    * @return {!Element} The row.
    */
   A.clientRow = function (c, forms) {
+    var L = App.cells.labelled;
     return h(
       "tr",
       { dataset: { client: c.id } },
       h("td", { class: "nm" }, h("strong", null, c.name)),
-      cell("Can see", accessText(c, forms) || "No forms"),
-      cell("Hidden columns", c.hiddenColumns.length ? c.hiddenColumns.join(", ") : "None"),
-      cell("Can review", A.clientReviewCell(c)),
-      cell("Small teams", A.clientSmallTeamsCell(c)),
-      cell("Progress", A.progressWord(c.progress)),
-      cell("Link", linkCell(c)),
-      cell("Access key", keyCell(c)),
+      L("Forms", h("td", null, accessText(c, forms) || "No forms")),
+      L("Permissions", h("td", null, A.clientPermissionsCell(c))),
+      L("Link & expiry", h("td", null, linkCell(c))),
+      L("Access key", h("td", null, keyCell(c))),
       h("td", null, actions(c, forms)),
     );
   };

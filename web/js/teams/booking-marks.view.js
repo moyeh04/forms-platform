@@ -11,6 +11,7 @@
   App.marks = App.marks || {};
   var M = App.marks;
   var SHOW_KEY = "forms.marks.show";
+  var CHIP_ICON = 16;
   var shownCache = null;
   var opening = false;
 
@@ -115,13 +116,14 @@
     if (!canEdit) {
       return { emptyRo: false, text: "View", mod: "is-ro", label: "View marks for " + subject };
     }
-    var p = progressSummary(view, {
+    var counts = {
       teamLen: teamC.length,
       indLen: indC.length,
       teamFilled,
       graded,
       membersLen: members.length,
-    });
+    };
+    var p = progressSummary(view, counts);
     return {
       emptyRo: false,
       text: p.text,
@@ -131,51 +133,36 @@
   }
 
   /**
-   * Opens the adaptive Mark Entry dialog, lazily loading the `marks` chunk on
-   * published pages when not yet loaded.
-   * @param {!Object} o Dialog options (`title`, `subtitle`, `view`, `canEdit`, `save`, `saved`).
+   * Opens a marks-chunk dialog, loading the lazy `marks` chunk when needed.
+   * @param {string} prop App namespace property (`marksDialog` or `marksConfigDialog`).
+   * @param {string} errMsg Toast error shown when chunk loading fails.
+   * @param {!Object} o Dialog options.
    * @return {!Promise|undefined} Chunk load promise when lazy-loading.
    */
-  M.open = function (o) {
-    if (App.marksDialog) {
-      App.marksDialog.open(o);
-      return undefined;
-    }
+  function openLazy(prop, errMsg, o) {
+    if (App[prop]) return void App[prop].open(o);
     if (opening) return undefined;
     opening = true;
     return App.loadChunk("marks")
-      .then(() => {
-        if (App.marksDialog) App.marksDialog.open(o);
-      })
-      .catch(() => ui.toast("Could not open marks. Try again.", "err"))
-      .finally(() => {
-        opening = false;
-      });
-  };
+      .then(() => App[prop]?.open(o))
+      .catch(() => ui.toast(errMsg, "err"))
+      .finally(() => (opening = false));
+  }
 
   /**
-   * Opens the Configure Marks criteria dialog, lazily loading the `marks`
-   * chunk on published pages when not yet loaded.
-   * @param {!Object} o Dialog options (`title`, `subtitle`, `marks`, `usage`, `base`, `save`,
-   *     `onSaved`, `onReload`).
+   * Opens the adaptive Mark Entry dialog.
+   * @param {!Object} o Dialog options.
    * @return {!Promise|undefined} Chunk load promise when lazy-loading.
    */
-  M.openConfig = function (o) {
-    if (App.marksConfigDialog) {
-      App.marksConfigDialog.open(o);
-      return undefined;
-    }
-    if (opening) return undefined;
-    opening = true;
-    return App.loadChunk("marks")
-      .then(() => {
-        if (App.marksConfigDialog) App.marksConfigDialog.open(o);
-      })
-      .catch(() => ui.toast("Could not open mark settings. Try again.", "err"))
-      .finally(() => {
-        opening = false;
-      });
-  };
+  M.open = (o) => openLazy("marksDialog", "Could not open marks. Try again.", o);
+
+  /**
+   * Opens the Configure Marks criteria dialog.
+   * @param {!Object} o Dialog options.
+   * @return {!Promise|undefined} Chunk load promise when lazy-loading.
+   */
+  M.openConfig = (o) =>
+    openLazy("marksConfigDialog", "Could not open mark settings. Try again.", o);
 
   /**
    * Draws the Mark cell of a booking: single-line `.mark-btn`, or plain `—`
@@ -228,10 +215,8 @@
    * @return {boolean} True unless the viewer hid it.
    */
   M.shown = function () {
-    try {
-      var saved = localStorage.getItem(SHOW_KEY);
-      if (saved === "hide" || saved === "show") return saved === "show";
-    } catch {}
+    var saved = App.storage?.get ? App.storage.get(SHOW_KEY) : null;
+    if (saved === "hide" || saved === "show") return saved === "show";
     return shownCache === null ? true : shownCache;
   };
 
@@ -241,8 +226,72 @@
    */
   M.setShown = function (on) {
     shownCache = !!on;
-    try {
-      localStorage.setItem(SHOW_KEY, shownCache ? "show" : "hide");
-    } catch {}
+    App.storage?.set?.(SHOW_KEY, shownCache ? "show" : "hide");
+  };
+
+  /**
+   * Returns `.marks-host` container classes synced with the Show marks toggle.
+   * @param {boolean} enabled True when the form shows marks.
+   * @return {string} Container class string.
+   */
+  M.hostClass = (enabled) => "marks-host" + (enabled && !M.shown() ? " marks-hidden" : "");
+
+  /**
+   * Formats the marks dialog subtitle (`Day · Time · N members` or `Solo`).
+   * @param {string} dayLabel Day heading.
+   * @param {string} timeLabel Formatted time slot.
+   * @param {?Object} view Marks view object.
+   * @return {string} Subtitle string.
+   */
+  M.subtitle = function (dayLabel, timeLabel, view) {
+    var count = (view?.members || []).length;
+    var teamText = count === 1 ? "Solo" : count > 1 ? count + " members" : "";
+    return [dayLabel || "", timeLabel || "", teamText].filter(Boolean).join(" · ");
+  };
+
+  /**
+   * Draws a booking Mark table cell wired to `M.cell` and `M.subtitle`.
+   * @param {!Object} o `{subject, dayLabel, timeLabel, view, canEdit, save, onSync}`.
+   * @return {!Element} Table cell element.
+   */
+  M.bookingCell = (o) =>
+    M.cell({
+      title: "Marks · " + (o.subject || "Booking"),
+      subtitle: M.subtitle(o.dayLabel, o.timeLabel, o.view),
+      view: o.view,
+      canEdit: !!o.canEdit,
+      onSync: o.onSync,
+      save: o.save,
+    });
+
+  /**
+   * Draws the Show marks pill toggle and keeps `.marks-host` and print synced.
+   * @param {function(boolean)=} onToggle Optional callback after toggling.
+   * @return {!Element} Chip toggle button.
+   */
+  M.showChip = function (onToggle) {
+    var shown = M.shown();
+    var btn = h(
+      "button",
+      {
+        type: "button",
+        class: "chip-toggle",
+        name: "show-marks",
+        "aria-pressed": shown ? "true" : "false",
+        onclick: function () {
+          shown = !shown;
+          M.setShown(shown);
+          btn.setAttribute("aria-pressed", String(shown));
+          document
+            .querySelectorAll(".marks-host")
+            .forEach((el) => el.classList.toggle("marks-hidden", !shown));
+          App.printSheet?.reset?.();
+          onToggle?.(shown);
+        },
+      },
+      ui.icon("eye", CHIP_ICON),
+      "Show marks",
+    );
+    return btn;
   };
 })(window.App);

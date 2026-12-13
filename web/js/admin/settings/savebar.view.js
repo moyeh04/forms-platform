@@ -7,7 +7,6 @@
   "use strict";
 
   var A = App.admin;
-  var h = App.ui.h;
   var toast = App.ui.toast;
 
   var UNSAVED = "You have changes that are not saved.";
@@ -85,49 +84,6 @@
   }
 
   /**
-   * Builds the DOM of the save bar and wires Discard and Save actions.
-   *
-   * @param {!Object} s The settings page.
-   * @param {!Element} note The status note element.
-   * @param {function()} cancelTimer Cancels any pending debounce timer.
-   * @return {!Element} The bar element.
-   */
-  function buildBar(s, note, cancelTimer) {
-    var saveBtn = h(
-      "button",
-      { type: "button", class: "btn btn-primary", name: "save" },
-      "Save settings",
-    );
-    saveBtn.addEventListener("click", function () {
-      cancelTimer();
-      A.busy(saveBtn, function () {
-        return save(s, note);
-      });
-    });
-    return h(
-      "div",
-      { class: "savebar", hidden: true },
-      note,
-      h(
-        "button",
-        {
-          type: "button",
-          class: "btn btn-quiet",
-          name: "discard",
-          onclick: function () {
-            cancelTimer();
-            A.unsaved = false;
-            if (s.discard && !s.stale) s.discard();
-            else A.render();
-          },
-        },
-        "Discard",
-      ),
-      saveBtn,
-    );
-  }
-
-  /**
    * Draws the save bar with immediate `refresh` and debounced `schedule`.
    *
    * @param {!Object} s The settings page.
@@ -135,49 +91,48 @@
    *     schedule: function(?Event=)}} The bar and refresh callbacks.
    */
   A.saveBar = function (s) {
-    var note = h("span", { class: "savebar-note", role: "status" }, UNSAVED);
     var timer = null;
-
-    /** Clears any pending debounced dirty check. */
-    function cancelTimer() {
-      if (timer !== null) {
-        clearTimeout(timer);
-        timer = null;
-      }
+    /** Clears any pending dirty-check timer. */
+    function stop() {
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
     }
-
     s.saved = JSON.stringify(A.settingsPatch(s));
-    var bar = buildBar(s, note, cancelTimer);
-
+    var parts = A.savebar({
+      saveLabel: "Save settings",
+      saveName: "save",
+      noteText: UNSAVED,
+      onSave: () => (stop(), save(s, parts.note)),
+      onDiscard: function () {
+        stop();
+        A.unsaved = false;
+        if (s.discard && !s.stale) s.discard();
+        else A.render();
+      },
+    });
+    var bar = parts.node;
     /**
      * Takes in a change of the page immediately.
-     *
      * @param {?Event=} e The event; one inside the bar keeps its note.
      */
     function refresh(e) {
-      cancelTimer();
-      if (!(e && bar.contains(e.target))) say(note, UNSAVED);
-      s.sections.forEach(function (n) {
-        if (n.refresh) n.refresh();
-        n.paintSummary();
-      });
+      stop();
+      if (!(e && bar.contains(e.target))) say(parts.note, UNSAVED);
+      s.sections.forEach((n) => (n.refresh?.(), n.paintSummary()));
       A.unsaved = JSON.stringify(A.settingsPatch(s)) !== s.saved;
       bar.hidden = !A.unsaved;
     }
-
     /**
      * Debounces dirty checks during rapid typing (`input` events).
-     *
      * @param {?Event=} e The input event.
      */
     function schedule(e) {
-      cancelTimer();
-      timer = setTimeout(function () {
+      stop();
+      timer = setTimeout(() => {
         timer = null;
         if (bar.isConnected) refresh(e);
       }, DIRTY_DEBOUNCE_MS);
     }
-
-    return { node: bar, refresh: refresh, schedule: schedule };
+    return { node: bar, refresh, schedule };
   };
 })(window.App);

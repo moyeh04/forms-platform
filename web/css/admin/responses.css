@@ -37,86 +37,12 @@
   min-height: 38px;
   font-size: 0.95rem;
 }
-.responses-tabs {
-  margin-bottom: 14px;
-}
 .tool-label {
   color: var(--mute);
   font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
-}
-.split-action {
-  display: inline-flex;
-  align-items: stretch;
-  border: 1.5px solid var(--field-line);
-  border-radius: var(--radius-sm);
-  background: var(--sheet);
-}
-.split-action .split-main,
-.split-action .split-toggle {
-  border: 0;
-  border-radius: 0;
-  min-height: 36px;
-}
-.split-action .split-main {
-  border-inline-end: 1px solid var(--line);
-  padding-inline: 12px;
-}
-.split-action .split-toggle {
-  padding-inline: 10px;
-}
-.split-action .more-menu {
-  inset-inline: auto 0;
-  min-width: 256px;
-}
-.split-caret {
-  display: inline-block;
-  width: 7px;
-  height: 7px;
-  border-inline-end: 2px solid currentcolor;
-  border-bottom: 2px solid currentcolor;
-  transform: translateY(-2px) rotate(45deg);
-}
-.split-more[open] .split-caret {
-  transform: translateY(2px) rotate(-135deg);
-}
-.menu-group-label {
-  padding: 6px 12px 3px;
-  color: var(--mute);
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.menu-group-label + button,
-.menu-group-label + a {
-  margin-top: 0;
-}
-.more-menu button + .menu-group-label,
-.more-menu a + .menu-group-label {
-  margin-top: 6px;
-  padding-top: 8px;
-  border-top: 1px solid var(--line);
-}
-.stats {
-  display: flex;
-  gap: 8px;
-  flex-wrap: wrap;
-  margin-bottom: 14px;
-}
-.stat {
-  padding: 6px 14px;
-  border: 1.5px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--sheet);
-  font-weight: 700;
-  font-size: var(--fs-label);
-}
-.stat b {
-  font-size: 1.15rem;
-  margin-inline-end: 6px;
 }
 
 /*
@@ -211,16 +137,6 @@
 .block-meta .mono {
   font-family: var(--font-code);
   letter-spacing: 0.04em;
-}
-.block-actions {
-  margin-inline-start: auto;
-}
-.block-actions .select {
-  min-height: 34px;
-  font-size: 0.95rem;
-  width: auto;
-  padding-block: 0;
-  padding-inline: 6px 26px;
 }
 .mini {
   width: 100%;
@@ -573,87 +489,6 @@
   }
 }
 
-/* Unbooked parent team cards & Book/Move slot dialogs */
-.unbooked-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
-  gap: 10px 16px;
-  padding: 12px 16px;
-}
-.unbooked-item {
-  min-width: 0;
-}
-.unbooked-item.is-wide {
-  grid-column: 1 / -1;
-  padding-top: 8px;
-  border-top: 1px dashed var(--line);
-}
-.unbooked-item .kicker {
-  display: block;
-  margin-bottom: 2px;
-  color: var(--mute);
-  font-size: 0.7rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
-.unbooked-val {
-  font-size: 0.95rem;
-  line-height: 1.4;
-  overflow-wrap: anywhere;
-}
-.unbooked-item.is-name .unbooked-val {
-  font-weight: 700;
-}
-.unbooked-phone {
-  display: inline-flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-}
-.unbooked-phone a {
-  color: inherit;
-  text-decoration: none;
-}
-.unbooked-phone a:hover {
-  color: var(--sea);
-  text-decoration: underline;
-}
-.copy-inline {
-  min-height: 28px;
-  padding: 0 8px;
-  font-size: var(--fs-help);
-  gap: 4px;
-}
-.unbooked-email {
-  color: var(--mute);
-  font-size: 0.9rem;
-}
-.unbooked-mates {
-  line-height: 1.5;
-}
-.slot-dialog-summary {
-  margin-bottom: 14px;
-  padding: 10px 12px;
-  border: 1.5px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--sheet-2);
-}
-.slot-dialog-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-  font-weight: 700;
-}
-.slot-dialog-title {
-  margin: 4px 0 0;
-  font-weight: 700;
-}
-.slot-dialog-summary .muted-note {
-  margin: 4px 0 0;
-}
-
 /* Phone toolbar stacking (<= 600px) */
 @media (max-width: 600px) {
   .toolbar {
@@ -669,10 +504,14 @@
     margin-inline-start: 0;
   }
   .toolbar-search,
+  .toolbar-count,
   .toolbar-filters .seg-control {
     grid-column: 1 / -1;
     max-width: none;
     width: 100%;
+  }
+  .toolbar-search,
+  .toolbar-filters .seg-control {
     min-height: 44px;
   }
   .toolbar-filters .seg-control {
@@ -682,36 +521,10 @@
   }
   .toolbar-select,
   .toolbar .chip-toggle,
-  .toolbar-actions > .btn,
-  .toolbar-actions > .split-action {
+  .toolbar-actions > .btn {
     width: 100%;
     min-width: 0;
     min-height: 44px;
     justify-content: center;
-  }
-  .toolbar-actions:has(> .split-action) {
-    grid-template-columns: auto minmax(0, 1fr);
-  }
-  .toolbar-actions > .split-action:has(.split-more[open]) {
-    grid-column: 1 / -1;
-  }
-  .split-action {
-    display: flex;
-    flex-wrap: wrap;
-  }
-  .split-action .split-main {
-    flex: 1 1 auto;
-    min-height: 44px;
-  }
-  .split-action .split-toggle {
-    min-width: 44px;
-    min-height: 44px;
-  }
-  .split-action .split-more[open] {
-    flex-basis: 100%;
-  }
-  .split-action .more-menu {
-    min-width: 0;
-    width: 100%;
   }
 }

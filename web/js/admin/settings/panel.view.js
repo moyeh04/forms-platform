@@ -8,6 +8,12 @@
   var A = App.admin;
   var h = App.ui.h;
 
+  /** Duration of the focus highlight ring when jumping to a panel, in ms. */
+  var FOCUS_MS = 450;
+
+  /** Selector for the first editable control inside an unfolded panel. */
+  var FIRST_CONTROL = "input:not(:disabled), select:not(:disabled), textarea:not(:disabled)";
+
   /**
    * Builds the elements of a folded section.
    *
@@ -94,11 +100,24 @@
       node.setOpen(true);
     }
 
+    /** Unfolds the panel, scrolls it into view, flashes focus, and focuses its first control. */
+    function focusPanel() {
+      node.setOpen(true);
+      var reduced = window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches;
+      node.scrollIntoView?.({ block: "nearest", behavior: reduced ? "auto" : "smooth" });
+      node.classList.remove("is-focused");
+      node.classList.add("is-focused");
+      setTimeout(() => node.classList.remove("is-focused"), FOCUS_MS);
+      var ctrl = parts.content.querySelector(FIRST_CONTROL) || parts.head;
+      ctrl?.focus?.({ preventScroll: true });
+    }
+
     node.isOpen = isOpen;
     node.setOpen = applyOpen.bind(null, parts, toggles);
     node.addToggle = toggles.push.bind(toggles);
     node.paintSummary = paintSummary;
     node.pin = pin;
+    node.focusPanel = focusPanel;
     parts.head.addEventListener("click", function () {
       node.setOpen(parts.content.hidden);
     });

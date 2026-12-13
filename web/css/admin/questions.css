@@ -160,15 +160,3 @@
     margin-inline-start: 0;
   }
 }
-
-.page-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 16px;
-  margin-bottom: 16px;
-}
-.page-head h2 {
-  font-size: 1.7rem;
-  margin-inline-end: auto;
-}

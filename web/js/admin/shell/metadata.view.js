@@ -23,36 +23,26 @@
   }
 
   /**
-   * Draws the season chips of a term. Picking the season that is on turns
-   * it off.
+   * Builds the season toggle chip group (clicking an active season turns it off).
    *
-   * @param {!Element} chips The box of the chips.
    * @param {!Object} st The term being edited.
-   * @param {function()} changed Draws the term again and reports it.
+   * @param {function()} changed Redraws the term and emits updates.
+   * @return {!Element} Segmented season group with `.sync()`.
    */
-  function paintSeasons(chips, st, changed) {
-    App.ui.clear(chips);
-    A.SEASONS.forEach(function (s) {
-      var on = st.season === s;
-      chips.appendChild(
-        h(
-          "button",
-          {
-            type: "button",
-            class: "toggle-chip",
-            role: "radio",
-            name: "season-" + s.toLowerCase(),
-            "aria-checked": on ? "true" : "false",
-            "aria-pressed": on ? "true" : "false",
-            onclick: function () {
-              st.season = on ? "" : s;
-              st.custom = "";
-              changed();
-            },
-          },
-          s,
-        ),
-      );
+  function seasonChips(st, changed) {
+    return App.ui.segmented({
+      items: A.SEASONS.map((s) => ({ value: s, label: s, name: "season-" + s.toLowerCase() })),
+      value: st.season,
+      label: "Term",
+      role: "group",
+      cls: "toggle-chips season-chips",
+      btnCls: "toggle-chip",
+      allowDeselect: true,
+      onPick: function (next) {
+        st.season = next;
+        st.custom = "";
+        changed();
+      },
     });
   }
 
@@ -105,11 +95,6 @@
       onchange({ term: term, subject: subject });
     }
 
-    var chips = h("div", {
-      class: "toggle-chips season-chips",
-      role: "radiogroup",
-      "aria-label": "Term",
-    });
     var custom = h("p", { class: "muted-note" });
     var yearSel = A.select(st.year, yearOptions(st.year), function (v) {
       st.year = v;
@@ -118,12 +103,8 @@
     yearSel.name = "termYear";
     yearSel.setAttribute("aria-label", "Year");
 
-    /** Draws the seasons, the term in another shape, and the year. */
+    /** Updates custom-term hint and year select disabled state. */
     function paint() {
-      paintSeasons(chips, st, function () {
-        paint();
-        emit();
-      });
       custom.textContent =
         !st.season && st.custom
           ? 'Current term: "' + st.custom + '". Pick a season to replace it.'
@@ -131,6 +112,10 @@
       yearSel.disabled = !st.season;
     }
 
+    var chips = seasonChips(st, function () {
+      paint();
+      emit();
+    });
     paint();
     return termPicker(
       chips,
@@ -199,21 +184,5 @@
     return editor(values, onchange);
   };
 
-  /**
-   * Draws what a form shows beside its title as small tags.
-   *
-   * @param {!Object} f The form.
-   * @return {!Array<!Element>} The tags.
-   */
-  A.termTags = function (f) {
-    return FormMetadata.display(f).map(function (item) {
-      return h(
-        "span",
-        {
-          class: "tag-sm" + (item.variant === "subject" ? " tag-subject" : ""),
-        },
-        item.value,
-      );
-    });
-  };
+  A.termTags = App.ui.termTags;
 })(window.App);

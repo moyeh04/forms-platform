@@ -15,8 +15,11 @@
    */
   function jumpTo(panel) {
     if (!panel) return;
-    panel.setOpen(true);
-    if (panel.scrollIntoView) panel.scrollIntoView({ block: "start" });
+    if (panel.focusPanel) panel.focusPanel();
+    else {
+      panel.setOpen(true);
+      if (panel.scrollIntoView) panel.scrollIntoView({ block: "start" });
+    }
   }
 
   /**

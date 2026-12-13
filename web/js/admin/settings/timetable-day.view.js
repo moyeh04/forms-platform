@@ -19,9 +19,9 @@
    * @return {{label: string, cls: string}} Badge descriptor.
    */
   function modeBadge(d) {
-    if (d._own) return { label: "Custom hours", cls: "is-custom" };
-    if (d._kept) return { label: "Saved times", cls: "is-saved" };
-    return { label: "General", cls: "is-general" };
+    if (d._own) return { label: "Custom hours", cls: "badge--sea" };
+    if (d._kept) return { label: "Saved times", cls: "badge--gold" };
+    return { label: "General", cls: "badge--muted" };
   }
 
   /**
@@ -64,7 +64,7 @@
       h("span", { class: "tt-chev", "aria-hidden": "true" }, "▸"),
       h("strong", { class: "tt-col-title" }, d.label),
       h("span", { class: "muted-note tt-col-meta" }, bits.join(" · ")),
-      h("span", { class: "tt-badge " + badge.cls }, badge.label),
+      h("span", { class: "badge " + badge.cls }, badge.label),
     );
   };
 
@@ -170,7 +170,7 @@
       "div",
       { class: "tt-row-name" },
       h("strong", null, d.label),
-      h("span", { class: "tt-badge " + badge.cls }, badge.label),
+      h("span", { class: "badge " + badge.cls }, badge.label),
       TT.linkBtn("rename-day-" + r.i, "Rename", () => {
         d._prevLabel = d.label;
         d._rename = true;

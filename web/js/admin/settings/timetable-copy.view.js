@@ -94,7 +94,7 @@
             "button",
             {
               type: "button",
-              class: "tt-preset",
+              class: "toggle-chip sm",
               name: "copy-weeks-" + r.i + "-" + w,
               "aria-pressed": state.weeks === w ? "true" : "false",
               onclick: () => ((state.weeks = w), TT.replaceDayCard(r.t, r.d)),
@@ -252,7 +252,7 @@
         "button",
         {
           type: "button",
-          class: "tt-seg-btn",
+          class: "seg-btn",
           name: "copy-mode-" + mode + "-" + r.i,
           "aria-pressed": state.mode === mode ? "true" : "false",
           onclick: () => ((state.mode = mode), TT.replaceDayCard(r.t, r.d)),
@@ -273,7 +273,7 @@
         h("strong", null, "Repeat or copy " + r.d.label),
         h(
           "div",
-          { class: "tt-seg", role: "group", "aria-label": "Copy mode" },
+          { class: "seg-control", role: "group", "aria-label": "Copy mode" },
           tab("weekly", "Repeat weekly"),
           tab("days", "Other days"),
         ),

@@ -124,7 +124,7 @@
     var group = FORM_PAGES.indexOf(r.name) === -1 ? r.name : "forms";
     root.appendChild(h("div", { class: "admin-page" }, bar(group), mount));
     try {
-      if (r.name === "settings" && r.args[1] === "timetable") {
+      if (r.name === "settings") {
         App.loadChunk("timetable").catch(function () {});
       }
       if (!mount.isConnected) return;
@@ -208,32 +208,6 @@
   });
 
   /**
-   * Closes every open More menu the click was not in.
-   *
-   * @param {!MouseEvent} e The click.
-   */
-  function closeMenus(e) {
-    document.querySelectorAll("details.more[open]").forEach(function (d) {
-      if (!d.contains(e.target)) d.open = false;
-    });
-  }
-
-  /**
-   * Closes any open More menu on Escape and returns focus to its `<summary>`.
-   *
-   * @param {!KeyboardEvent} e The key event.
-   */
-  function closeMenusOnKey(e) {
-    if (e.key !== "Escape") return;
-    var last = null;
-    document.querySelectorAll("details.more[open]").forEach(function (d) {
-      d.open = false;
-      last = d;
-    });
-    if (last) last.querySelector("summary")?.focus?.();
-  }
-
-  /**
    * Changes the address without drawing the page again.
    *
    * @param {string} hash The new address.
@@ -254,8 +228,7 @@
       started = true;
       shown = window.location.hash;
       window.addEventListener("hashchange", onHashChange);
-      document.addEventListener("click", closeMenus);
-      document.addEventListener("keydown", closeMenusOnKey);
+      App.ui.bindMenus();
     }
     return render();
   };

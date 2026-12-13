@@ -1,16 +1,13 @@
 /**
  * Shared A4 browser print sheet controller (`App.printSheet`) for admin
  * Responses and the instructor viewer: manages saved print preferences, lazy
- * Print Studio & Excel chunk loading, auto-landscape, and `beforeprint`/`afterprint`.
+ * Print Studio & Excel chunk loading, and `beforeprint`/`afterprint`.
  */
 (function (App) {
   "use strict";
 
   var ui = App.ui;
-  var h = ui.h;
-  var PT = App.printTables;
   var PREF_PREFIX = "fp_print_";
-
   var activeProvider = null;
   var prepared = false;
   var loadingChunk = false;
@@ -70,80 +67,6 @@
     return doc;
   }
 
-  /**
-   * Groups bookings by day and renders marks-only by default when marks are
-   * shown, adding the schedule overview only when explicitly requested.
-   * @param {!Object} doc Print document.
-   * @return {{node: !Array<!Element>, wide: boolean}} Sections and orientation hint.
-   */
-  function bookingTables(doc) {
-    var allCols = (doc.columns || []).map((c) => [c.id, c.label]);
-    var allowedIds = allCols.map((c) => c[0]);
-    var sel =
-      Array.isArray(doc.selectedColumns) && doc.selectedColumns.length ? doc.selectedColumns : null;
-    var withMarks =
-      !!doc.showMarks &&
-      allowedIds.includes("mark") &&
-      (!sel || sel.includes("mark") || sel.includes("marks"));
-    var overviewCols = PT.pickPairs(
-      allCols.filter((c) => c[0] !== "mark"),
-      sel,
-    );
-    var [wide, days] = [false, []];
-    doc.items.forEach((r) => {
-      var day = days.find((x) => x.id === r.dayId);
-      if (!day) days.push((day = { id: r.dayId, label: r.dayLabel, date: r.date, rows: [] }));
-      day.rows.push(r);
-    });
-    var sections = days.map((day) => {
-      var mt =
-        withMarks && App.printSheet.marksTable
-          ? App.printSheet.marksTable(day.rows, allowedIds, sel)
-          : { node: null, wide: false };
-      var showOverview = !mt.node || doc.includeOverview === true;
-      wide = wide || mt.wide || (showOverview && overviewCols.length >= PT.WIDE_COLS);
-      var title = day.label + (day.date ? " (" + day.date + ")" : "");
-      var note = h("span", { class: "note" }, day.rows.length + " booked");
-      return h(
-        "section",
-        { class: "keep" },
-        h("h2", null, h("span", null, title), note),
-        showOverview ? PT.rowTable(overviewCols, day.rows, null) : null,
-        mt.node,
-      );
-    });
-    return { node: sections, wide };
-  }
-
-  /**
-   * Draws the header block of the printed sheet.
-   * @param {!Object} doc Print document.
-   * @return {!Element} Header element.
-   */
-  function heading(doc) {
-    var printed = new Date().toLocaleString("en-GB", {
-      day: "numeric",
-      month: "short",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    });
-    var word = { team: "team", reservation: "booking" }[doc.kind] || "registration";
-    var count = doc.items.length + " " + word + (doc.items.length === 1 ? "" : "s");
-    var facts = FormMetadata.display(doc.form)
-      .map((x) => x.value)
-      .concat([doc.viewText || "", count])
-      .filter(Boolean);
-    var q = (doc.query || "").trim();
-    return h(
-      "header",
-      null,
-      h("h1", null, doc.form.title),
-      h("p", { class: "facts" }, facts.join(" · ")),
-      h("p", { class: "note" }, "Printed " + printed + (q ? ' · only rows with "' + q + '"' : "")),
-    );
-  }
-
   /** Removes the temporary print sheet and clears prepared state. */
   function reset() {
     prepared = false;
@@ -152,26 +75,12 @@
 
   /** Builds the print sheet once per print cycle. */
   function prepare() {
-    if (prepared && document.querySelector(".print-sheet")) return;
+    var PT = App.printTables;
+    if (!PT || (prepared && document.querySelector(".print-sheet"))) return;
     reset();
     var doc = activeProvider ? activeProvider() : null;
     if (!doc) return;
-    var cols = PT.pickPairs(
-      (doc.columns || []).map((c) => [c.id, c.label]),
-      doc.selectedColumns || null,
-    );
-    var built = !doc.items.length
-      ? { node: h("p", null, "Nothing to print."), wide: false }
-      : doc.kind === "team"
-        ? PT.teamTable(doc)
-        : doc.kind === "reservation"
-          ? bookingTables(doc)
-          : {
-              node: PT.rowTable(cols, doc.items, doc.steps || null),
-              wide: cols.length >= PT.WIDE_COLS,
-            };
-    var cls = "print-sheet" + (built.wide ? " is-landscape" : "");
-    document.body.appendChild(h("div", { class: cls }, heading(doc), built.node));
+    document.body.appendChild(PT.buildSheet(doc));
     prepared = true;
   }
 
@@ -189,7 +98,10 @@
    * @return {!Promise|undefined} Chunk load promise when lazy-loading.
    */
   function withPrintChunk(fn) {
-    if ((App.printDialog && App.exportXlsx && App.printSheet.marksTable) || !App.loadChunk) {
+    if (
+      (App.printTables && App.printDialog && App.exportXlsx && App.printSheet.marksTable) ||
+      !App.loadChunk
+    ) {
       fn();
       return undefined;
     }
@@ -232,20 +144,26 @@
 
   window.addEventListener("beforeprint", prepare);
   window.addEventListener("afterprint", reset);
-  App.printSheet = {
-    register,
-    prepare,
-    print,
-    reset,
-    openDialog,
-    withPrintChunk,
-    exportExcel,
-    readPrefs,
-    savePrefs,
-    applyPrefs,
-    cell: PT.cell,
-    head: PT.head,
-    nameCell: PT.nameCell,
-    WIDE_COLS: PT.WIDE_COLS,
-  };
+  App.printSheet = Object.assign(
+    {
+      register,
+      prepare,
+      print,
+      reset,
+      openDialog,
+      withPrintChunk,
+      exportExcel,
+      readPrefs,
+      savePrefs,
+      applyPrefs,
+    },
+    App.printTables
+      ? {
+          cell: App.printTables.cell,
+          head: App.printTables.head,
+          nameCell: App.printTables.nameCell,
+          WIDE_COLS: App.printTables.WIDE_COLS,
+        }
+      : {},
+  );
 })(window.App);

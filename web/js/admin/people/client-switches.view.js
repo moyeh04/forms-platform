@@ -115,28 +115,26 @@
   };
 
   /**
-   * Draws review and mark-configuration capability tags for a client row.
+   * Draws the consolidated Permissions cell for a client row: capability badges
+   * plus a quiet hidden-columns summary when columns are hidden.
    *
-   * @param {!Object} c The client.
-   * @return {!Element} The capability tag group.
+   * @param {!Object} c The client record.
+   * @return {!Element} Permissions cell content.
    */
-  A.clientReviewCell = function (c) {
+  A.clientPermissionsCell = function (c) {
     var tags = [];
-    if (c.canReview) tags.push(A.badge("Grades", "badge--sea"));
+    if (c.canReview) tags.push(A.badge("Reviews & marks", "badge--sea"));
     if (c.canConfigureMarks) tags.push(A.badge("Configures marks", "badge--gold"));
+    if (c.canAcceptSmallTeams) tags.push(A.badge("Accepts small teams", "badge--sea"));
     if (!tags.length) tags.push(A.badge("Read-only", "badge--muted"));
-    return h("div", { class: "cap-tags" }, tags);
-  };
-
-  /**
-   * Draws small-team alert visibility and approval capability for a client row.
-   *
-   * @param {!Object} c The client.
-   * @return {*} The cell content.
-   */
-  A.clientSmallTeamsCell = function (c) {
-    if (!c.showSizeAlerts) return "Hidden";
-    if (!c.canAcceptSmallTeams) return "Shown";
-    return h("div", { class: "cap-tags" }, "Shown", A.badge("Accepts small teams", "badge--sea"));
+    if (c.showSizeAlerts) tags.push(A.badge("Small-team alerts", "badge--muted"));
+    if (c.progress === ProgressAccess.MARK) tags.push(A.badge("Progress: Mark", "badge--sea"));
+    else if (c.progress === ProgressAccess.HIDDEN) {
+      tags.push(A.badge("Progress: Hidden", "badge--muted"));
+    }
+    var hidden = c.hiddenColumns?.length
+      ? h("span", { class: "muted-note" }, "Hides: " + c.hiddenColumns.join(", "))
+      : null;
+    return h("div", { class: "cap-cell" }, h("div", { class: "cap-tags" }, tags), hidden);
   };
 })(window.App);
