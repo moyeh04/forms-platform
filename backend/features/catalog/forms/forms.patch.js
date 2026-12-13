@@ -134,6 +134,7 @@ var FormsPatch = (function () {
     }
     if (patch.fields !== undefined || patch.steps !== undefined) {
       FormsQuestions.normalizeQuestions(form);
+      TemplateFields.normalizeReservationMembers(form);
     }
     return FormsRepository.saveForm(form);
   }
@@ -150,7 +151,8 @@ var FormsPatch = (function () {
    */
   function updateForm(id, patch, base) {
     return Lock.withLock(function () {
-      return applyFormPatch_(FormsRepository.requireForm(id), patch, base);
+      var form = TemplateFields.normalizeReservationMembers(FormsRepository.requireForm(id));
+      return applyFormPatch_(form, patch, base);
     });
   }
 

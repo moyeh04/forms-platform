@@ -1,29 +1,12 @@
 /** The Responses tab of a form: reading and saving submissions. */
 
 var ResponsesRepository = (function () {
-  /** The columns of the Responses tab, in sheet order. */
   var RESPONSE_COLS = Constants.RESPONSE_COLS;
-
-  /** The statuses a submission can have. */
   var SUBMISSION_STATUSES = Object.values(SubmissionStatus);
-
-  var STR_COLS_ = [
-    "id",
-    "ref",
-    "created",
-    "updated",
-    "email",
-    "name",
-    "code",
-    "phone",
-    "title",
-    "link",
-    "slot",
-    "members",
-    "keyHash",
-    "keyExpires",
-    "mark",
-  ];
+  var STR_COLS_ = (
+    "id,ref,created,updated,email,name,code,phone," +
+    "title,link,slot,members,keyHash,keyExpires,mark"
+  ).split(",");
   var MEMO_ = {
     raw: "resp_raw:",
     parsed: "resp:",
@@ -33,6 +16,7 @@ var ResponsesRepository = (function () {
   };
   var UPDATED_COL_ = RESPONSE_COLS.indexOf("updated") + 1;
   var KEY_EXPIRES_COL_ = RESPONSE_COLS.indexOf("keyExpires") + 1;
+  var NUMBER_COL_ = RESPONSE_COLS.indexOf("number") + 1;
 
   /**
    * Opens the Responses tab of a form.
@@ -264,10 +248,25 @@ var ResponsesRepository = (function () {
   }
 
   /**
-   * Returns how many response rows exist on the sheet, using the request memo
-   * when already loaded.
+   * Writes assigned team numbers to the `number` column in one range update.
    * @param {!Object} form The form.
-   * @return {number} Total stored rows (excluding header).
+   * @param {!Array<{_row: number, number: number}>} stored Numbered rows.
+   */
+  function writeTeamNumbers_(form, stored) {
+    if (!stored.length) return;
+    var sh = responsesSheet(form);
+    Table.ensureHeaders(sh, RESPONSE_COLS);
+    var col = sh.getRange(2, NUMBER_COL_, sh.getLastRow() - 1, 1);
+    var values = col.getValues();
+    stored.forEach((r) => (values[r._row - 2][0] = String(r.number)));
+    col.setNumberFormat("@").setValues(values);
+    clearCache_(form);
+  }
+
+  /**
+   * Returns total response rows on the sheet (excluding header).
+   * @param {!Object} form The form.
+   * @return {number} Total stored rows.
    */
   function rowCount_(form) {
     var cached = RequestMemo.tableLength(MEMO_.raw + form.sheetId);
@@ -287,6 +286,7 @@ var ResponsesRepository = (function () {
     saveResponse: saveResponse_,
     updateKeyExpiry: updateKeyExpiry_,
     writeProgress: writeProgress_,
+    writeTeamNumbers: writeTeamNumbers_,
     SUBMISSION_STATUSES,
     responsesSheet,
   };

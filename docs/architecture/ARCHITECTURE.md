@@ -733,7 +733,6 @@ flowchart TD
     Viewer --> Clients
     Viewer --> Responses
     Menu --> Print
-    Forms --> Views
     classDef cDb fill:#F3E2B3,stroke:#B8892D,stroke-width:1.5px,color:#2F2418
     classDef cActor fill:#F4D9D3,stroke:#9A3328,stroke-width:1.5px,color:#2F2418
     classDef cDec fill:#FBEFC9,stroke:#C9A24A,stroke-width:1.5px,color:#2F2418

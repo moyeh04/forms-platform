@@ -1,17 +1,46 @@
 /**
  * Checks backend hexagonal architecture invariants: layer dependency rules,
- * namespace-to-filename parity, pure feature rules, isolated repositories,
- * zero raw Apps Script globals inside features, and zero file-level or
- * feature-level circular dependencies (Tarjan SCC).
+ * namespace parity, pure feature rules, isolated repositories, zero raw Apps
+ * Script globals in features, and zero file/feature cycles (Tarjan SCC).
  */
 const path = require("node:path");
 const walk = require("acorn-walk");
 const { select, read } = require("../lib/files.js");
 const { parse } = require("../lib/parse.js");
 
+const GLOBAL_OBJECTS = new Set(["globalThis", "self"]);
+
+/**
+ * Visits every non-declaration identifier reference and every property read on
+ * `globalThis`, `this`, or `self` inside a parsed AST.
+ * @param {!Object} ast The acorn AST.
+ * @param {function(string, number)} onRef Called with `(name, line)`.
+ */
+function forEachReference(ast, onRef) {
+  walk.simple(ast, {
+    Identifier(node) {
+      onRef(node.name, node.loc.start.line);
+    },
+    MemberExpression(node) {
+      const isGlobal =
+        node.object.type === "ThisExpression" ||
+        (node.object.type === "Identifier" && GLOBAL_OBJECTS.has(node.object.name));
+      if (!isGlobal) return;
+      if (!node.computed && node.property.type === "Identifier") {
+        onRef(node.property.name, node.loc.start.line);
+      } else if (
+        node.computed &&
+        node.property.type === "Literal" &&
+        typeof node.property.value === "string"
+      ) {
+        onRef(node.property.value, node.loc.start.line);
+      }
+    },
+  });
+}
+
 /**
  * Gives the namespace a backend file defines: its name in PascalCase.
- *
  * @param {string} file The path of the file.
  * @return {string} The namespace, such as `FormsRepository`.
  */
@@ -25,7 +54,6 @@ function namespaceOf(file) {
 
 /**
  * Lists top-level variable identifiers declared by a parsed script.
- *
  * @param {!Object} ast The acorn AST.
  * @return {!Array<string>} Declared top-level variable names.
  */
@@ -41,9 +69,7 @@ function topLevelVars(ast) {
 }
 
 /**
- * Lists the namespaces and globals each layer rule forbids, with the home file
- * of each forbidden namespace.
- *
+ * Lists the namespaces and globals each layer rule forbids, with home files.
  * @param {!Array<!Object>} rules The rules from `config.json`.
  * @param {!Array<string>} backend Every backend file of the tree.
  * @return {!Array<!Object>} Compiled rules with `files`, `forbidden`, `globals`.
@@ -51,18 +77,13 @@ function topLevelVars(ast) {
 function compile(rules, backend) {
   return rules.map((rule) => {
     const forbidden = new Map();
-    const patterns = Array.isArray(rule.mayNotUse)
-      ? rule.mayNotUse
-      : rule.mayNotUse
-        ? [rule.mayNotUse]
-        : [];
+    const raw = rule.mayNotUse;
+    const patterns = Array.isArray(raw) ? raw : raw ? [raw] : [];
     const deny = patterns.map((p) => new RegExp(p));
     const allow = rule.except ? new RegExp(rule.except) : null;
-    if (deny.length) {
-      for (const file of backend) {
-        if (deny.some((re) => re.test(file)) && !(allow && allow.test(file))) {
-          forbidden.set(namespaceOf(file), file);
-        }
+    for (const file of deny.length ? backend : []) {
+      if (deny.some((re) => re.test(file)) && !(allow && allow.test(file))) {
+        forbidden.set(namespaceOf(file), file);
       }
     }
     return {
@@ -76,7 +97,6 @@ function compile(rules, backend) {
 
 /**
  * Checks the namespaces and forbidden globals one file reads.
- *
  * @param {string} file The path of the file.
  * @param {string} source Its text.
  * @param {!Array<!Object>} rules The compiled rules.
@@ -86,25 +106,16 @@ function checkSource(file, source, rules) {
   const apply = rules.filter((rule) => rule.files.test(file));
   if (!apply.length) return [];
   const out = [];
-  walk.full(parse(source).ast, (node) => {
-    if (node.type !== "MemberExpression" || node.object.type !== "Identifier") {
-      return;
-    }
-    const name = node.object.name;
+  forEachReference(parse(source).ast, (name, line) => {
     for (const rule of apply) {
       const home = rule.forbidden.get(name);
       if (home && home !== file) {
-        out.push({
-          file,
-          line: node.loc.start.line,
-          rule: "layers",
-          message: `${name} is in ${home}; ${rule.why}`,
-        });
+        out.push({ file, line, rule: "layers", message: `${name} is in ${home}; ${rule.why}` });
       }
       if (rule.globals.has(name)) {
         out.push({
           file,
-          line: node.loc.start.line,
+          line,
           rule: "layers",
           message: `${name} is a raw Apps Script global; ${rule.why}`,
         });
@@ -117,7 +128,6 @@ function checkSource(file, source, rules) {
 /**
  * Checks that a backend file declares the PascalCase namespace matching its
  * filename, unless listed in `exempt`.
- *
  * @param {string} file The path of the file.
  * @param {!Object} ast The parsed AST.
  * @param {!Set<string>} exempt Exempt file paths.
@@ -153,7 +163,6 @@ function findSccs(graph) {
 
   /**
    * Visits one vertex in Tarjan's depth-first search.
-   *
    * @param {string} v Vertex key.
    */
   function visit(v) {
@@ -189,7 +198,6 @@ function findSccs(graph) {
 
 /**
  * Builds directed file and feature dependency graphs from parsed backend files.
- *
  * @param {!Array<{file: string, ast: !Object}>} parsed Parsed backend entries.
  * @param {?RegExp} featureRe Regex capturing `<area>/<feature>` from a path.
  * @return {{fileGraph: !Map<string, !Set<string>>,
@@ -204,24 +212,21 @@ function buildGraphs(parsed, featureRe) {
     for (const name of topLevelVars(ast)) nsToFile.set(name, file);
   }
   for (const { file, ast } of parsed) {
-    walk.full(ast, (node) => {
-      if (node.type !== "MemberExpression" || node.object.type !== "Identifier") return;
-      const target = nsToFile.get(node.object.name);
+    forEachReference(ast, (name) => {
+      const target = nsToFile.get(name);
       if (target && target !== file) fileGraph.get(file).add(target);
     });
   }
   const featureGraph = new Map();
   const featureFiles = new Map();
   for (const [u, vs] of fileGraph) {
-    const fuMatch = featureRe && featureRe.exec(u);
-    const fu = fuMatch ? fuMatch[1] : null;
+    const fu = featureRe?.exec(u)?.[1] || null;
     if (!fu) continue;
     if (!featureGraph.has(fu)) featureGraph.set(fu, new Set());
     if (!featureFiles.has(fu)) featureFiles.set(fu, []);
     featureFiles.get(fu).push(u);
     for (const v of vs) {
-      const fvMatch = featureRe && featureRe.exec(v);
-      const fv = fvMatch ? fvMatch[1] : null;
+      const fv = featureRe?.exec(v)?.[1] || null;
       if (fv && fv !== fu) featureGraph.get(fu).add(fv);
     }
   }
@@ -230,7 +235,6 @@ function buildGraphs(parsed, featureRe) {
 
 /**
  * Checks namespace parity and file/feature cycles across in-memory sources.
- *
  * @param {!Array<{file: string, source: string}>} entries File/source pairs.
  * @param {!Object} layerConfig The `layers` section of `config.json`.
  * @param {?Set<string>=} scope Optional subset of files to report for.
@@ -268,9 +272,7 @@ function checkGraph(entries, layerConfig, scope) {
 }
 
 /**
- * Checks the layers, namespace parity, GAS port isolation, and acyclicity of
- * the backend files of a run.
- *
+ * Checks layers, namespace parity, GAS ports, and acyclicity of backend files.
  * @param {string} root The repository root.
  * @param {!Array<string>} files The files of the run.
  * @param {!Object} config The checks configuration.

@@ -61,7 +61,6 @@ var FormsRepository = (function () {
       form[k] = row[k] === undefined ? "" : String(row[k]);
     });
     Object.assign(form, FormMetadata.read(form));
-    TemplateFields.normalizeReservationMembers(form);
     return form;
   }
 

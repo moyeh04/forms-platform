@@ -1,6 +1,6 @@
 /**
- * The progress actions: a mark by the admin, a mark by an instructor link
- * that may mark, and a team reading its own progress with its key.
+ * The progress actions: `admin.progress.mark` and a team reading its own
+ * progress with `progress.mine`.
  */
 
 var ProgressController = (function () {

@@ -48,8 +48,8 @@ var SheetViewsScheduler = (function () {
    * @return {!Object<string, !Object>} The forms.
    */
   function formsById_() {
-    var forms = {};
-    FormsRepository.readForms().forEach(function (f) {
+    var forms = Object.create(null);
+    FormsService.listForms().forEach(function (f) {
       forms[f.id] = f;
     });
     return forms;
@@ -76,7 +76,7 @@ var SheetViewsScheduler = (function () {
     var now = Time.nowIso();
     var batch = {};
     var any = false;
-    FormsRepository.readForms().forEach(function (f) {
+    FormsService.listForms().forEach(function (f) {
       batch[Constants.PROPS.DIRTY_PREFIX + f.id] = now;
       any = true;
     });

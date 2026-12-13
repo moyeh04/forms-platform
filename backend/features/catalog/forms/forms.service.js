@@ -126,7 +126,7 @@ var FormsService = (function () {
    * @return {!Object} The saved copy.
    */
   function duplicateForm(id, o, adjust) {
-    var src = FormsRepository.requireForm(id);
+    var src = requireForm(id);
     var copy = Json.clone(src);
     copy.title = o?.title || src.title;
     var metadata = FormMetadata.duplicate(src, o || {});
@@ -209,12 +209,22 @@ var FormsService = (function () {
   }
 
   /**
+   * Normalizes a loaded form (ensuring legacy reservations have teammate metadata).
+   *
+   * @param {!Object} form The form.
+   * @return {!Object} The normalized form.
+   */
+  function normalizeForm_(form) {
+    return TemplateFields.normalizeReservationMembers(form);
+  }
+
+  /**
    * Reads every form.
    *
    * @return {!Array<!Object>} The forms.
    */
   function listForms() {
-    return FormsRepository.readForms();
+    return FormsRepository.readForms().map(normalizeForm_);
   }
 
   /**
@@ -225,7 +235,7 @@ var FormsService = (function () {
    * @throws {ApiError} `form_not_found` when there is no such form.
    */
   function requireForm(slugOrId) {
-    return FormsRepository.requireForm(slugOrId);
+    return normalizeForm_(FormsRepository.requireForm(slugOrId));
   }
 
   /**
@@ -238,7 +248,7 @@ var FormsService = (function () {
    * @return {!Object} The form and what its editor needs.
    */
   function adminForm(id) {
-    var form = FormsRepository.requireForm(id);
+    var form = requireForm(id);
     var out = {
       form: form,
       lists: ListsRepository.readLists(),

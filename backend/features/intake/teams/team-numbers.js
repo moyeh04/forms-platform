@@ -67,20 +67,7 @@ var TeamNumbers = (function () {
       return r._row;
     });
     if (!stored.length) return;
-    var sh = ResponsesRepository.responsesSheet(form);
-    Table.ensureHeaders(sh, ResponsesRepository.RESPONSE_COLS);
-    var column = sh.getRange(
-      2,
-      ResponsesRepository.RESPONSE_COLS.indexOf("number") + 1,
-      sh.getLastRow() - 1,
-      1,
-    );
-    var values = column.getValues();
-    stored.forEach(function (r) {
-      values[r._row - 2][0] = String(r.number);
-    });
-    column.setNumberFormat("@").setValues(values);
-    ResponsesRepository.clearCache(form);
+    ResponsesRepository.writeTeamNumbers(form, stored);
   }
 
   /**
