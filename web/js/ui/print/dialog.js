@@ -14,7 +14,7 @@
   var PB = App.printDialogBody;
   var BTN_ICON = 16;
   var DEFAULT_RESERVATION_COLS = ["time", "name", "code", "section", "title", "mark"];
-  var DEFAULT_TEAM_COLS = ["team", "name", "section", "code", "phone", "title"];
+  var DEFAULT_TEAM_COLS = ["team", "name", "section", "code", "phone", "title", "link"];
 
   /**
    * Computes default checked column ids bounded to `doc.columns`.
@@ -131,11 +131,11 @@
     if (!ctx.ensureValid()) return;
     ctx.persist();
     ctx.dlg?.setError("");
-    /** Executes the sheet export and surfaces errors inline if still open. */
+    /** Executes the sheet export and closes the studio before Ready to print opens. */
     async function run() {
       try {
-        await task();
-        ctx.dlg?.close("sheet");
+        await task(() => ctx.dlg?.close("sheet"));
+        if (ctx.dlg?.isOpen()) ctx.dlg.close("sheet");
       } catch (err) {
         if (ctx.dlg?.isOpen()) {
           ctx.dlg.setError(err?.message || "Could not create the sheet.");

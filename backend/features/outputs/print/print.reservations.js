@@ -107,7 +107,9 @@ var PrintReservations = (function () {
     out.values.push(row.vals);
     out.display.push(row.disp);
     out.links.push(row.link);
-    out.shades.push(opts.layout.cols.map(() => tint));
+    out.shades.push(
+      opts.layout.cols.map((c) => (c.id === "day" && opts.dayFill ? opts.dayFill : tint)),
+    );
   }
 
   /**
@@ -213,8 +215,15 @@ var PrintReservations = (function () {
     var teamOf = hasBookings ? KeyBookingService.bookingTeams(form) : null;
     var out = P.emptyRows();
     days.forEach(function (day, idx) {
-      var palette = isAll ? P.GROUPS[idx % 2].rows : P.ROW_STRIPES;
-      appendDay_(day, byDay[day.id] || {}, { form, layout, includeEmpty, teamOf, palette }, out);
+      var group = P.GROUPS[idx % 2];
+      var palette = isAll ? group.rows : P.ROW_STRIPES;
+      var dayFill = isAll ? group.merged : "";
+      appendDay_(
+        day,
+        byDay[day.id] || {},
+        { form, layout, includeEmpty, teamOf, palette, dayFill },
+        out,
+      );
     });
     var numIdx = layout.cols.findIndex((c) => c.id === "number");
     if (numIdx !== -1) out.values.forEach((v, i) => (v[numIdx] = i + 1));

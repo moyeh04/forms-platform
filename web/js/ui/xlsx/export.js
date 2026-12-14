@@ -71,6 +71,19 @@
   }
 
   /**
+   * Formats a merged team title or link cell on the first row of a team block.
+   * @param {string} id `'title'` or `'link'`.
+   * @param {!Object} ctx Row context (`g`, `i`, `grp`, `href`).
+   * @return {!Object} Cell `{v, style, link?}`.
+   */
+  function teamMetaCell(id, ctx) {
+    if (ctx.i) return { v: "", style: ctx.grp.merged };
+    var lbl =
+      id === "title" ? ctx.g.title || (ctx.href ? "Open link" : "—") : ctx.href ? "Open" : "—";
+    return { v: lbl, style: ctx.href ? ctx.grp.link : ctx.grp.merged, link: ctx.href || undefined };
+  }
+
+  /**
    * Formats one member cell for the team list worksheet.
    * @param {string} id Column id.
    * @param {!Object} ctx Row context (`g`, `m`, `i`, `grp`, `href`).
@@ -79,12 +92,8 @@
   function teamCell(id, ctx) {
     var [g, m, i, grp] = [ctx.g, ctx.m, ctx.i, ctx.grp];
     var pair = i % 2 ? grp.even : grp.odd;
-    if (id === "team") return { v: i ? "" : g.number, style: grp.merged };
-    if (id === "title") {
-      var lbl = !i ? g.title || (ctx.href ? "Open link" : "—") : "";
-      var sty = !i && ctx.href ? grp.link : grp.merged;
-      return { v: lbl, style: sty, link: !i ? ctx.href || undefined : undefined };
-    }
+    if (id === "team") return { v: i ? "" : g.number || g.ref || "", style: grp.merged };
+    if (id === "title" || id === "link") return teamMetaCell(id, ctx);
     if (id === "name") {
       return { v: m.name ? m.name + (m.leader ? LEADER_MARK : "") : "", style: pair[0] };
     }
@@ -102,18 +111,18 @@
       Array.isArray(doc.selectedColumns) && doc.selectedColumns.length ? doc.selectedColumns : null;
     var showTeam = !sel || !allowed.includes("team") || sel.includes("team");
     var showTitle = (!sel || sel.includes("title")) && allowed.includes("title");
-    var showLink = (!sel || sel.includes("link") || showTitle) && allowed.includes("link");
+    var showLink = (!sel || sel.includes("link")) && allowed.includes("link");
     var memberCols = TEAM_MEMBER_COLS.filter(
       (c) => allowed.includes(c[0]) && (!sel || sel.includes(c[0])),
     );
-    var cols = (showTeam ? [["team", "Team"]] : [])
-      .concat(memberCols)
-      .concat(showTitle ? [["title", "Project"]] : []);
+    var tailCols = showTitle ? [["title", "Project"]] : showLink ? [["link", "Link"]] : [];
+    var cols = (showTeam ? [["team", "Team"]] : []).concat(memberCols, tailCols);
+    var mergedIds = ["team", "title", "link"];
     var mergedIdx = cols
-      .map((c, idx) => (c[0] === "team" || c[0] === "title" ? idx : -1))
+      .map((c, idx) => (mergedIds.includes(c[0]) ? idx : -1))
       .filter((x) => x >= 0);
     var base = sheetBase(
-      bannerTitle(doc, "Team list"),
+      bannerTitle(doc, doc.viewText || "Team list"),
       cols.map((c) => c[1]),
     );
     doc.items.forEach((g, idx) => {
@@ -121,20 +130,19 @@
       var startRow = base.rows.length + 1;
       var members = g.members?.length ? g.members : [{}];
       var href = showLink && g.link ? ui.safeHref(g.link) : "";
-      members.forEach((m, i) => {
-        base.rows.push(cols.map((c) => teamCell(c[0], { g, m, i, grp, href })));
-      });
+      members.forEach((m, i) =>
+        base.rows.push(cols.map((c) => teamCell(c[0], { g, m, i, grp, href }))),
+      );
       addMerges(base.merges, mergedIdx, startRow, members.length);
     });
-    return {
-      name: "Team list",
-      rows: base.rows,
-      merges: base.merges,
-      heights: base.heights,
+    var name = doc.viewText === "Not booked" ? "Not booked" : "Team list";
+    var meta = {
+      name,
       widthFromRow: 2,
       freezeRow: HEADER_ROW,
       landscape: cols.length >= WIDE_COLS,
     };
+    return Object.assign(meta, base);
   }
 
   /**
@@ -210,20 +218,15 @@
           dayRow = 0;
         }
         var grp = STY.groups[dayIdx % 2];
-        tone = { cell: dayRow % 2 ? grp.even : grp.odd, link: STY.stripe[dayRow % 2].link };
+        tone = { cell: dayRow % 2 ? grp.even : grp.odd, link: grp.rowLink[dayRow % 2] };
         dayRow += 1;
       }
       base.rows.push(cols.map((c) => flatCell(c[0], r, doc.steps || null, tone)));
     });
-    return {
-      name,
-      rows: base.rows,
-      merges: base.merges,
-      heights: base.heights,
-      widthFromRow: 2,
-      freezeRow: HEADER_ROW,
-      landscape: cols.length >= WIDE_COLS,
-    };
+    return Object.assign(
+      { name, widthFromRow: 2, freezeRow: HEADER_ROW, landscape: cols.length >= WIDE_COLS },
+      base,
+    );
   }
 
   /**
@@ -275,10 +278,7 @@
    * @return {boolean} True when download started.
    */
   function download(doc) {
-    if (!doc || !doc.items?.length) {
-      ui.toast("Nothing to export.", "err");
-      return false;
-    }
+    if (!doc || !doc.items?.length) return (ui.toast("Nothing to export.", "err"), false);
     try {
       var wb = buildWorkbook(doc);
       var mime = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
@@ -290,8 +290,7 @@
       setTimeout(() => URL.revokeObjectURL(url), REVOKE_MS);
       return true;
     } catch {
-      ui.toast("Could not make the Excel file here.", "err");
-      return false;
+      return (ui.toast("Could not make the Excel file here.", "err"), false);
     }
   }
 

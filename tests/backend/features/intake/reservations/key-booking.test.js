@@ -550,13 +550,47 @@ test(
 );
 
 test(
-  "Key booking: parent cancel cascades even after key toggles turn off, " +
-    "skips drafts, and marks dirty views outside the lock",
+  "Key booking: parent cancel cascades into active and draft children even after " +
+    "key toggles turn off, skips archived children, and marks views outside lock",
   () => {
     const w = boot();
     assert.equal(w.book(w.keyA, slot(0)).ok, true);
+    const parentA = w
+      .admin({ action: "admin.submissions", slug: w.teams.slug })
+      .submissions.find((s) => s.code === "4230001");
+    const curSlots = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots;
     const draftChild = w.admin({ action: "admin.bookings.next", source: w.teams.id }).form;
     assert.equal(draftChild.status, "draft");
+    w.admin({ action: "admin.forms.update", id: draftChild.id, patch: { slots: curSlots } });
+    assert.equal(
+      w.admin({
+        action: "admin.bookings.bookForTeam",
+        slug: draftChild.slug,
+        parentRef: parentA.ref,
+        slot: slot(0),
+      }).ok,
+      true,
+    );
+    const archivedChild = w.admin({ action: "admin.bookings.next", source: w.teams.id }).form;
+    w.admin({
+      action: "admin.forms.update",
+      id: archivedChild.id,
+      patch: { status: "open", slots: curSlots },
+    });
+    assert.equal(
+      w.admin({
+        action: "admin.bookings.bookForTeam",
+        slug: archivedChild.slug,
+        parentRef: parentA.ref,
+        slot: slot(0),
+      }).ok,
+      true,
+    );
+    w.admin({
+      action: "admin.forms.update",
+      id: archivedChild.id,
+      patch: { status: "archived" },
+    });
 
     // Disable keyBooking on the active child and editKey on the parent.
     w.update({ keyBooking: { enabled: false, source: w.teams.id } });
@@ -573,9 +607,6 @@ test(
       return origAfterChange(f);
     };
 
-    const parentA = w
-      .admin({ action: "admin.submissions", slug: w.teams.slug })
-      .submissions.find((s) => s.code === "4230001");
     assert.equal(
       w.admin({
         action: "admin.submission.delete",
@@ -584,14 +615,29 @@ test(
       }).deleted,
       true,
     );
-    assert.equal(w.rows().length, 0, "child booking is cancelled despite toggles turned off");
+    assert.equal(w.rows().length, 0, "active child booking cancelled despite toggles turned off");
+    assert.equal(
+      w.admin({ action: "admin.submissions", slug: draftChild.slug }).submissions.length,
+      0,
+      "draft child booking is also cancelled on parent deletion",
+    );
+    assert.equal(
+      w.admin({ action: "admin.submissions", slug: archivedChild.slug }).submissions.length,
+      1,
+      "archived child booking is preserved",
+    );
     const childNotice = lockStates.find((x) => x.id === w.form.id);
     assert.ok(childNotice, "child view was marked dirty");
     assert.equal(childNotice.held, false, "child afterChange runs outside Lock.withLock");
     assert.equal(
       lockStates.some((x) => x.id === draftChild.id),
+      true,
+      "draft child view was marked dirty after cascade",
+    );
+    assert.equal(
+      lockStates.some((x) => x.id === archivedChild.id),
       false,
-      "draft child is skipped during cascade",
+      "archived child is skipped during cascade",
     );
   },
 );

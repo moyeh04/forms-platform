@@ -47,6 +47,27 @@ var PrintLayout = (function () {
   }
 
   /**
+   * Cleans one divider-separated segment while avoiding empty or unmatched parens.
+   *
+   * @param {string} seg Title segment between `  -  ` dividers.
+   * @return {string} Cleaned segment.
+   */
+  function cleanSegment_(seg) {
+    var parts = seg.split("  (");
+    var head = cleanPart_(parts[0]);
+    var rest = parts
+      .slice(1)
+      .map((p) => {
+        var closed = p.slice(-1) === ")";
+        var inner = cleanPart_(closed ? p.slice(0, -1) : p);
+        return inner ? (closed ? inner + ")" : inner) : "";
+      })
+      .filter(Boolean);
+    if (!head) return rest.map((p) => (p.slice(-1) === ")" ? p.slice(0, -1) : p)).join("  -  ");
+    return rest.length ? head + "  (" + rest.join("  (") : head;
+  }
+
+  /**
    * Strips Unicode emoji sequences unsupported by Google Sheets' PDF export
    * while preserving `★` leader marks and `  -  ` dividers.
    *
@@ -56,7 +77,7 @@ var PrintLayout = (function () {
   function cleanTitle(text) {
     return String(text == null ? "" : text)
       .split("  -  ")
-      .map((seg) => seg.split("  (").map(cleanPart_).filter(Boolean).join("  ("))
+      .map(cleanSegment_)
       .filter(Boolean)
       .join("  -  ");
   }

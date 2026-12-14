@@ -175,10 +175,13 @@ test("Print team list: numbers teams with merged projects and batches RangeList 
     curriculum: "2020",
     section: "4C-TH1",
   });
+  const driveId = "a".repeat(33);
+  w.drive.folders.set(driveId, { name: "Ahmed_Alpha_CS" });
+  const driveUrl = "https://drive.google.com/drive/folders/" + driveId;
   w.api({
     action: "submit",
     slug: w.form.slug,
-    data: person({ title: "Alpha", members: [m("سارة خالد حسن علي", "4230002")] }),
+    data: person({ title: "Alpha", link: driveUrl, members: [m("سارة خالد حسن علي", "4230002")] }),
   });
   w.api({
     action: "submit",
@@ -187,9 +190,28 @@ test("Print team list: numbers teams with merged projects and batches RangeList 
   });
   const r = w.admin({ action: "admin.print.teamList", slug: w.form.slug });
   assert.equal(r.count, 2);
-  const rows = w.view("Print - Team list").rows();
+  const sh = w.view("Print - Team list");
+  const rows = sh.rows();
   assert.deepEqual(rows[2], ["Team", "Team member name", "Code", "Project"]);
-  assert.deepEqual([rows[3][0], rows[3][3], rows[5][0], rows[5][3]], [1, "Alpha", 2, "Beta"]);
+  assert.deepEqual([rows[3][0], rows[5][0], rows[5][3]], [1, 2, "Beta"]);
+  assert.equal(rows[3][3], `=HYPERLINK("${driveUrl}","Alpha")`, "default team list links Project");
+
+  // Unchecking 'link' suppresses Drive hyperlinks; requesting 'link' without 'title' adds Link col.
+  w.admin({
+    action: "admin.print.teamList",
+    slug: w.form.slug,
+    columns: ["team", "name", "title"],
+  });
+  const noLinkRows = w.view("Print - Team list").rows();
+  assert.equal(noLinkRows[3][2], "Alpha", "omitting link suppresses Drive hyperlink formula");
+  w.admin({
+    action: "admin.print.teamList",
+    slug: w.form.slug,
+    columns: ["team", "name", "link"],
+  });
+  const linkOnlyRows = w.view("Print - Team list").rows();
+  assert.deepEqual(linkOnlyRows[2], ["Team", "Team member name", "Link"]);
+  assert.equal(linkOnlyRows[3][2], `=HYPERLINK("${driveUrl}","Open")`, "link-only col emits Open");
 
   const soloOne = boot("team_registration");
   soloOne.api({
@@ -669,8 +691,12 @@ test(
     assert.equal(rows[3][0], "Week 11 - Sunday (2027-11-14)");
     assert.equal(rows[3][4], "4C-TH1");
     assert.equal(rows[4][0], "Week 11 - Tuesday (2027-11-16)");
-    assert.equal(sh.backgrounds.get("4,1"), "#EEF5F1", "day 0 rows use sage tint");
-    assert.equal(sh.backgrounds.get("5,1"), "#F9F3E5", "day 1 rows use parchment tint");
+    assert.equal(sh.backgrounds.get("4,1"), "#DCEAE4", "day 0 Day col uses sage merged tint");
+    assert.equal(sh.backgrounds.get("4,2"), "#EEF5F1", "day 0 data cols use sage row tint");
+    assert.equal(sh.backgrounds.get("5,1"), "#EFE3C8", "day 1 Day col uses parchment merged tint");
+    assert.equal(sh.backgrounds.get("5,2"), "#F9F3E5", "day 1 data cols use parchment row tint");
+    assert.equal(w.ctx.PrintLayout.cleanTitle("📅  (2027-11-14)"), "2027-11-14");
+    assert.equal(w.ctx.PrintLayout.cleanTitle("Seminar  (📅)"), "Seminar");
 
     const allEmpty = w.admin({
       action: "admin.print.reservations",

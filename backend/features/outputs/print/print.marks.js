@@ -121,14 +121,14 @@ var PrintMarks = (function () {
     var sh = SheetViewsLayout.freshView(RequestMemo.openById(form.sheetId), "Print - Marks");
     var teamOf = KeyBookingService.bookingTeams(form);
     var rows = P.emptyRows();
-    bookings_(form).forEach(function (b, g) {
+    bookings_(form).forEach(function (b) {
       var behind = teamOf(b.r);
       var view = Rules.bookingMarksView(form, behind.team, b.r.mark);
       if (!view.members.length) return;
       var title = behind.title || b.r.title || "—";
       var formula = behind.link ? SheetViewsLayout.linkFormula(behind.link, title) : "";
       P.appendBlock(rows, layout, {
-        groupIdx: g,
+        groupIdx: rows.blocks.length,
         members: view.members,
         formula,
         readCell: (col, m, i) => cellValue_(col, { i, m, view, behind, time: b.time, title }),

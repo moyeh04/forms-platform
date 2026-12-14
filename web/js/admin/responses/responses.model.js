@@ -253,6 +253,7 @@
    */
   R.responseSnap = function (res) {
     return JSON.stringify(res, function (k, v) {
+      if (k === "clockNow") return undefined;
       return k === "mark" && this && "marks" in this ? undefined : v;
     });
   };

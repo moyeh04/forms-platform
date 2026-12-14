@@ -17,10 +17,10 @@ const ALL_DOMAIN_FILES = [
   "domain/rules/slots.js",
   "domain/rules/form.js",
   "domain/rules/team-size.js",
-  "domain/rules/progress.js",
-  "domain/rules/progress-marks.js",
-  "domain/rules/marks-config.js",
-  "domain/rules/booking-marks.js",
+  "domain/rules/progress/progress.js",
+  "domain/rules/progress/marks.js",
+  "domain/rules/marks/config.js",
+  "domain/rules/marks/booking.js",
   "domain/rules/submission.js",
   "domain/rules/index.js",
 ];
@@ -34,7 +34,8 @@ function pageDomainFiles(htmlFile) {
 
 test("Rules: loader gathers every part, matches browser global load, and page subsets boot", () => {
   const disk = fs
-    .readdirSync(path.join(root, "domain/rules"))
+    .readdirSync(path.join(root, "domain/rules"), { recursive: true })
+    .map((f) => String(f).replace(/\\/g, "/"))
     .filter((f) => f.endsWith(".js") && f !== "index.js")
     .map((f) => `domain/rules/${f}`);
   const listed = ALL_DOMAIN_FILES.filter((f) => /^domain\/rules\/(?!index)/.test(f));

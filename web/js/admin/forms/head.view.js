@@ -68,29 +68,31 @@
    * Saves a new form status, reverting the select and reporting errors on failure.
    * @param {!Object} form Active form.
    * @param {string} v Selected status.
-   * @param {!HTMLSelectElement} statusSel Status select element.
-   * @param {!Element} refused Inline error element.
+   * @param {{sel: !HTMLSelectElement, refused: !Element,
+   *     onSaved: (?function(!Object)|undefined)}} ctl Status control refs.
    */
-  function saveStatus(form, v, statusSel, refused) {
+  function saveStatus(form, v, ctl) {
     var was = form.status;
-    refused.hidden = true;
-    statusSel.disabled = true;
+    ctl.refused.hidden = true;
+    ctl.sel.disabled = true;
     A.call("admin.forms.update", { id: form.id, base: form.updatedAt, patch: { status: v } })
       .then(
         (out) => {
           form.status = out.form.status;
           form.updatedAt = out.form.updatedAt;
           toast("Status saved: " + A.STATUS_LABEL[form.status], "ok");
+          ctl.onSaved?.(out.form);
         },
         (e) => {
-          statusSel.value = was;
-          refused.textContent = "The status is still " + A.STATUS_LABEL[was] + ". " + A.message(e);
-          refused.hidden = false;
+          ctl.sel.value = was;
+          ctl.refused.textContent =
+            "The status is still " + A.STATUS_LABEL[was] + ". " + A.message(e);
+          ctl.refused.hidden = false;
         },
       )
       .then(() => {
-        statusSel.disabled = false;
-        statusSel.dataset.status = form.status;
+        ctl.sel.disabled = false;
+        ctl.sel.dataset.status = form.status;
       });
   }
 
@@ -98,14 +100,17 @@
    * Draws the instant-save status dropdown of a form header.
    * @param {!Object} form Active form.
    * @param {!Element} refused Inline error element.
+   * @param {?function(!Object)=} onSaved Optional callback after status saves.
    * @return {!Element} Labelled select control.
    */
-  function statusPicker(form, refused) {
+  function statusPicker(form, refused, onSaved) {
     var opts = A.STATUSES.map((st) => [
       st,
       st === FormStatus.DRAFT ? "Draft (hidden)" : A.STATUS_LABEL[st],
     ]);
-    var statusSel = A.select(form.status, opts, (v) => saveStatus(form, v, statusSel, refused));
+    var statusSel = A.select(form.status, opts, (v) =>
+      saveStatus(form, v, { sel: statusSel, refused, onSaved }),
+    );
     statusSel.name = "status";
     statusSel.dataset.status = form.status;
     return h(
@@ -119,42 +124,47 @@
   /**
    * Draws the two-slot header of a form across all tabs.
    * @param {!Object} form Active form.
+   * @param {{onStatusSaved: (function(!Object)|undefined),
+   *     onCategorySaved: (function(!Object)|undefined)}=} opts Optional hooks.
    * @return {!Element} Page header.
    */
-  A.formHead = function (form) {
+  A.formHead = function (form, opts) {
     var type = A.TYPES[form.type] || { label: form.type };
     var link = A.formLink(form.slug);
     var cat = A.categoryOf ? A.categoryOf(form) : FormMetadata.category(form.category);
     var refused = h("p", { class: "error head-note", role: "alert", hidden: true });
+    var row = h(
+      "div",
+      { class: "page-head-row" },
+      h("h2", null, form.title),
+      A.termTags(form),
+      cat ? h("span", { class: "cat-label" }, cat) : null,
+    );
+    var openBtn = h(
+      "a",
+      { class: "btn btn-quiet sm", href: link, target: "_blank", rel: "noopener" },
+      "Open form",
+    );
     return h(
       "div",
       { class: "page-head" },
       h(
         "div",
         { class: "page-head-main" },
-        h(
-          "div",
-          { class: "page-head-row" },
-          h("h2", null, form.title),
-          A.termTags(form),
-          cat ? h("span", { class: "cat-label" }, cat) : null,
-        ),
+        row,
         h("span", { class: "muted-note page-head-sub" }, type.label),
       ),
       h(
         "div",
         { class: "page-head-tools" },
-        statusPicker(form, refused),
-        h(
-          "a",
-          { class: "btn btn-quiet sm", href: link, target: "_blank", rel: "noopener" },
-          "Open form",
-        ),
+        statusPicker(form, refused, opts?.onStatusSaved),
+        openBtn,
         A.copyLinkButton(form, link),
-        A.formMore(form, () => {
-          A.unsaved = false;
-          window.location.hash = "#/";
-        }),
+        A.formMore(
+          form,
+          () => ((A.unsaved = false), (window.location.hash = "#/")),
+          opts?.onCategorySaved,
+        ),
       ),
       refused,
     );
@@ -224,23 +234,23 @@
    * Lists the items of a form's More menu.
    * @param {!Object} f Active form.
    * @param {!Element} more Parent `<details>` closed on pick.
-   * @param {function()=} afterDelete Optional callback after form deletion.
+   * @param {{afterDelete: (function()|undefined),
+   *     onCategorySaved: (function(!Object)|undefined)}} hooks Optional callbacks.
    * @return {!Array<?Element>} Menu items.
    */
-  function moreItems(f, more, afterDelete) {
+  function moreItems(f, more, hooks) {
+    var sheetAttrs = { role: "menuitem", href: f.sheetUrl, target: "_blank", rel: "noopener" };
     var sheet = f.sheetUrl
-      ? h(
-          "a",
-          { role: "menuitem", href: f.sheetUrl, target: "_blank", rel: "noopener" },
-          icon("task", SIZE.MENU),
-          "Open Google Sheet",
-        )
+      ? h("a", sheetAttrs, icon("task", SIZE.MENU), "Open Google Sheet")
       : null;
     return [
       sheet,
       rebuildItem(f, more),
       menuItem(
-        { name: "move-category", onclick: () => ((more.open = false), A.moveCategory(f)) },
+        {
+          name: "move-category",
+          onclick: () => ((more.open = false), A.moveCategory(f, hooks.onCategorySaved)),
+        },
         "edit",
         "Move to category...",
       ),
@@ -254,7 +264,7 @@
           class: "danger",
           name: "delete-form",
           "aria-label": "Delete " + f.title,
-          onclick: () => ((more.open = false), A.deleteForm(f, afterDelete)),
+          onclick: () => ((more.open = false), A.deleteForm(f, hooks.afterDelete)),
         },
         "trash",
         "Delete form",
@@ -266,9 +276,10 @@
    * Draws the More menu shared by form cards and the form header.
    * @param {!Object} f Active form.
    * @param {function()=} afterDelete Optional callback after deletion.
+   * @param {function(!Object)=} onCategorySaved Optional callback after category move.
    * @return {!Element} Menu `<details>` element.
    */
-  A.formMore = function (f, afterDelete) {
+  A.formMore = function (f, afterDelete, onCategorySaved) {
     var menu = h("div", { class: "more-menu", role: "menu" });
     var more = h(
       "details",
@@ -281,7 +292,7 @@
       ),
       menu,
     );
-    moreItems(f, more, afterDelete).forEach((item) => {
+    moreItems(f, more, { afterDelete, onCategorySaved }).forEach((item) => {
       if (item) menu.appendChild(item);
     });
     return more;

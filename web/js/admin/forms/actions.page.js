@@ -153,8 +153,9 @@
    * dashboard in place.
    *
    * @param {!Object} f The form.
+   * @param {?function(!Object)=} onSaved Optional callback for in-place page sync.
    */
-  A.moveCategory = function (f) {
+  A.moveCategory = function (f, onSaved) {
     var value = A.categoryOf(f);
     var cats = A.knownCategories(value ? [value] : []);
     var chips = h("div", { class: "toggle-chips", role: "group", "aria-label": "Categories" });
@@ -187,24 +188,17 @@
       f.category = out.form.category;
       f.updatedAt = out.form.updatedAt;
       toast(next ? 'Moved to "' + next + '"' : "Moved to " + A.UNCATEGORIZED, "ok");
-      if (!A.updateListedForm || !A.updateListedForm(out.form)) A.render();
+      if (onSaved) onSaved(out.form);
+      else if (!A.updateListedForm || !A.updateListedForm(out.form)) A.render();
     }
 
     repaint();
-    var body = h(
-      "div",
-      null,
-      cats.length ? chips : null,
-      A.field("Category name", input, "Leave empty to move back to " + A.UNCATEGORIZED + "."),
-    );
-    A.modal(
-      'Move "' + f.title + '"',
-      body,
-      [
-        { text: "Cancel", kind: "quiet" },
-        { text: "Save", kind: "primary", name: "save-category", onclick: save },
-      ],
-      { size: "sm" },
-    );
+    var help = "Leave empty to move back to " + A.UNCATEGORIZED + ".";
+    var body = h("div", null, cats.length ? chips : null, A.field("Category name", input, help));
+    var btns = [
+      { text: "Cancel", kind: "quiet" },
+      { text: "Save", kind: "primary", name: "save-category", onclick: save },
+    ];
+    A.modal('Move "' + f.title + '"', body, btns, { size: "sm" });
   };
 })(window.App);

@@ -8,9 +8,12 @@
 
   var ui = App.ui;
   var PREF_PREFIX = "fp_print_";
+  /** Fallback idle delay before prefetching the print chunk when requestIdleCallback is absent. */
+  var IDLE_DELAY_MS = 1200;
   var activeProvider = null;
   var prepared = false;
   var loadingChunk = false;
+  var prefetched = false;
 
   /**
    * Reads saved print preferences for a form and role from safe storage.
@@ -95,9 +98,10 @@
    * Lazily loads the shared `marks` chunk (Print Studio, Marks print, Excel)
    * and invokes `fn` once ready.
    * @param {function()} fn Callback executed after chunk load.
+   * @param {string=} errMsg Optional error toast message on chunk load failure.
    * @return {!Promise|undefined} Chunk load promise when lazy-loading.
    */
-  function withPrintChunk(fn) {
+  function withPrintChunk(fn, errMsg) {
     if (
       (App.printTables && App.printDialog && App.exportXlsx && App.printSheet.marksTable) ||
       !App.loadChunk
@@ -109,7 +113,7 @@
     loadingChunk = true;
     return App.loadChunk("marks")
       .then(() => fn())
-      .catch(() => ui.toast("Could not open print options. Try again.", "err"))
+      .catch(() => ui.toast(errMsg || "Could not open print options. Try again.", "err"))
       .finally(() => {
         loadingChunk = false;
       });
@@ -133,6 +137,11 @@
     return withPrintChunk(() => App.exportXlsx?.download(getDoc()));
   }
 
+  /** Prefetches the lazy print/marks chunk during browser idle time. */
+  function prefetchMarksChunk() {
+    App.loadChunk?.("marks")?.catch?.(() => {});
+  }
+
   /**
    * Registers the print document provider for the active page.
    * @param {?function(): ?Object} provider Returns a print document or null.
@@ -140,6 +149,14 @@
   function register(provider) {
     activeProvider = provider;
     reset();
+    if (provider && !App.printTables && App.loadChunk && !prefetched) {
+      prefetched = true;
+      if (typeof window.requestIdleCallback === "function") {
+        window.requestIdleCallback(prefetchMarksChunk);
+      } else if (typeof window.setTimeout === "function") {
+        window.setTimeout(prefetchMarksChunk, IDLE_DELAY_MS);
+      }
+    }
   }
 
   window.addEventListener("beforeprint", prepare);

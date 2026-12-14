@@ -70,15 +70,18 @@
    * @param {string} action Backend print action name.
    * @param {!Object} form Form being exported.
    * @param {!Object=} extra Additional request parameters.
+   * @param {?function()=} onBeforeShow Optional callback closing a parent modal first.
    * @return {!Promise<void>} Resolves once the modal opens.
    */
-  R.runPrintAction = async function (action, form, extra) {
+  R.runPrintAction = async function (action, form, extra, onBeforeShow) {
     var payload = Object.assign({ slug: form.slug }, extra);
     if (!payload.columns) {
       var saved = R.savedPrintCols(form.slug);
       if (saved) payload.columns = saved;
     }
-    showPrintReady(await A.call(action, payload));
+    var res = await A.call(action, payload);
+    onBeforeShow?.();
+    showPrintReady(res);
   };
 
   /**
@@ -120,8 +123,7 @@
      * @return {!Promise<boolean>} False because the dialog closes manually.
      */
     async function createSheet(close) {
-      await R.runPrintAction("admin.print.reservations", form, choice);
-      close();
+      await R.runPrintAction("admin.print.reservations", form, choice, close);
       return false;
     }
 
@@ -149,19 +151,15 @@
   R.csvCell = csvCell;
 
   /**
-   * Downloads the filtered submissions as a UTF-8 CSV file.
-   * @param {!Object} form The form.
-   * @param {!Array<!Object>} rows Filtered submissions.
+   * Writes a 2D array of CSV lines to a downloadable UTF-8 file.
+   * @param {string} filename Output `.csv` filename.
+   * @param {!Array<!Array<*>>} lines Header + data rows.
    */
-  R.downloadCsv = function (form, rows) {
-    var csv =
-      "\ufeff" +
-      R.csvLines(form, rows)
-        .map((r) => r.map(csvCell).join(","))
-        .join("\r\n");
+  function saveCsvLines(filename, lines) {
+    var csv = "\ufeff" + lines.map((r) => r.map(csvCell).join(",")).join("\r\n");
     try {
       var url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-      var a = h("a", { href: url, download: form.slug + ".csv" });
+      var a = h("a", { href: url, download: filename });
       document.body.appendChild(a);
       a.click();
       a.remove();
@@ -169,5 +167,52 @@
     } catch {
       ui.toast("Could not make the file here.", "err");
     }
+  }
+
+  /**
+   * Downloads the filtered submissions as a UTF-8 CSV file.
+   * @param {!Object} form The form.
+   * @param {!Array<!Object>} rows Filtered submissions.
+   */
+  R.downloadCsv = function (form, rows) {
+    saveCsvLines(form.slug + ".csv", R.csvLines(form, rows));
+  };
+
+  /**
+   * Downloads filtered unbooked parent teams as a UTF-8 CSV file.
+   * @param {!Object} form Linked reservation form.
+   * @param {!Array<!Object>} teams Filtered unbooked teams.
+   */
+  R.downloadUnbookedCsv = function (form, teams) {
+    var head = [
+      "Team",
+      "Ref",
+      "Name",
+      "Code",
+      "Section",
+      "Phone",
+      "Email",
+      "Project",
+      "Link",
+      "Teammates",
+    ];
+    var lines = [head].concat(
+      (teams || []).map((t) => [
+        t.number || "",
+        t.ref || "",
+        t.name || "",
+        t.code || "",
+        t.section || "",
+        t.phone || "",
+        t.email || "",
+        t.title || "",
+        t.link || "",
+        (t.members || [])
+          .filter((m) => !m.leader)
+          .map((m) => m.name + (m.code ? " (" + m.code + ")" : ""))
+          .join("; "),
+      ]),
+    );
+    saveCsvLines(form.slug + "-not-booked.csv", lines);
   };
 })(window.App);

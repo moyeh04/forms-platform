@@ -97,8 +97,8 @@ var KeyBookingSeries = (function () {
   }
 
   /**
-   * Lists non-draft reservation forms pointing to `source`, including ones
-   * whose `keyBooking.enabled` switch was later turned off.
+   * Lists non-archived reservation forms pointing to `source`, including drafts
+   * and forms whose `keyBooking.enabled` switch was later turned off.
    *
    * @param {!Object} source The parent registration form.
    * @return {!Array<!Object>} Candidate child reservation forms.
@@ -107,7 +107,7 @@ var KeyBookingSeries = (function () {
     return FormsService.listForms().filter(
       (f) =>
         f.type === FormType.RESERVATION &&
-        f.status !== FormStatus.DRAFT &&
+        f.status !== FormStatus.ARCHIVED &&
         f.keyBooking &&
         f.keyBooking.source === source.id,
     );

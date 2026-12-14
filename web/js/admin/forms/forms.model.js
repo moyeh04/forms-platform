@@ -15,6 +15,9 @@
   /** Session-cached non-empty categories seen on listed or loaded forms. */
   var seenCategories = [];
 
+  /** Monotonic sequence for unique `<datalist>` element ids. */
+  var catListSeq = 0;
+
   /**
    * Says whether a form gives its students a key, so bookings can be
    * opened with it.
@@ -111,7 +114,7 @@
    */
   A.categoryField = function (value, onchange, extra) {
     var cats = A.knownCategories(extra);
-    var listId = "form-categories";
+    var listId = "form-categories-" + ++catListSeq;
     var input = A.text(value || "", onchange, {
       name: "category",
       list: listId,

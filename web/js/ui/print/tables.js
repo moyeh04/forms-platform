@@ -10,14 +10,14 @@
   var h = ui.h;
   var WIDE_COLS = 7;
   var DEFAULT_MEMBER_COLS = ["name", "section", "code", "phone"];
-  var TEAM_MEMBER_COLS = [
-    ["name", "Name"],
-    ["section", "Section"],
-    ["code", "Code"],
-    ["phone", "Phone"],
-    ["email", "Email"],
-    ["level", "Level"],
-  ];
+  var TEAM_MEMBER_COLS = Object.entries({
+    name: "Name",
+    section: "Section",
+    code: "Code",
+    phone: "Phone",
+    email: "Email",
+    level: "Level",
+  });
   var MONO = ["code", "phone"];
   var REVIEW_WORD = { pending: "Pending", approved: "Approved", rejected: "Rejected" };
 
@@ -59,15 +59,8 @@
    * @return {!Element} Header section.
    */
   function head(cols) {
-    return h(
-      "thead",
-      null,
-      h(
-        "tr",
-        null,
-        cols.map((c) => h("th", { scope: "col" }, c[1])),
-      ),
-    );
+    var ths = cols.map((c) => h("th", { scope: "col" }, c[1]));
+    return h("thead", null, h("tr", null, ths));
   }
 
   /**
@@ -94,51 +87,80 @@
   }
 
   /**
+   * Draws the merged Team header cell with optional Project title, link, and progress.
+   * @param {!Object} g Team group.
+   * @param {string} span Rowspan count.
+   * @param {{showTeam: boolean, showTitle: boolean, showLink: boolean}} flags Visibility flags.
+   * @param {string} prog Optional progress text.
+   * @return {?Element} Merged header cell or null.
+   */
+  function teamLeadCell(g, span, flags, prog) {
+    if (!flags.showTeam) return null;
+    var link = flags.showTitle && flags.showLink && g.link ? extLink(g.link, "Open") : null;
+    return h(
+      "th",
+      { scope: "rowgroup", class: "merged-cell", rowspan: span },
+      h("strong", null, g.number ? "Team " + g.number : g.ref || "Team"),
+      flags.showTitle && g.title ? h("div", { dir: "auto", class: "col-project" }, g.title) : null,
+      link ? h("div", null, link) : null,
+      prog ? h("div", { class: "note" }, prog) : null,
+    );
+  }
+
+  /**
+   * Draws an independent merged Project or Link cell when outside the Team cell.
+   * @param {!Object} g Team group.
+   * @param {string} span Rowspan count.
+   * @param {{showTeam: boolean, showTitle: boolean, showLink: boolean}} flags Visibility flags.
+   * @return {?Element} Merged table cell or null.
+   */
+  function teamTrailingCell(g, span, flags) {
+    if (!flags.showTeam && flags.showTitle) {
+      var node =
+        flags.showLink && g.link ? extLink(g.link, g.title || "Open") || g.title : g.title || "—";
+      return h("td", { class: "merged-cell col-project", rowspan: span }, node);
+    }
+    if (!flags.showLink || flags.showTitle) return null;
+    return h("td", { class: "merged-cell", rowspan: span }, g.link ? extLink(g.link, "Open") : "—");
+  }
+
+  /**
    * Draws a team-registration print table with cohesive alternating palettes.
    * @param {!Object} doc Print document.
    * @return {{node: !Element, wide: boolean}} Table and orientation hint.
    */
   function teamTable(doc) {
     var allowed = (doc.columns || []).map((c) => c.id);
-    var sel =
-      Array.isArray(doc.selectedColumns) && doc.selectedColumns.length ? doc.selectedColumns : null;
+    var sel = doc.selectedColumns?.length ? doc.selectedColumns : null;
     var want = sel || DEFAULT_MEMBER_COLS;
     var cols = TEAM_MEMBER_COLS.filter((c) => allowed.includes(c[0]) && want.includes(c[0]));
-    var showTeam = !sel || !allowed.includes("team") || sel.includes("team");
-    var showTitle = (!sel || sel.includes("title")) && allowed.includes("title");
-    var showLink = (!sel || sel.includes("link") || showTitle) && allowed.includes("link");
-    var bodies = doc.items.map((g, idx) =>
-      h(
-        "tbody",
-        { class: "keep " + (idx % 2 ? "group-b" : "group-a") },
-        g.members.map((m, i) => {
-          var prog = !i && doc.milestones ? App.progress.countText(doc.milestones, g.progress) : "";
-          var link = !i && showLink && g.link ? extLink(g.link, "Link") : null;
-          var span = String(g.members.length || 1);
-          var lead =
-            i || !showTeam
-              ? null
-              : h(
-                  "th",
-                  { scope: "rowgroup", class: "merged-cell", rowspan: span },
-                  h("strong", null, "Team " + g.number),
-                  showTitle && g.title
-                    ? h("div", { dir: "auto", class: "col-project" }, g.title)
-                    : null,
-                  link ? h("div", null, link) : null,
-                  prog ? h("div", { class: "note" }, prog) : null,
-                );
-          return h(
-            "tr",
-            { class: i ? null : "first" },
-            lead,
-            h("td", { class: "num" }, String(i + 1)),
-            cols.map((c) => (c[0] === "name" ? nameCell(m, "★ Leader") : cell(c[0], m[c[0]]))),
-          );
-        }),
-      ),
-    );
-    var all = (showTeam ? [["team", "Team"]] : []).concat([["num", "#"]], cols);
+    var flags = {
+      showTeam: !sel || !allowed.includes("team") || sel.includes("team"),
+      showTitle: (!sel || sel.includes("title")) && allowed.includes("title"),
+      showLink: (!sel || sel.includes("link")) && allowed.includes("link"),
+    };
+    var extraCol =
+      !flags.showTeam && flags.showTitle
+        ? [["title", "Project"]]
+        : flags.showLink && !flags.showTitle
+          ? [["link", "Link"]]
+          : [];
+    var bodies = doc.items.map((g, idx) => {
+      var span = String(g.members.length || 1);
+      var prog = doc.milestones ? App.progress.countText(doc.milestones, g.progress) : "";
+      var rows = g.members.map((m, i) =>
+        h(
+          "tr",
+          { class: i ? null : "first" },
+          i ? null : teamLeadCell(g, span, flags, prog),
+          h("td", { class: "num" }, String(i + 1)),
+          cols.map((c) => (c[0] === "name" ? nameCell(m, "★ Leader") : cell(c[0], m[c[0]]))),
+          i ? null : teamTrailingCell(g, span, flags),
+        ),
+      );
+      return h("tbody", { class: "keep " + (idx % 2 ? "group-b" : "group-a") }, rows);
+    });
+    var all = (flags.showTeam ? [["team", "Team"]] : []).concat([["num", "#"]], cols, extraCol);
     return {
       node: h("table", { class: "print-table" }, head(all), bodies),
       wide: all.length >= WIDE_COLS,
@@ -153,24 +175,22 @@
    * @return {!Element} Table element.
    */
   function rowTable(cols, rows, steps) {
-    var trs = rows.map((r) =>
-      h(
-        "tr",
-        null,
-        cols.map((c) => {
-          if (c[0] !== "review" || !steps) return cell(c[0], r[c[0]], r);
+    var trs = rows.map((r) => {
+      var tds = cols.map((c) => {
+        if (c[0] !== "review" || !steps) return cell(c[0], r[c[0]], r);
+        var items = steps.map((st) => {
+          var s = r.review?.[st.id] || "pending";
           return h(
-            "td",
-            { class: "review" },
-            steps.map((st) => {
-              var s = r.review?.[st.id] || "pending";
-              var badge = h("span", { class: "is-" + s }, REVIEW_WORD[s] || s);
-              return h("div", null, st.label.en + ": ", badge);
-            }),
+            "div",
+            null,
+            st.label.en + ": ",
+            h("span", { class: "is-" + s }, REVIEW_WORD[s] || s),
           );
-        }),
-      ),
-    );
+        });
+        return h("td", { class: "review" }, items);
+      });
+      return h("tr", null, tds);
+    });
     return h("table", { class: "print-table" }, head(cols), h("tbody", null, trs));
   }
 
@@ -207,11 +227,16 @@
       var showOverview = !mt.node || doc.includeOverview === true;
       wide = wide || mt.wide || (showOverview && overviewCols.length >= WIDE_COLS);
       var title = day.label + (day.date ? " (" + day.date + ")" : "");
-      var note = h("span", { class: "note" }, day.rows.length + " booked");
+      var h2 = h(
+        "h2",
+        null,
+        h("span", null, title),
+        h("span", { class: "note" }, day.rows.length + " booked"),
+      );
       return h(
         "section",
         { class: "keep" },
-        h("h2", null, h("span", null, title), note),
+        h2,
         showOverview ? rowTable(overviewCols, day.rows, null) : null,
         mt.node,
       );
@@ -225,13 +250,13 @@
    * @return {!Element} Header element.
    */
   function heading(doc) {
-    var printed = new Date().toLocaleString("en-GB", {
+    var d = new Date();
+    var printed = d.toLocaleDateString("en-GB", {
       day: "numeric",
       month: "short",
       year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
     });
+    var time = d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
     var word = { team: "team", reservation: "booking" }[doc.kind] || "registration";
     var count = doc.items.length + " " + word + (doc.items.length === 1 ? "" : "s");
     var facts = FormMetadata.display(doc.form)
@@ -239,13 +264,13 @@
       .concat([doc.viewText || "", count])
       .filter(Boolean);
     var q = (doc.query || "").trim();
-    return h(
-      "header",
-      null,
+    var note = "Printed " + printed + ", " + time + (q ? ' · only rows with "' + q + '"' : "");
+    var kids = [
       h("h1", null, doc.form.title),
       h("p", { class: "facts" }, facts.join(" · ")),
-      h("p", { class: "note" }, "Printed " + printed + (q ? ' · only rows with "' + q + '"' : "")),
-    );
+      h("p", { class: "note" }, note),
+    ];
+    return h("header", null, kids);
   }
 
   /**
@@ -254,20 +279,15 @@
    * @return {!Element} Print sheet element ready to append to `document.body`.
    */
   function buildSheet(doc) {
-    var cols = pickPairs(
-      (doc.columns || []).map((c) => [c.id, c.label]),
-      doc.selectedColumns || null,
-    );
+    var pairs = (doc.columns || []).map((c) => [c.id, c.label]);
+    var cols = pickPairs(pairs, doc.selectedColumns || null);
     var built = !doc.items.length
       ? { node: h("p", null, "Nothing to print."), wide: false }
       : doc.kind === "team"
         ? teamTable(doc)
         : doc.kind === "reservation"
           ? bookingTables(doc)
-          : {
-              node: rowTable(cols, doc.items, doc.steps || null),
-              wide: cols.length >= WIDE_COLS,
-            };
+          : { node: rowTable(cols, doc.items, doc.steps || null), wide: cols.length >= WIDE_COLS };
     var cls = "print-sheet" + (built.wide ? " is-landscape" : "");
     return h("div", { class: cls }, heading(doc), built.node);
   }

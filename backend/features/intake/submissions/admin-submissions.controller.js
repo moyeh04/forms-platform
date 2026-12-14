@@ -18,6 +18,10 @@ var AdminSubmissionsController = (function () {
       submissions: loaded.rows,
       transfers: TransfersView.adminTransfers(form, loaded.rows),
     };
+    if (form.type === FormType.RESERVATION) {
+      out.today = Time.todayIso();
+      out.clockNow = Time.clockNow();
+    }
     if (loaded.parentForm) {
       out.unbooked = loaded.unbooked;
       out.parentForm = loaded.parentForm;

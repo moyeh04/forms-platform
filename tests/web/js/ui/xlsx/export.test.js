@@ -354,6 +354,44 @@ test("XLSX team list & flat sheets: merges team blocks and honors selectedColumn
   assert.equal(xml.includes("4230001"), false, "unselected Code omitted");
   assert.equal(xml.includes("0101"), false, "unselected Phone omitted");
 
+  // Unchecking 'link' suppresses Drive hyperlinks; selecting 'link' without 'title' adds Link col.
+  const noLinkFiles = parseZip(
+    App.exportXlsx.buildWorkbook({ ...teamDoc, selectedColumns: ["team", "name", "title"] }).bytes,
+  );
+  assert.equal(
+    noLinkFiles.get("xl/worksheets/_rels/sheet1.xml.rels"),
+    undefined,
+    "unchecking Link suppresses Drive hyperlinks in team .xlsx",
+  );
+  const linkOnlyFiles = parseZip(
+    App.exportXlsx.buildWorkbook({ ...teamDoc, selectedColumns: ["team", "name", "link"] }).bytes,
+  );
+  const linkOnlyXml = linkOnlyFiles.get("xl/worksheets/sheet1.xml");
+  assert.ok(
+    linkOnlyXml.includes(">Link<") && linkOnlyXml.includes(">Open<"),
+    "Link column emitted",
+  );
+  assert.ok(
+    linkOnlyFiles.get("xl/worksheets/_rels/sheet1.xml.rels")?.includes("folders/abc"),
+    "Link column preserves Drive hyperlink",
+  );
+
+  // Sheet name sanitizer handles case collisions, _10 truncation, quotes, and ctrl chars.
+  const longBase = "A".repeat(31);
+  const rawNames = [
+    "Sheet",
+    "sheet",
+    "SHEET",
+    "'Quoted'",
+    "Ctrl\x01Tab",
+    ...Array.from({ length: 11 }, () => longBase),
+  ];
+  const names = App.xlsxWriter.sheetNames(rawNames.map((name) => ({ name })));
+  assert.deepEqual(names.slice(0, 5), ["Sheet", "sheet_2", "SHEET_3", "Quoted", "CtrlTab"]);
+  assert.equal(new Set(names.map((n) => n.toLowerCase())).size, names.length);
+  assert.ok(names.every((n) => n.length <= 31 && !/^'|'$/.test(n)));
+  assert.ok(names[15].endsWith("_11") && names[15].length === 31);
+
   const regDoc = {
     form: { slug: "wa-groups", title: "WhatsApp Groups" },
     kind: "registration",

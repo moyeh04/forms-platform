@@ -25,6 +25,7 @@ var PrintColumns = (function () {
     phone: ["Phone", "m", "c"],
     email: ["Email", "w", ""],
     title: ["Project", "w", ""],
+    link: ["Link", "n", "mc"],
     project: ["Project", "w", "mc"],
     members: ["Teammates", "w", ""],
     marks: ["Marks", "m", "c"],

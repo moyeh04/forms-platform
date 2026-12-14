@@ -17,6 +17,7 @@
   var RELS_MIME = "application/vnd.openxmlformats-package.relationships+xml";
   var SHEET = {
     maxName: 31,
+    firstSuffix: 2,
     rowHt: 22,
     a4: 9,
     minW: 8,
@@ -170,23 +171,29 @@
   }
 
   /**
-   * Builds unique Excel-safe worksheet tab names (<= 31 chars, no illegal chars).
+   * Builds unique Excel-safe worksheet tab names (<= 31 chars, no illegal chars,
+   * no leading/trailing apostrophes, case-insensitive deduplication).
    * @param {!Array<!Object>} sheets Worksheet descriptors.
    * @return {!Array<string>} Sanitized unique tab names.
    */
   function sheetNames(sheets) {
     var used = Object.create(null);
     return sheets.map((s, idx) => {
-      var base = String(s.name || "Sheet" + (idx + 1))
+      var raw = XS.stripBadXml(s.name || "Sheet" + (idx + 1))
         .replace(BAD_SHEET_RE, "-")
         .trim()
-        .slice(0, SHEET.maxName);
-      var name = base || "Sheet" + (idx + 1);
-      if (used[name]) {
-        name = (base.slice(0, SHEET.maxName - 2) + "_" + (idx + 1)).slice(0, SHEET.maxName);
+        .replace(/^'+|'+$/g, "")
+        .trim();
+      var base = (raw || "Sheet" + (idx + 1)).slice(0, SHEET.maxName).replace(/'+$/g, "");
+      if (!base) base = "Sheet" + (idx + 1);
+      var cand = base;
+      var n = SHEET.firstSuffix;
+      while (used[cand.toLowerCase()]) {
+        var suffix = "_" + n++;
+        cand = base.slice(0, SHEET.maxName - suffix.length).replace(/'+$/g, "") + suffix;
       }
-      used[name] = true;
-      return name;
+      used[cand.toLowerCase()] = true;
+      return cand;
     });
   }
 
@@ -277,6 +284,7 @@
   App.xlsxWriter = {
     buildBytes,
     buildBlob,
+    sheetNames,
     colLetter: XS.colLetter,
     safeText: XS.safeText,
     xmlEsc: XS.xmlEsc,

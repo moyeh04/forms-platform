@@ -17,15 +17,23 @@ test("Print: exports day sheets, team list sheets, and builds shared A4 print sh
   assert.ok(pr.$("dialog[open]").textContent.includes("Create day sheet"));
   pr.click('[name="printDay"]');
   await settle(12);
+  assert.equal(pr.$$("dialog[open]").length, 1, "Create day sheet closes before Ready to print");
   assert.ok(pr.text().includes("Ready to print"));
   assert.ok(pr.$('.dialog a[href*="#gid="]'));
   assert.ok(pr.$('.dialog a[href*="format=xlsx"]'), "Ready to print shows Download Excel link");
 
   const teams = w.make("team_registration", "Projects");
+  const driveId = "a".repeat(33);
+  w.drive.folders.set(driveId, { name: "Ahmed_Bridge_CS" });
+  const driveUrl = "https://drive.google.com/drive/folders/" + driveId;
   submit(
     w,
     teams,
-    person({ title: "Bridge Monitor", members: [member("سارة خالد حسن علي", "4230002")] }),
+    person({
+      title: "Bridge Monitor",
+      link: driveUrl,
+      members: [member("سارة خالد حسن علي", "4230002")],
+    }),
   );
   const pt = await openAdmin(w, `#/f/${teams.slug}`);
   pt.click('[name="export-team-sheet"]');
@@ -40,13 +48,49 @@ test("Print: exports day sheets, team list sheets, and builds shared A4 print sh
   };
   pt.click('[name="print-page"]');
   assert.ok(pt.$("dialog.print-dialog[open]"), "Print / Export opens Unified Print Studio");
+  // Unchecking Link drops anchor; Link alone adds Link col; no Team keeps Project.
+  const linkBox = pt.$('dialog.print-dialog [name="print-col"][value="link"]');
+  linkBox.checked = false;
+  pt.fire(linkBox, "change");
   pt.click('[name="studio-print"]');
   assert.equal(printedTimes, 1);
   const sheet = pt.$(".print-sheet");
   assert.equal(sheet.querySelector("h1").textContent, "Projects");
   assert.ok(sheet.textContent.includes("Bridge Monitor") && sheet.textContent.includes("1 team"));
+  assert.equal(sheet.querySelector("a"), null, "unchecking Link omits Drive anchor");
   pt.win.dispatchEvent(new pt.win.Event("afterprint"));
   assert.equal(pt.$(".print-sheet"), null, "afterprint removes temporary sheet");
+
+  pt.click('[name="print-page"]');
+  const linkBox2 = pt.$('dialog.print-dialog [name="print-col"][value="link"]');
+  const titleBox = pt.$('dialog.print-dialog [name="print-col"][value="title"]');
+  linkBox2.checked = true;
+  pt.fire(linkBox2, "change");
+  titleBox.checked = false;
+  pt.fire(titleBox, "change");
+  pt.click('[name="studio-print"]');
+  const linkSheet = pt.$(".print-sheet");
+  assert.ok(
+    [...linkSheet.querySelectorAll("thead th")].some((th) => th.textContent === "Link"),
+    "checking Link without Project emits Link column",
+  );
+  assert.equal(linkSheet.querySelector("a")?.getAttribute("href"), driveUrl);
+  pt.win.dispatchEvent(new pt.win.Event("afterprint"));
+
+  pt.click('[name="print-page"]');
+  const teamBox = pt.$('dialog.print-dialog [name="print-col"][value="team"]');
+  const titleBox2 = pt.$('dialog.print-dialog [name="print-col"][value="title"]');
+  teamBox.checked = false;
+  pt.fire(teamBox, "change");
+  titleBox2.checked = true;
+  pt.fire(titleBox2, "change");
+  pt.click('[name="studio-print"]');
+  const noTeamSheet = pt.$(".print-sheet");
+  assert.ok(
+    [...noTeamSheet.querySelectorAll("thead th")].some((th) => th.textContent === "Project"),
+    "unchecking Team still renders Project column",
+  );
+  pt.win.dispatchEvent(new pt.win.Event("afterprint"));
 });
 
 test(
@@ -282,6 +326,15 @@ test(
       false,
       "booking overview unchecked by default",
     );
+    // Unchecking Print marks sheet hides Include booking schedule overview (Rule #1, not disabled).
+    const marksBox = dlg.querySelector('input[name="print-show-marks"]');
+    const overRow = dlg.querySelector('input[name="print-include-overview"]').closest("label");
+    marksBox.checked = false;
+    p.fire(marksBox, "change");
+    assert.equal(overRow.hidden, true, "overview checkbox hidden when marks sheet is unchecked");
+    marksBox.checked = true;
+    p.fire(marksBox, "change");
+    assert.equal(overRow.hidden, false);
     for (const box of dlg.querySelectorAll('input[name="print-col"]')) {
       if (box.checked) {
         box.checked = false;
@@ -366,6 +419,7 @@ test(
     p.click('[name="print-page"]');
     p.click('[name="studio-all-bookings"]');
     await settle(12);
+    assert.equal(p.$$("dialog[open]").length, 1, "Print Studio closes before Ready to print opens");
     assert.equal(lastPrintReq.action, "admin.print.reservations");
     assert.equal(lastPrintReq.dayId, "all");
     assert.equal(lastPrintReq.columns.includes("code"), false, "selected columns forwarded");

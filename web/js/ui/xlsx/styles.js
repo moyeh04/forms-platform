@@ -79,6 +79,10 @@
         addStyle({ bold: true, color: ink, fill: odd, align: "center" }),
         addStyle({ bold: true, color: ink, fill: even, align: "center" }),
       ],
+      rowLink: [
+        addStyle({ underline: true, color: PALETTE.linkInk, fill: odd, align: "left" }),
+        addStyle({ underline: true, color: PALETTE.linkInk, fill: even, align: "left" }),
+      ],
     };
   }
 

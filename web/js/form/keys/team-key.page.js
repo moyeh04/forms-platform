@@ -156,6 +156,14 @@
   }
 
   /**
+   * Focuses and selects the refused `#team-key` input so typing replaces it.
+   */
+  function focusTeamError() {
+    P.focusFirstError();
+    document.getElementById("team-key")?.select?.();
+  }
+
+  /**
    * Finds the team of the typed key.
    *
    * @return {!Promise<void>} Settles when the page is drawn.
@@ -165,7 +173,7 @@
       stopLockCountdown(true);
       S.teamError = t("errors.bad_key");
       P.render();
-      return P.focusFirstError();
+      return focusTeamError();
     }
     stopLockCountdown(true);
     S.busy = true;
@@ -185,7 +193,7 @@
       lockState.endMs = endMs;
       S.teamError = App.i18n.err(e) || e.message;
       P.render();
-      return P.focusFirstError();
+      return focusTeamError();
     }
     takeTeam(res);
   }

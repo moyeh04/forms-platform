@@ -204,7 +204,8 @@
 .mini .select {
   min-height: 36px;
   font-size: 0.95rem;
-  padding: 0 8px;
+  padding-block: 0;
+  padding-inline: 8px 28px;
   width: auto;
 }
 .day-head {

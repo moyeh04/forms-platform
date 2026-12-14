@@ -182,6 +182,8 @@
       }
     }
     p.all = subRes.submissions || [];
+    p.today = subRes.today || "";
+    p.clockNow = subRes.clockNow || "";
     p.unbooked = Array.isArray(subRes.unbooked) ? subRes.unbooked : null;
     p.parentForm = subRes.parentForm || null;
     p.transfers = subRes.transfers || [];
@@ -214,6 +216,8 @@
     if (!p?.content.isConnected || document.querySelector("dialog[open], details.more[open]")) {
       return;
     }
+    if (fresh.today) p.today = fresh.today;
+    if (fresh.clockNow) p.clockNow = fresh.clockNow;
     if (p.matchState?.note || p.matchState?.sel) return;
     if (p.matchBox.querySelector('[name="paste"]')?.value.trim()) return;
     if (R.responseSnap(fresh) !== p.snap) applyResponse(p, fresh);
@@ -230,6 +234,8 @@
     var p = {
       form,
       all: subRes.submissions || [],
+      today: subRes.today || "",
+      clockNow: subRes.clockNow || "",
       unbooked: Array.isArray(subRes.unbooked) ? subRes.unbooked : null,
       parentForm: subRes.parentForm || null,
       transfers: subRes.transfers || [],

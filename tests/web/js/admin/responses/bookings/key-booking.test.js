@@ -169,15 +169,77 @@ test(
     p.type('[name="search"]', "");
 
     const mailBefore = w.mail.length;
+    // Printing while on Not booked tab exports filtered unbooked teams instead of empty bookings.
+    p.win.print = () => {};
+    p.click('[name="print-menu-browser"]');
+    const unbookedSheet = p.$(".print-sheet");
+    assert.ok(
+      unbookedSheet && unbookedSheet.textContent.includes("Not booked"),
+      "Not booked tab prints Not booked sheet",
+    );
+    assert.ok(unbookedSheet.textContent.includes("Clinic Booking"));
+    p.win.dispatchEvent(new p.win.Event("afterprint"));
+
+    // Past days & past times are disabled with (Past) and skipped in Book slot.
+    const origNow = w.nowMs;
+    const origSlots = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots;
+    const daysWithPast = [
+      { label: "Past Day", date: "2027-09-02", times: ["12:30 - 12:50"] },
+      { label: "Today", date: "2027-09-04", times: ["09:00 - 09:20", "16:00 - 16:20"] },
+      ...origSlots.days,
+    ];
+    assert.equal(w.update({ slots: { days: daysWithPast, capacity: 1 } }).ok, true);
+    w.nowMs = Date.parse("2027-09-04T10:00:00Z"); // 13:00 Africa/Cairo on 2027-09-04.
+    const pPast = await openAdmin(w, `#/f/${w.form.slug}`);
+    pPast.click('[name="booking-view-unbooked"]');
+    pPast.click('[name="book-for-team"]');
+    await settle(2);
+    const dayOpts = [...pPast.$$('dialog[open] select[name="slot-day"] option')];
+    assert.equal(dayOpts[0].disabled, true, "past day is disabled");
+    assert.ok(dayOpts[0].textContent.includes("(Past)"));
+    assert.equal(pPast.$('dialog[open] select[name="slot-day"]').value, "today");
+    const timeOpts = [...pPast.$$('dialog[open] select[name="slot-time"] option')];
+    assert.equal(timeOpts[0].disabled, true, "past time slot on today is disabled");
+    assert.ok(timeOpts[0].textContent.includes("(Past)"));
+    assert.equal(pPast.$('dialog[open] select[name="slot-time"]').value, "16:00 - 16:20");
+    pPast.click("dialog[open] .dialog-close");
+    w.nowMs = origNow;
+    w.update({ slots: origSlots });
+
+    // Hides send-email checkbox when team has no email, and warns when emailed === false.
+    const noEmailTeam = {
+      ref: "TR-NOEMAIL",
+      number: 9,
+      name: "No Mail",
+      title: "Offline",
+      email: "",
+    };
+    p.win.App.admin.responses.bookForTeam(w.form, noEmailTeam, { all: [], reload() {} });
+    assert.equal(
+      p.$('dialog[open] [name="send-email"]'),
+      null,
+      "send-email checkbox hidden when team has no email",
+    );
+    p.click("dialog[open] .dialog-close");
+
     p.click('[name="book-for-team"]');
     await settle(2);
     assert.ok(p.$("dialog[open]"), "Book slot dialog opened");
+    const origMail = w.ctx.MailApp.sendEmail;
+    w.ctx.MailApp.sendEmail = () => {
+      throw new Error("quota");
+    };
     p.click('dialog[open] [name="send-email"]');
     p.click('dialog[open] [name="confirm-book"]');
     await settle(12);
+    w.ctx.MailApp.sendEmail = origMail;
+    assert.ok(
+      p.$(".toast")?.textContent.includes("confirmation email could not be sent"),
+      "toast notes when requested confirmation email failed",
+    );
     assert.equal(p.$('[name="booking-view-booked"]').textContent, "Booked (2)");
     assert.equal(p.$('[name="booking-view-unbooked"]').textContent, "Not booked (0)");
-    assert.equal(w.mail.length, mailBefore + 1, "confirmation email sent when checked");
+    assert.equal(w.mail.length, mailBefore, "no email recorded when MailApp threw");
 
     // Add a third slot so Move slot can move a booking in 2 clicks.
     const curForm = w.admin({ action: "admin.forms.get", id: w.form.id }).form;

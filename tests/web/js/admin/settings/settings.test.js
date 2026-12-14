@@ -654,8 +654,44 @@ test("Setup controls overview: syncs live switches, opens panels, and saves clea
   marksTileBtn.click();
   assert.equal(p.$('[data-panel="Marks"] .panel-body').hidden, false);
 
+  // Header Status dropdown updates the Setup Status tile live without losing unsaved edits.
+  const statusTile = [...p.$$(".control-tile")].find(
+    (t) => t.querySelector(".control-tile-name")?.textContent === "Status",
+  );
+  assert.equal(statusTile.querySelector(".badge").textContent, "Open");
+  const headStatus = p.$('.page-head select[name="status"]');
+  headStatus.value = "closed";
+  p.fire(headStatus, "change");
+  await settle(10);
+  assert.equal(
+    statusTile.querySelector(".badge").textContent,
+    "Closed",
+    "Status tile updates immediately when header dropdown saves",
+  );
+
+  // Move to category... updates category in place without wiping unsaved Setup edits.
+  p.type('[name="title"]', "Edited Defense");
+  assert.equal(p.$(".savebar").hidden, false);
+  p.click('.page-head [name="move-category"]');
+  await settle(2);
+  p.type('dialog[open] input[name="move-category-input"]', "Labs");
+  p.click('dialog[open] [name="save-category"]');
+  await settle(10);
+  assert.equal(p.$(".page-head .cat-label")?.textContent, "Labs", "header category updated live");
+  assert.equal(p.$('[name="title"]').value, "Edited Defense", "unsaved Setup title preserved");
+  assert.equal(p.$(".savebar").hidden, false, "savebar remains dirty for unsaved title");
+
   p.click('[name="save"]');
   await settle(12);
   const saved = w.admin({ action: "admin.forms.get", id: f.id }).form;
-  assert.deepEqual([saved.notifications.confirmEmail, saved.marks.enabled], [false, false]);
+  assert.deepEqual(
+    [
+      saved.title,
+      saved.category,
+      saved.status,
+      saved.notifications.confirmEmail,
+      saved.marks.enabled,
+    ],
+    ["Edited Defense", "Labs", "closed", false, false],
+  );
 });

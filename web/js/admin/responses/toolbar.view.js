@@ -150,7 +150,7 @@
       menuAction(details, "export-xlsx-menu", "Export Excel (.xlsx)", () =>
         App.printSheet?.exportExcel(() => R.buildPrintDoc(p)),
       ),
-      menuAction(details, "download-csv", "Download CSV", () => R.downloadCsv(form, p.filtered())),
+      menuAction(details, "download-csv", "Download CSV", () => R.downloadCurrentCsv(p)),
     ];
     var isTeamOrTask =
       form.type === FormType.TEAM_REGISTRATION || form.type === FormType.TASK_SUBMISSION;
@@ -159,7 +159,10 @@
         form.type === FormType.TASK_SUBMISSION ? "Download all tasks" : "Download all projects";
       items.push(
         menuAction(details, "download-all", dlText, () =>
-          App.printSheet?.withPrintChunk(() => A.downloadAll(form)),
+          App.printSheet?.withPrintChunk(
+            () => A.downloadAll(form),
+            "Could not start download. Try again.",
+          ),
         ),
       );
     }

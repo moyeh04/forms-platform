@@ -49,32 +49,28 @@
 
   /**
    * Draws the panel that deletes the form.
-   *
    * @param {!Object} f The form.
    * @return {!Element} The panel.
    */
   function dangerPanel(f) {
+    var btn = h(
+      "button",
+      {
+        type: "button",
+        class: "btn btn-danger",
+        name: "delete-form",
+        onclick: () => A.deleteForm(f, () => (window.location.hash = "#/")),
+      },
+      icon("trash", A.ICON_SIZE.LINE),
+      "Delete form",
+    );
     var panel = A.panel(
       "Delete this form",
       "The link stops working and the form leaves the dashboard. Its Google" +
         " Sheet moves to the Drive trash for 30 days. To stop new" +
         " registrations but keep everything, set the status to Closed or" +
         " Archived instead.",
-      h(
-        "button",
-        {
-          type: "button",
-          class: "btn btn-danger",
-          name: "delete-form",
-          onclick: function () {
-            A.deleteForm(f, function () {
-              window.location.hash = "#/";
-            });
-          },
-        },
-        icon("trash", A.ICON_SIZE.LINE),
-        "Delete form",
-      ),
+      btn,
     );
     panel.classList.add("danger-zone");
     return panel;
@@ -107,20 +103,16 @@
   function buildTabs(s) {
     var linked = !!(s.isReservation && s.f.keyBooking?.enabled);
     var [general, who] = [A.generalPanel(s), linked ? null : A.whoPanel(s)];
-    var keyBooking = s.isReservation ? A.keyBookingPanel(s) : null;
-    s.keyBookingPanel = keyBooking;
-    if (s.hasSize) s.size = A.teamSizePanels(s);
-    var size = s.size || {};
+    s.keyBookingPanel = s.isReservation ? A.keyBookingPanel(s) : null;
+    var size = (s.size = s.hasSize ? A.teamSizePanels(s) : null) || {};
     var [editKey, limits, emails] = [A.editKeyPanel(s), A.limitsPanel(s), A.emailsPanel(s)];
     s.editKeyPanel = editKey;
     s.questionsPanel = linked ? null : A.questionsPanel(s);
     if (s.isReservation) reservationPanels(s, linked);
-    var [review, progress] = [
-      A.reviewPanel(s),
-      s.f.type === FormType.TEAM_REGISTRATION ? A.progressPanel(s) : null,
-    ];
+    var review = A.reviewPanel(s);
+    var progress = s.f.type === FormType.TEAM_REGISTRATION ? A.progressPanel(s) : null;
     s.marksPanel = s.isReservation ? A.marksPanel(s) : null;
-    var overview = A.controlsOverview(s, {
+    var ov = A.controlsOverview(s, {
       general,
       editKey,
       emails,
@@ -129,26 +121,25 @@
       alerts: size.alertsPanel,
       marks: s.marksPanel,
     });
-    var setup = [A.linkedBanner(s), overview, general, who, editKey, emails, limits];
+    s.refreshControls = ov.refresh;
+    var setup = [A.linkedBanner(s), ov, general, who, editKey, emails, limits];
     setup.push(size.alertsPanel, review, progress, s.marksPanel, dangerPanel(s.f));
-    return [
-      linked
-        ? null
-        : {
-            id: "questions",
-            label: "Questions",
-            panels: [s.questionsPanel, size.sizePanel, s.teammates?.panel],
-          },
-      s.timetablePanel
-        ? {
-            id: "timetable",
-            label: "Timetable",
-            panels: [A.linkedBanner(s), s.timetablePanel, keyBooking],
-            alert: noDays.bind(null, s.f),
-          }
-        : null,
-      { id: "settings", label: "Setup", panels: setup },
-    ].filter(Boolean);
+    var qTab = linked
+      ? null
+      : {
+          id: "questions",
+          label: "Questions",
+          panels: [s.questionsPanel, size.sizePanel, s.teammates?.panel],
+        };
+    var tTab = s.timetablePanel
+      ? {
+          id: "timetable",
+          label: "Timetable",
+          panels: [A.linkedBanner(s), s.timetablePanel, s.keyBookingPanel],
+          alert: noDays.bind(null, s.f),
+        }
+      : null;
+    return [qTab, tTab, { id: "settings", label: "Setup", panels: setup }].filter(Boolean);
   }
 
   /**
@@ -252,12 +243,24 @@
     s.discard = discardEdits.bind(null, mount, s);
     ui.clear(mount);
     var host = h("div");
-    host.appendChild(A.formHead(s.f));
     s.tabs = buildTabs(s);
     placePanels(s);
     s.tabBar = h("div");
     s.show = showTab.bind(null, s);
     var bar = A.saveBar(s);
+    var head = A.formHead(s.f, {
+      onStatusSaved: (f) => (
+        (s.f.status = f.status),
+        (s.f.updatedAt = f.updatedAt),
+        s.refreshControls?.()
+      ),
+      onCategorySaved: (f) => (
+        A.applyHeaderCategory(s, f, host),
+        s.refreshControls?.(),
+        bar.refresh()
+      ),
+    });
+    host.appendChild(head);
     host.addEventListener("input", bar.schedule);
     host.addEventListener("change", bar.refresh);
     host.addEventListener("click", bar.refresh);

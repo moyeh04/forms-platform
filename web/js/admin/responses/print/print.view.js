@@ -23,6 +23,18 @@
     ["link", "Link"],
   ];
 
+  /** Unbooked parent teams selectable print columns. */
+  var UNBOOKED_COLS = [
+    ["team", "Team"],
+    ["name", "Name"],
+    ["code", "Code"],
+    ["section", "Section"],
+    ["phone", "Phone"],
+    ["email", "Email"],
+    ["title", "Project"],
+    ["link", "Link"],
+  ];
+
   /**
    * Builds `{id, label}` column descriptors from `[id, label]` pairs.
    * @param {!Array<!Array<string>>} pairs Column `[id, label]` pairs.
@@ -119,12 +131,68 @@
   }
 
   /**
+   * Says whether the mounted Responses page is showing the Not booked tab.
+   * @param {!Object} p Responses page state.
+   * @return {boolean} True when viewing unbooked parent teams.
+   */
+  function isUnbookedTab(p) {
+    return !!(p?.parentForm && p.state?.bookingTab === "unbooked");
+  }
+
+  /**
+   * Maps filtered unbooked parent teams into a shared `kind: "team"` document.
+   * @param {!Object} p Responses page state.
+   * @return {!Object} Unbooked print document.
+   */
+  function unbookedPrintDoc(p) {
+    var shown = R.filterUnbooked(p.unbooked || [], p.state.q);
+    var items = shown.map((t) => {
+      var list = (t.members || []).length
+        ? t.members.map((m) => ({
+            name: m.name || "",
+            code: m.code || "",
+            section: m.section || t.section || "",
+            phone: m.phone || (m.leader ? t.phone : "") || "",
+            email: m.leader ? t.email || "" : "",
+            leader: !!m.leader,
+          }))
+        : [
+            {
+              name: t.name || "",
+              code: t.code || "",
+              section: t.section || "",
+              phone: t.phone || "",
+              email: t.email || "",
+              leader: true,
+            },
+          ];
+      return {
+        number: t.number || 0,
+        ref: t.ref || "",
+        title: t.title || "",
+        link: t.link || "",
+        members: list,
+      };
+    });
+    var doc = {
+      form: p.form,
+      kind: "team",
+      viewText: "Not booked",
+      query: p.state.q.trim(),
+      columns: colList(UNBOOKED_COLS),
+      items,
+    };
+    return App.printSheet ? App.printSheet.applyPrefs(doc, "admin_unbooked") : doc;
+  }
+
+  /**
    * Builds a shared print-sheet document from the mounted Responses page `p`.
    * @param {!Object} p Responses page state.
    * @return {?Object} Print document, or null when Responses is unmounted.
    */
   function buildAdminDoc(p) {
     if (!p?.content?.isConnected) return null;
+    if (isUnbookedTab(p)) return unbookedPrintDoc(p);
     var form = p.form;
     var rows = p.filtered();
     var viewText = p.state.status === "all" ? "" : A.SUB_LABEL[p.state.status] || p.state.status;
@@ -156,6 +224,18 @@
   R.buildPrintDoc = buildAdminDoc;
 
   /**
+   * Downloads CSV for the currently active Responses tab (booked or unbooked).
+   * @param {!Object} p Responses page state.
+   */
+  R.downloadCurrentCsv = function (p) {
+    if (isUnbookedTab(p)) {
+      R.downloadUnbookedCsv(p.form, R.filterUnbooked(p.unbooked || [], p.state.q));
+      return;
+    }
+    R.downloadCsv(p.form, p.filtered());
+  };
+
+  /**
    * Builds Admin Google Sheet export callbacks for the Unified Print Studio.
    * @param {!Object} form Active form.
    * @return {?Object} Sheets descriptor, or null when form has no sheet tabs.
@@ -167,23 +247,27 @@
     if (form.type === FormType.RESERVATION && days.length) {
       Object.assign(sheets, {
         days,
-        allBookings: (columns) =>
-          R.runPrintAction("admin.print.reservations", form, {
-            dayId: "all",
-            includeEmpty: false,
-            columns,
-          }),
-        daySheet: (o) => R.runPrintAction("admin.print.reservations", form, o),
+        allBookings: (columns, beforeShow) =>
+          R.runPrintAction(
+            "admin.print.reservations",
+            form,
+            { dayId: "all", includeEmpty: false, columns },
+            beforeShow,
+          ),
+        daySheet: (o, beforeShow) =>
+          R.runPrintAction("admin.print.reservations", form, o, beforeShow),
       });
     }
     if (Rules.marksOn(form)) {
       Object.assign(sheets, {
-        marks: (columns) => R.runPrintAction("admin.print.marks", form, { columns }),
+        marks: (columns, beforeShow) =>
+          R.runPrintAction("admin.print.marks", form, { columns }, beforeShow),
       });
     }
     if (isTeam) {
       Object.assign(sheets, {
-        teamList: (columns) => R.runPrintAction("admin.print.teamList", form, { columns }),
+        teamList: (columns, beforeShow) =>
+          R.runPrintAction("admin.print.teamList", form, { columns }, beforeShow),
       });
     }
     return Object.keys(sheets).length ? sheets : null;
@@ -194,11 +278,12 @@
    * @param {!Object} p Responses page state.
    */
   R.openPrintStudio = function (p) {
+    var unbooked = isUnbookedTab(p);
     App.printSheet?.openDialog({
-      role: "admin",
+      role: unbooked ? "admin_unbooked" : "admin",
       getDoc: () => buildAdminDoc(p),
-      onCsv: () => R.downloadCsv(p.form, p.filtered()),
-      adminSheets: adminSheetsFor(p.form),
+      onCsv: () => R.downloadCurrentCsv(p),
+      adminSheets: unbooked ? null : adminSheetsFor(p.form),
       busy: A.busy,
     });
   };

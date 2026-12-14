@@ -30,24 +30,23 @@
   }
 
   /**
-   * Counts remaining open seats across all times of a day.
+   * Counts remaining open non-past seats across all times of a day.
    * @param {!Object} day Timetable day descriptor.
-   * @param {!Object<string, number>} taken Taken counts by slot key.
-   * @param {number} cap Maximum bookings per slot.
+   * @param {!Object} ctx Picker context (`taken`, `cap`, `now`).
    * @return {number} Total open places on `day`.
    */
-  function dayOpenCount(day, taken, cap) {
-    return (day.times || []).reduce(
-      (sum, tm) => sum + Math.max(0, cap - (taken[Rules.slotKey(day.id, tm)] || 0)),
-      0,
-    );
+  function dayOpenCount(day, ctx) {
+    return (day.times || []).reduce((sum, tm) => {
+      if (ctx.now && Rules.isPastSlot(day, tm, ctx.now)) return sum;
+      return sum + Math.max(0, ctx.cap - (ctx.taken[Rules.slotKey(day.id, tm)] || 0));
+    }, 0);
   }
 
   /**
-   * Formats one time option with its range and open/taken availability.
+   * Formats one time option with its range and past/open/taken availability.
    * @param {!Object} day Timetable day descriptor.
    * @param {string} tm Canonical 24h time string.
-   * @param {{taken: !Object<string, number>, cap: number, currentKey: string}} ctx Context.
+   * @param {!Object} ctx Context (`taken`, `cap`, `currentKey`, `now`).
    * @return {{value: string, label: string, disabled: boolean}} Option metadata.
    */
   function timeOption(day, tm, ctx) {
@@ -55,8 +54,10 @@
     var used = ctx.taken[key] || 0;
     var open = Math.max(0, ctx.cap - used);
     var range = Rules.formatSlotLabel(day, tm);
-    if (key === ctx.currentKey) {
+    if (key === ctx.currentKey)
       return { value: tm, label: range + " (current slot)", disabled: true };
+    if (ctx.now && Rules.isPastSlot(day, tm, ctx.now)) {
+      return { value: tm, label: range + " (Past)", disabled: true };
     }
     var status =
       open > 0 ? open + " of " + ctx.cap + " open" : "Full (" + used + "/" + ctx.cap + ")";
@@ -75,15 +76,10 @@
     var list = day ? (day.times || []).map((tm) => timeOption(day, tm, ctx)) : [];
     var firstOpen = list.find((it) => !it.disabled);
     state.time = firstOpen ? firstOpen.value : "";
-    list.forEach((it) =>
-      timeSel.appendChild(
-        h(
-          "option",
-          { value: it.value, disabled: it.disabled, selected: it.value === state.time },
-          it.label,
-        ),
-      ),
-    );
+    list.forEach((it) => {
+      var attrs = { value: it.value, disabled: it.disabled, selected: it.value === state.time };
+      timeSel.appendChild(h("option", attrs, it.label));
+    });
     if (!firstOpen) {
       timeSel.prepend(
         h("option", { value: "", selected: true, disabled: true }, "No open slots on this day"),
@@ -95,59 +91,57 @@
    * Builds Day and Time `<select>` controls reflecting live slot availability.
    * @param {!Object} form Reservation form.
    * @param {!Array<!Object>} rows Current bookings on the form.
-   * @param {{excludeId: (string|undefined), currentSlot: (?Object|undefined),
-   *     onChange: (function()|undefined)}=} opts Picker options.
+   * @param {!Object=} opts Picker options (`excludeId`, `currentSlot`, `today`,
+   *     `clockNow`, `onChange`).
    * @return {{node: !Element, value: function(): ?{day: string, time: string}}} Picker handle.
    */
   function slotPicker(form, rows, opts) {
     var o = opts || {};
     var days = form.slots?.days || [];
     var cap = Math.max(1, parseInt(form.slots?.capacity, 10) || 1);
-    var taken = takenMap(rows, o.excludeId);
     var cur = o.currentSlot;
     var ctx = {
-      taken: taken,
-      cap: cap,
+      taken: takenMap(rows, o.excludeId),
+      cap,
       currentKey: cur?.day && cur?.time ? Rules.slotKey(cur.day, cur.time) : "",
+      now: o.today ? { date: o.today, time: o.clockNow || "00:00" } : null,
     };
     var firstDay =
-      days.find((d) => (d.times || []).some((tm) => !timeOption(d, tm, ctx).disabled)) || days[0];
+      days.find(
+        (d) =>
+          !(ctx.now && Rules.isPastDay(d, ctx.now)) &&
+          (d.times || []).some((tm) => !timeOption(d, tm, ctx).disabled),
+      ) || days[0];
     var state = { day: firstDay ? firstDay.id : "", time: "" };
-    var daySel = h("select", { class: "select", name: "slot-day" });
-    var timeSel = h("select", { class: "select", name: "slot-time" });
+    var [daySel, timeSel] = [
+      h("select", { class: "select", name: "slot-day" }),
+      h("select", { class: "select", name: "slot-time" }),
+    ];
     days.forEach((d) => {
-      var open = dayOpenCount(d, taken, cap);
-      var suffix = open > 0 ? " — " + open + " open" : " (Full)";
+      var past = !!(ctx.now && Rules.isPastDay(d, ctx.now));
+      var open = past ? 0 : dayOpenCount(d, ctx);
+      var suffix = past ? " (Past)" : open > 0 ? " — " + open + " open" : " (Full)";
       var text = d.label + (d.date ? " (" + d.date + ")" : "") + suffix;
-      daySel.appendChild(h("option", { value: d.id, selected: d.id === state.day }, text));
+      var attrs = { value: d.id, disabled: past, selected: d.id === state.day };
+      daySel.appendChild(h("option", attrs, text));
     });
-
-    /** Refreshes the time options for the currently selected day. */
+    /** Refreshes time options for the selected day. */
     function syncTimes() {
       paintTimes(timeSel, days.find((d) => d.id === state.day) || null, ctx, state);
       o.onChange?.();
     }
-
     /**
-     * Reads the selected `{day, time}` slot, or null when none is open.
-     * @return {?{day: string, time: string}} Selected slot or null.
+     * Reads the selected slot.
+     * @return {?{day: string, time: string}} Slot or null.
      */
     function getValue() {
       return state.day && state.time ? { day: state.day, time: state.time } : null;
     }
-
     daySel.addEventListener("change", () => ((state.day = daySel.value), syncTimes()));
     timeSel.addEventListener("change", () => ((state.time = timeSel.value), o.onChange?.()));
     syncTimes();
-    return {
-      node: h(
-        "div",
-        { class: "slot-pick-fields" },
-        A.field("Day", daySel),
-        A.field("Time slot", timeSel),
-      ),
-      value: getValue,
-    };
+    var kids = [A.field("Day", daySel), A.field("Time slot", timeSel)];
+    return { node: h("div", { class: "slot-pick-fields" }, kids), value: getValue };
   }
 
   /**
@@ -183,10 +177,10 @@
   function openSlotModal(title, body, cta, onConfirm) {
     var dlg = null;
     /**
-     * Runs the primary dialog callback against the mounted modal handle.
+     * Runs the primary confirm handler against the mounted modal.
      * @return {!Promise<boolean|undefined>} False to keep modal open.
      */
-    async function run() {
+    function run() {
       return onConfirm(dlg);
     }
     dlg = A.modal(
@@ -218,10 +212,16 @@
     }
     var sendEmail = false;
     var dlg = null;
-    var picker = slotPicker(form, page.all, { onChange: () => dlg?.setError("") });
-    var check = A.check("Send confirmation email to team leader", false, (v) => (sendEmail = v), {
-      name: "send-email",
+    var picker = slotPicker(form, page.all, {
+      today: page?.today,
+      clockNow: page?.clockNow,
+      onChange: () => dlg?.setError(""),
     });
+    var check = String(team.email || "").trim()
+      ? A.check("Send confirmation email to team leader", false, (v) => (sendEmail = v), {
+          name: "send-email",
+        })
+      : null;
     dlg = openSlotModal(
       "Book slot",
       h("div", null, summary, picker.node, check),
@@ -233,9 +233,11 @@
           slug: form.slug,
           parentRef: team.ref,
           slot: pick,
-          sendEmail: sendEmail,
+          sendEmail,
         });
-        toast("Booked " + res.ref, "ok");
+        var emailNote =
+          sendEmail && res.emailed === false ? " (confirmation email could not be sent)" : "";
+        toast("Booked " + res.ref + emailNote, "ok");
         if (page?.onBooked) page.onBooked(res.submission, team.ref);
         else page?.reload?.();
       },
@@ -255,7 +257,9 @@
     var dlg = null;
     var picker = slotPicker(form, rows, {
       excludeId: s.id,
-      currentSlot: currentSlot,
+      currentSlot,
+      today: typeof page === "object" ? page?.today : "",
+      clockNow: typeof page === "object" ? page?.clockNow : "",
       onChange: () => dlg?.setError(""),
     });
     var summary = teamSummary({

@@ -113,8 +113,7 @@
         onChange();
       },
     );
-    var overInp = overview.querySelector("input");
-    overInp.disabled = !state.showMarks;
+    overview.hidden = !state.showMarks;
     var marks = checkBox(
       {
         name: "print-show-marks",
@@ -124,7 +123,7 @@
       },
       (on) => {
         state.showMarks = on;
-        overInp.disabled = !on;
+        overview.hidden = !on;
         onChange();
       },
     );
@@ -169,8 +168,8 @@
       },
     );
     var go = button("btn btn-quiet sm", "studio-day-sheet", "Day sheet", (e) =>
-      runBusy(e.currentTarget, () =>
-        sheets.daySheet({ dayId, includeEmpty, columns: selectedCols() }),
+      runBusy(e.currentTarget, (beforeShow) =>
+        sheets.daySheet({ dayId, includeEmpty, columns: selectedCols() }, beforeShow),
       ),
     );
     return h("div", { class: "print-day-row" }, daySel, emptyChk, go);
@@ -193,7 +192,7 @@
       .filter((s) => !!sheets[s[0]])
       .map((s) =>
         button("btn btn-quiet sm", s[1], s[2], (e) =>
-          runBusy(e.currentTarget, () => sheets[s[0]](selectedCols())),
+          runBusy(e.currentTarget, (beforeShow) => sheets[s[0]](selectedCols(), beforeShow)),
         ),
       );
     var help = "Builds a styled tab in the form's Google Sheet with PDF and Excel download links.";
