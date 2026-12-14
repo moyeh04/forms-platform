@@ -95,6 +95,7 @@
     var patch = {
       title: f.title,
       slug: f.slug,
+      category: FormMetadata.category(f.category),
       opensAt: f.opensAt || "",
       closesAt: f.closesAt || "",
       lang: f.lang,
@@ -122,8 +123,10 @@
    *     page can be saved.
    */
   A.settingsProblem = function (s) {
-    var text = A.questions.problem(s.f);
-    if (text) return { panel: s.questionsPanel, text: text };
+    if (s.questionsPanel) {
+      var text = A.questions.problem(s.f);
+      if (text) return { panel: s.questionsPanel, text: text };
+    }
     var checks = [];
     if (s.size) {
       checks.push(
@@ -145,5 +148,37 @@
       return !!reason;
     });
     return stop;
+  };
+
+  /**
+   * Syncs a category saved via the header More menu into Setup state, inputs,
+   * saved baseline, and header badge without discarding unrelated unsaved edits.
+   *
+   * @param {!Object} s Active settings state.
+   * @param {!Object} savedForm Saved form returned by `admin.forms.update`.
+   * @param {!Element} host Mounted settings container holding `.page-head`.
+   */
+  A.applyHeaderCategory = function (s, savedForm, host) {
+    var cat = FormMetadata.category(savedForm.category);
+    s.f.category = cat;
+    s.f.updatedAt = savedForm.updatedAt;
+    if (s.saved) {
+      var base = JSON.parse(s.saved);
+      base.category = cat;
+      s.saved = JSON.stringify(base);
+    }
+    if (s.savedSnapshot) {
+      var snap = JSON.parse(s.savedSnapshot);
+      snap.form.category = cat;
+      snap.form.updatedAt = savedForm.updatedAt;
+      s.savedSnapshot = JSON.stringify(snap);
+    }
+    var inp = host.querySelector('input[name="category"]');
+    if (inp) inp.value = cat;
+    var row = host.querySelector(".page-head-row");
+    var lbl = row?.querySelector(".cat-label");
+    if (cat && lbl) lbl.textContent = cat;
+    else if (cat && row) row.appendChild(App.ui.h("span", { class: "cat-label" }, cat));
+    else if (!cat && lbl) lbl.remove();
   };
 })(window.App);

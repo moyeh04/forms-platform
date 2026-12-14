@@ -25,5 +25,16 @@ var KeyBookingController = (function () {
     return KeyBookingSeries.createNext(FormsService.requireForm(req.source), req.title);
   }
 
-  return { bookingTeam, next };
+  /**
+   * Answers the `admin.bookings.bookForTeam` action.
+   *
+   * @param {!Object} req The request body.
+   * @return {*} The answer, sent back as JSON.
+   */
+  function bookForTeam(req) {
+    var form = FormsService.requireForm(String(req.slug || req.id || ""));
+    return KeyBookingAdmin.bookForTeam(form, req);
+  }
+
+  return { bookingTeam, next, bookForTeam };
 })();

@@ -1,6 +1,7 @@
 /** What the public may read of a form, with its list options filled in. */
 
 var FormsPublic = (function () {
+  var [FM, J, T] = [FormMetadata, Json, Time];
   /** Injected collaborators wired from the composition root (`routes.js`). */
   var hooks_ = { slotAvailability: null };
 
@@ -64,7 +65,7 @@ var FormsPublic = (function () {
    * @return {!Array<string>} The values; empty means every value.
    */
   function allowedValues_(form, list) {
-    var m = form?.rules?.[list];
+    var m = form && form.rules && form.rules[list];
     return Array.isArray(m) ? m.map(String).filter(Boolean) : [];
   }
 
@@ -141,12 +142,12 @@ var FormsPublic = (function () {
    * @return {!Object} The form for the page.
    */
   function publicForm(form) {
-    var full = resolveOptions_(Json.clone(form), ListsRepository.readLists());
+    var full = resolveOptions_(J.clone(form), ListsRepository.readLists());
     var out = {};
-    PUBLIC_KEYS_.forEach(function (k) {
+    PUBLIC_KEYS_.forEach((k) => {
       if (full[k] !== undefined) out[k] = full[k];
     });
-    Object.assign(out, FormMetadata.public(full));
+    Object.assign(out, FM.public(full));
     out.editKey = {
       enabled: !!full.editKey.enabled,
       days: full.editKey.days,
@@ -156,12 +157,9 @@ var FormsPublic = (function () {
     out.rules = publicRules_(full);
     var source = FormsBooking.keyBookingSource(form);
     if (source) out.keyBooking = { title: source.title };
-    var folderName = full.rules?.folderName;
-    if (folderName?.enabled) {
-      out.rules.folderName = {
-        enabled: true,
-        subject: String(folderName.subject || ""),
-      };
+    var folderName = full.rules && full.rules.folderName;
+    if (folderName && folderName.enabled) {
+      out.rules.folderName = { enabled: true, subject: String(folderName.subject || "") };
     }
     return out;
   }
@@ -181,7 +179,7 @@ var FormsPublic = (function () {
       icon: form.icon,
       messages: form.messages,
     };
-    return Object.assign(draft, FormMetadata.public(form));
+    return Object.assign(draft, FM.public(form));
   }
 
   /**
@@ -197,15 +195,11 @@ var FormsPublic = (function () {
     if (CLOSED_STATES_.indexOf(state) !== -1) {
       return { state: state, form: closedForm_(form) };
     }
-    var out = {
-      state: state,
-      form: publicForm(form),
-      serverTime: Time.nowIso(),
-    };
+    var out = { state: state, form: publicForm(form), serverTime: T.nowIso() };
     if (form.type === FormType.RESERVATION) {
       out.taken = requireHook_("slotAvailability")(form);
-      out.today = Time.todayIso();
-      out.clockNow = Time.clockNow();
+      out.today = T.todayIso();
+      out.clockNow = T.clockNow();
     }
     return out;
   }
@@ -218,7 +212,7 @@ var FormsPublic = (function () {
    * @return {!Object} A copy with its options filled in.
    */
   function validationForm(form) {
-    return resolveOptions_(Json.clone(form), ListsRepository.readLists());
+    return resolveOptions_(J.clone(form), ListsRepository.readLists());
   }
 
   return {

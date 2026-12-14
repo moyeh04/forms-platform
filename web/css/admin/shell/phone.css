@@ -1,0 +1,110 @@
+/*
+ * Phones: a team member is a name line and labelled lines under it, all
+ * starting at the same edge.
+ */
+@media (max-width: 600px) {
+  .team-card .scroll-x {
+    overflow: visible;
+  }
+  .team-card .mini {
+    min-width: 0;
+    table-layout: auto;
+  }
+  .team-card .mini,
+  .team-card .mini tbody {
+    display: block;
+  }
+  .team-card .mini thead {
+    display: none;
+  }
+  .team-card .mini tr {
+    display: grid;
+    grid-template-columns: 1.6rem minmax(0, 1fr) minmax(0, 1fr);
+    gap: 3px 8px;
+    padding: 10px 14px;
+    border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent);
+  }
+  .team-card .mini tbody tr:nth-child(even) {
+    background: color-mix(in srgb, var(--ink) 3%, transparent);
+  }
+  .team-card .mini tr.leader {
+    background: color-mix(in srgb, var(--band) 10%, transparent);
+  }
+  .team-card .mini td {
+    padding: 0;
+    border: 0;
+    min-width: 0;
+  }
+  .team-card .mini td.num {
+    grid-column: 1;
+    grid-row: 1 / span 3;
+    width: auto;
+    padding-top: 3px;
+  }
+  .team-card .mini td.nm {
+    grid-column: 2 / 4;
+  }
+  .team-card .mini td[data-label] {
+    grid-column: 2;
+    display: flex;
+    flex-direction: column;
+    font-size: 0.95rem;
+  }
+  .team-card .mini td[data-label] + td[data-label]:not(.tel) {
+    grid-column: 3;
+  }
+  .team-card .mini td[data-label]::before {
+    content: attr(data-label);
+    color: var(--mute);
+    font-family: var(--font-body);
+    font-size: 0.68rem;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+  }
+  .team-card .mini td.tel[data-label] {
+    grid-column: 2 / 4;
+    flex-direction: row;
+    align-items: baseline;
+    gap: 10px;
+    margin-top: 2px;
+  }
+  .team-card .mini td.tel a {
+    display: inline-flex;
+    align-items: center;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 1.5px solid var(--line);
+    border-radius: var(--radius-pill);
+    color: var(--ink);
+  }
+  .block-head {
+    padding: 10px 14px;
+  }
+  .block-meta {
+    white-space: normal;
+  }
+  .admin-bar {
+    gap: 8px 10px;
+    padding: 8px 0 12px;
+    margin-bottom: 14px;
+  }
+  .admin-bar h1 {
+    flex: 1 1 auto;
+    font-size: 1.3rem;
+  }
+  .admin-bar .btn-text {
+    display: none;
+  }
+  .page-head-main {
+    flex: 1 1 180px;
+  }
+  .page-head-tools {
+    width: 100%;
+    margin-inline-start: 0;
+  }
+  .admin-bar .page-head-tools {
+    width: auto;
+    margin-inline-start: auto;
+  }
+}

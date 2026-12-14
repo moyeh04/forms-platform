@@ -67,3 +67,34 @@ test("Structure check: passes a valid tree and reports each broken rule at its p
     "web/js/utils.js:0 structure/pages",
   ]);
 });
+
+test("Structure check: enforces folder-size and prefix-group limits", (t) => {
+  const cfg = {
+    structure: {
+      ...CONFIG.structure,
+      folderSize: { max: 3, include: ["web/js/"] },
+      prefixGroups: { min: 3, include: ["web/js/"] },
+    },
+  };
+  const pile = repo(t, {
+    "web/index.html": [
+      '<script src="js/sub/card.js"></script>',
+      '<script src="js/sub/card-head.js"></script>',
+      '<script src="js/sub/card-foot.js"></script>',
+      '<script src="js/sub/extra.js"></script>',
+    ].join("\n"),
+    "web/js/sub/card.js": "",
+    "web/js/sub/card-head.js": "",
+    "web/js/sub/card-foot.js": "",
+    "web/js/sub/extra.js": "",
+    "docs/FILES.md": "`card.js` `card-head.js` `card-foot.js` `extra.js`",
+  });
+  const hits = structure
+    .check(pile.root, pile.files, cfg)
+    .map((f) => `${f.file}:${f.line} ${f.rule}`)
+    .toSorted();
+  assert.deepEqual(hits, [
+    "web/js/sub/:0 structure/folder-size",
+    "web/js/sub/:0 structure/prefix-group",
+  ]);
+});

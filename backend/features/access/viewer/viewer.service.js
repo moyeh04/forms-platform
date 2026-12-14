@@ -7,7 +7,7 @@ var ViewerService = (function () {
   var UNKNOWN_DAY_ = 999;
   /** The sort weight of one day, larger than the number of times a day has. */
   var DAY_WEIGHT_ = 1000;
-  var R = Rules;
+  var [R, AE] = [Rules, ApiError];
 
   /**
    * Says whether `client` is allowed to read live data of `form`.
@@ -43,7 +43,7 @@ var ViewerService = (function () {
   function requireClientForm_(client, slug) {
     var form = FormsService.requireForm(String(slug || ""));
     if (!clientCanSee_(client, form)) {
-      ApiError.fail("forbidden", "You do not have access to this form.");
+      AE.fail("forbidden", "You do not have access to this form.");
     }
     return form;
   }
@@ -73,7 +73,7 @@ var ViewerService = (function () {
     if (!source) return hidden;
     var allow = canReadParent !== undefined ? !!canReadParent : clientCanSee_(client, source);
     if (allow) return hidden;
-    ["name", "code", "members"].forEach((k) => {
+    ["name", "code", "members", "section", "level", "phone", "email"].forEach((k) => {
       if (!fieldEnabled_(form, k) && hidden.indexOf(k) === -1) hidden.push(k);
     });
     return hidden;
@@ -205,7 +205,9 @@ var ViewerService = (function () {
           members: R.membersOf(form, r.data),
         };
         var alert = client.showSizeAlerts ? R.sizeAlertOf(alerts, g.members.length) : "";
+        var accepted = client.showSizeAlerts ? R.readSizeAccepted(r.data) : null;
         if (alert) g.alert = alert;
+        if (accepted) g.sizeAccepted = accepted;
         if (seesProgress_(form, client)) g.progress = R.linkProgress(form, r.progress);
         if (hidden.indexOf("title") !== -1) delete g.title;
         if (hidden.indexOf("link") !== -1) delete g.link;
@@ -268,29 +270,10 @@ var ViewerService = (function () {
       );
   }
 
-  /**
-   * Sets the status of one review step of a submission and notifies views.
-   * @param {!Object} form The form.
-   * @param {string} submissionId The id of the submission.
-   * @param {string} stepId The review step.
-   * @param {string} status Its new status.
-   * @throws {ApiError} `submission_not_found`.
-   */
-  function reviewSubmission_(form, submissionId, stepId, status) {
-    Lock.withLock(() => {
-      var r = ResponsesRepository.readResponses(form).find((x) => x.id === submissionId);
-      if (!r) ApiError.fail("submission_not_found", "That submission does not exist.");
-      ResponsesReview.setReviewStep(form, r, stepId, status);
-      ResponsesRepository.saveResponse(form, r);
-    });
-    ResponsesNotify.afterChange(form);
-  }
-
   return {
     viewerForms: viewerForms_,
     requireClientForm: requireClientForm_,
     effectiveMarkHidden: effectiveMarkHidden_,
-    reviewSubmission: reviewSubmission_,
     reservationRows: reservationRows_,
     teamGroups: teamGroups_,
     progressOf: progressOf_,

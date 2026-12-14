@@ -538,7 +538,11 @@ test(
       mode: "all",
     });
     const mate = vData.rows[0].mark.members[1];
-    assert.deepEqual([mate.name, mate.code], ["", ""], "viewer.data redacts parent teammate PII");
+    assert.deepEqual(
+      [mate.name, mate.code, mate.section, mate.level, mate.phone, mate.email],
+      ["", "", "", "", "", ""],
+      "viewer.data redacts parent teammate PII",
+    );
     assert.match(mate.key, /^m_[0-9a-f]{12}$/, "opaque key issued for redacted parent teammate");
     assert.equal(JSON.stringify(vData).includes("سارة خالد حسن علي"), false);
     assert.equal(JSON.stringify(vData).includes("4230502"), false);
@@ -590,5 +594,105 @@ test(
     });
     assert.equal(fullData.rows[0].mark.members[1].name, "سارة خالد حسن علي");
     assert.equal(fullData.rows[0].mark.members[1].code, "4230502");
+  },
+);
+
+test(
+  "Booking marks redaction: per-member section, level, phone, and email honor " +
+    "hiddenColumns, hideMembers, and !canReadParent",
+  () => {
+    const w = boot();
+    const full = w.admin({ action: "admin.forms.get", id: w.form.id }).form;
+    full.fields.find((f) => f.role === "members").enabled = true;
+    w.admin({
+      action: "admin.forms.update",
+      id: w.form.id,
+      patch: { fields: full.fields },
+    });
+    const booked = w.api({
+      action: "submit",
+      slug: w.form.slug,
+      data: {
+        email: "lead@example.com",
+        leader_name: "عمر يوسف إبراهيم سعيد",
+        leader_code: "4230601",
+        phone: "01012345679",
+        major: "حاسبات",
+        level: "صفر / الأولى",
+        section: "4C-TH1",
+        curriculum: "2020",
+        title: "Team Profile",
+        slot: { day: w.day, time: "12:30 - 12:50" },
+        members: [
+          {
+            name: "سارة خالد حسن علي",
+            phone: "01112345678",
+            code: "4230602",
+            level: "الأول / الثانية",
+            curriculum: "2020",
+            section: "4C-TH8",
+          },
+        ],
+      },
+    });
+    assert.equal(booked.ok, true);
+
+    // Admin submissions expose per-member section, level, phone, and leader email.
+    const adminSub = w
+      .admin({ action: "admin.submissions", slug: w.form.slug })
+      .submissions.find((s) => s.id === booked.id);
+    assert.equal(adminSub.marks.members[0].section, "4C-TH1");
+    assert.equal(adminSub.marks.members[0].email, "lead@example.com");
+    assert.equal(adminSub.marks.members[1].section, "4C-TH8");
+    assert.equal(adminSub.marks.members[1].level, "الأول / الثانية");
+    assert.equal(adminSub.marks.members[1].phone, "01112345678");
+
+    // Viewer hiding section, level, phone, email strips all four from viewer.data, save & conflict.
+    const c = w.client({
+      canReview: true,
+      hiddenColumns: ["section", "level", "phone", "email"],
+    });
+    const vd = w.api({ action: "viewer.data", token: c.token, slug: w.form.slug, mode: "all" });
+    const vRow = vd.rows.find((r) => r.id === booked.id);
+    for (const m of vRow.mark.members) {
+      assert.deepEqual([m.section, m.level, m.phone, m.email], ["", "", "", ""]);
+    }
+    const rawVd = JSON.stringify(vd);
+    for (const secret of ["4C-TH1", "4C-TH8", "01012345679", "01112345678", "lead@example.com"]) {
+      assert.equal(rawVd.includes(secret), false, `hidden value ${secret} stripped`);
+    }
+
+    const saved = w.api({
+      action: "viewer.marks.save",
+      token: c.token,
+      slug: w.form.slug,
+      submissionId: booked.id,
+      team: { team: 12 },
+    });
+    assert.equal(saved.ok, true);
+    assert.equal(JSON.stringify(saved).includes("4C-TH8"), false);
+    assert.equal(JSON.stringify(saved).includes("01112345678"), false);
+
+    // Viewer hiding `members` redacts non-leader section/level/phone/email while keeping leader's.
+    const hm = w.client({ canReview: true, hiddenColumns: ["members"] });
+    const hmData = w.api({
+      action: "viewer.data",
+      token: hm.token,
+      slug: w.form.slug,
+      mode: "all",
+    });
+    const hmRow = hmData.rows.find((r) => r.id === booked.id);
+    assert.equal(hmRow.mark.members[0].section, "4C-TH1");
+    assert.deepEqual(
+      [
+        hmRow.mark.members[1].name,
+        hmRow.mark.members[1].section,
+        hmRow.mark.members[1].level,
+        hmRow.mark.members[1].phone,
+        hmRow.mark.members[1].email,
+      ],
+      ["", "", "", "", ""],
+    );
+    assert.equal(JSON.stringify(hmData).includes("4C-TH8"), false);
   },
 );

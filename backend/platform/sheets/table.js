@@ -10,6 +10,10 @@ var Table = (function () {
   /** Leading spreadsheet formula triggers (including leading whitespace or tab/CR). */
   var FORMULA_PREFIX_ = /^\s*[=+\-@]|^[\t\r]/;
 
+  /** Control characters stripped before formula-prefix checks (keeps TAB, LF, CR). */
+  // oxlint-disable-next-line no-control-regex -- strips control chars before formula check
+  var CONTROL_CHARS_ = /[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g;
+
   /**
    * Neutralizes a spreadsheet cell value so untrusted strings starting with a
    * formula trigger (`=`, `+`, `-`, `@`) are stored as plain text.
@@ -20,7 +24,8 @@ var Table = (function () {
   function safeCell_(value) {
     if (value === undefined || value === null) return "";
     if (typeof value !== "string") return value;
-    return FORMULA_PREFIX_.test(value) ? "'" + value : value;
+    var s = value.replace(CONTROL_CHARS_, "");
+    return FORMULA_PREFIX_.test(s) ? "'" + s : s;
   }
 
   /**

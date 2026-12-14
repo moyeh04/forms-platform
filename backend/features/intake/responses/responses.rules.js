@@ -3,6 +3,7 @@
  */
 
 var ResponsesRules = (function () {
+  var [R, AE] = [Rules, ApiError];
   /**
    * Refuses a form that does not take submissions now.
    *
@@ -10,11 +11,10 @@ var ResponsesRules = (function () {
    * @throws {ApiError} `form_<state>` when the form is not open.
    */
   function assertAcceptingSubmissions_(form) {
-    var state = Rules.formState(form);
-    if (state !== "open")
-      ApiError.fail("form_" + state, "This form is not accepting submissions.", {
-        state: state,
-      });
+    var state = R.formState(form);
+    if (state !== "open") {
+      AE.fail("form_" + state, "This form is not accepting submissions.", { state: state });
+    }
   }
 
   /**
@@ -26,8 +26,9 @@ var ResponsesRules = (function () {
    * @throws {ApiError} `form_full`.
    */
   function checkFull_(rules, others, selfId) {
-    if (rules.maxSubmissions && !selfId && others.length >= rules.maxSubmissions)
-      ApiError.fail("form_full", "This form is full.");
+    if (rules.maxSubmissions && !selfId && others.length >= rules.maxSubmissions) {
+      AE.fail("form_full", "This form is full.");
+    }
   }
 
   /**
@@ -41,11 +42,12 @@ var ResponsesRules = (function () {
   function checkUnique_(rules, data, others) {
     var field = rules.uniqueBy;
     if (!field || !data[field]) return;
-    others.forEach(function (r) {
-      if (String(r.data[field]) === String(data[field]))
-        ApiError.fail("duplicate", "This code is already registered. Use your key to edit it.", {
+    others.forEach((r) => {
+      if (String(r.data[field]) === String(data[field])) {
+        AE.fail("duplicate", "This code is already registered. Use your key to edit it.", {
           field: field,
         });
+      }
     });
   }
 
@@ -60,20 +62,19 @@ var ResponsesRules = (function () {
   function checkMembers_(form, data, others) {
     var mine = {};
     var clash = [];
-    Rules.membersOf(form, data).forEach(function (m) {
+    R.membersOf(form, data).forEach((m) => {
       if (m.code) mine[m.code] = true;
     });
-    others.forEach(function (r) {
-      Rules.membersOf(form, r.data).forEach(function (m) {
+    others.forEach((r) => {
+      R.membersOf(form, r.data).forEach((m) => {
         if (m.code && mine[m.code]) clash.push(m.code);
       });
     });
-    if (clash.length)
-      ApiError.fail(
-        "duplicate_member",
-        "Someone on this team is already registered in another team.",
-        { codes: clash },
-      );
+    if (clash.length) {
+      AE.fail("duplicate_member", "Someone on this team is already registered in another team.", {
+        codes: clash,
+      });
+    }
   }
 
   /**
@@ -86,7 +87,7 @@ var ResponsesRules = (function () {
   function driveLinkKey_(raw) {
     var trimmed = String(raw == null ? "" : raw).trim();
     if (!trimmed) return "";
-    var parsed = Rules.parseDriveLink(trimmed);
+    var parsed = R.parseDriveLink(trimmed);
     return parsed.ok ? parsed.id : trimmed;
   }
 
@@ -100,13 +101,13 @@ var ResponsesRules = (function () {
    * @throws {ApiError} `duplicate_link`, with the `field` that clashed.
    */
   function checkUniqueLinks_(form, data, others) {
-    (form.fields || []).forEach(function (f) {
+    (form.fields || []).forEach((f) => {
       if (f.type !== "drive_link" || f.enabled === false) return;
       var wanted = driveLinkKey_(data[f.id]);
       if (!wanted) return;
-      others.forEach(function (r) {
+      others.forEach((r) => {
         if (driveLinkKey_(r.data[f.id]) === wanted) {
-          ApiError.fail("duplicate_link", "This Google Drive link is already submitted.", {
+          AE.fail("duplicate_link", "This Google Drive link is already submitted.", {
             field: f.id,
           });
         }
@@ -127,14 +128,12 @@ var ResponsesRules = (function () {
    */
   function checkPast_(form, key, pick, own) {
     if (key === own) return;
-    var day = (form.slots?.days || []).find(function (d) {
-      return d.id === pick.day;
-    });
+    var days = (form.slots && form.slots.days) || [];
+    var day = days.find((d) => d.id === pick.day);
     var now = { date: Time.todayIso(), time: Time.clockNow() };
-    if (day && Rules.isPastSlot(day, pick.time, now))
-      ApiError.fail("slot_past", "That time is over. Pick another.", {
-        slot: key,
-      });
+    if (day && R.isPastSlot(day, pick.time, now)) {
+      AE.fail("slot_past", "That time is over. Pick another.", { slot: key });
+    }
   }
 
   /**
@@ -147,18 +146,17 @@ var ResponsesRules = (function () {
    * @throws {ApiError} `slot_past` or `slot_taken`.
    */
   function checkSlot_(form, data, others, own) {
-    var slotField = Rules.fieldByRole(form, "slot");
+    var slotField = R.fieldByRole(form, "slot");
     if (!slotField || !data[slotField.id]) return;
-    var key = Rules.slotKey(data[slotField.id].day, data[slotField.id].time);
+    var key = R.slotKey(data[slotField.id].day, data[slotField.id].time);
     checkPast_(form, key, data[slotField.id], own);
     var counts = {};
-    others.forEach(function (r) {
+    others.forEach((r) => {
       if (r.slot) counts[r.slot] = (counts[r.slot] || 0) + 1;
     });
-    if (!Rules.slotRoom(form, counts, key))
-      ApiError.fail("slot_taken", "That slot was just taken. Pick another.", {
-        slot: key,
-      });
+    if (!R.slotRoom(form, counts, key)) {
+      AE.fail("slot_taken", "That slot was just taken. Pick another.", { slot: key });
+    }
   }
 
   /**
@@ -176,23 +174,20 @@ var ResponsesRules = (function () {
   function checkLimits_(form, data, rows, selfOrOpts) {
     var opts = typeof selfOrOpts === "object" && selfOrOpts ? selfOrOpts : { selfId: selfOrOpts };
     var selfId = opts.selfId || null;
-    var others = rows.filter(function (r) {
-      return r.id !== selfId;
-    });
+    var others = rows.filter((r) => r.id !== selfId);
     var rules = form.rules || {};
     checkFull_(rules, others, selfId);
     var uniqueOthers = opts.keyBooking
-      ? others.filter(function (r) {
-          return !r.data?._source?.ref && !r.data?._manual;
+      ? others.filter((r) => {
+          var d = r.data;
+          return !(d && ((d._source && d._source.ref) || d._manual));
         })
       : others;
     checkUnique_(rules, data, uniqueOthers);
     if (rules.uniqueBy && rules.uniqueAcrossForm) checkMembers_(form, data, others);
     if (rules.uniqueLink) checkUniqueLinks_(form, data, others);
-    var self = rows.find(function (r) {
-      return r.id === selfId;
-    });
-    checkSlot_(form, data, others, self?.slot || "");
+    var self = rows.find((r) => r.id === selfId);
+    checkSlot_(form, data, others, (self && self.slot) || "");
   }
 
   return {

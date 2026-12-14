@@ -5,6 +5,7 @@
  */
 
 var ClientsService = (function () {
+  var [CR, AE, P] = [Crypto, ApiError, Properties];
   var KEY_DIGITS = Rules.accessKeyDigits();
   var KEY_SOURCE_HEX_ = 10;
   var HEX_ = 16;
@@ -16,7 +17,7 @@ var ClientsService = (function () {
    * @return {string} The hash stored in the `tokenHash` column.
    */
   function clientToken_(token) {
-    return Crypto.sha256Hex(Properties.pepper() + ":client:" + token);
+    return CR.sha256Hex(P.pepper() + ":client:" + token);
   }
 
   /**
@@ -26,7 +27,7 @@ var ClientsService = (function () {
    * @return {string} The hash stored in the `keyHash` column.
    */
   function clientKeyHash_(c, key) {
-    return Crypto.sha256Hex(Properties.pepper() + ":clientkey:" + c.id + ":" + key);
+    return CR.sha256Hex(P.pepper() + ":clientkey:" + c.id + ":" + key);
   }
 
   /**
@@ -35,7 +36,7 @@ var ClientsService = (function () {
    * @return {string} The pad, as hex digits.
    */
   function clientKeyPad_(c) {
-    return Crypto.sha256Hex(Properties.pepper() + ":clientseal:" + c.id);
+    return CR.sha256Hex(P.pepper() + ":clientseal:" + c.id);
   }
 
   /**
@@ -45,7 +46,7 @@ var ClientsService = (function () {
    */
   function setClientKey_(c, key) {
     c.keyHash = key ? clientKeyHash_(c, key) : "";
-    c.keySeal = key ? Crypto.sealDigits(clientKeyPad_(c), key) : "";
+    c.keySeal = key ? CR.sealDigits(clientKeyPad_(c), key) : "";
   }
 
   /**
@@ -67,7 +68,7 @@ var ClientsService = (function () {
     var v = String(value || "").trim();
     if (!v) return "";
     var t = Date.parse(v);
-    if (Number.isNaN(t)) ApiError.fail("bad_date", "That end date is not a date.");
+    if (Number.isNaN(t)) AE.fail("bad_date", "That end date is not a date.");
     return new Date(t).toISOString();
   }
 
@@ -76,7 +77,7 @@ var ClientsService = (function () {
    * @return {string} KEY_DIGITS digits.
    */
   function newClientKey_() {
-    var hex = Crypto.uuid().replace(/-/g, "").slice(0, KEY_SOURCE_HEX_);
+    var hex = CR.uuid().replace(/-/g, "").slice(0, KEY_SOURCE_HEX_);
     var n = parseInt(hex, HEX_) % 10 ** KEY_DIGITS;
     return String(n).padStart(KEY_DIGITS, "0");
   }
@@ -86,7 +87,7 @@ var ClientsService = (function () {
    * @return {string} TOKEN_LENGTH_ hex digits.
    */
   function newToken_() {
-    return (Crypto.uuid() + Crypto.uuid()).replace(/-/g, "").slice(0, TOKEN_LENGTH_);
+    return (CR.uuid() + CR.uuid()).replace(/-/g, "").slice(0, TOKEN_LENGTH_);
   }
 
   /**
@@ -101,6 +102,8 @@ var ClientsService = (function () {
       forms: c.forms,
       hiddenColumns: c.hiddenColumns,
       canReview: c.canReview,
+      canConfigureMarks: !!c.canConfigureMarks,
+      canAcceptSmallTeams: !!c.canAcceptSmallTeams,
       showSizeAlerts: c.showSizeAlerts !== false,
       progress: c.progress || ProgressAccess.SEE,
       active: c.active,
@@ -196,12 +199,13 @@ var ClientsService = (function () {
    * @param {!Object} form The deleted form.
    */
   function forgetForm_(form) {
-    readClients_(true).forEach(function (c) {
+    var cr = ClientsRepository;
+    readClients_(true).forEach((c) => {
       if (c.forms.indexOf(form.id) === -1) return;
       c.forms = c.forms.filter((s) => s !== form.id);
-      ClientsRepository.saveClient(c);
+      cr.saveClient(c);
     });
-    ClientsRepository.clearCache();
+    cr.clearCache();
   }
 
   /**
@@ -213,9 +217,9 @@ var ClientsService = (function () {
    * @throws {ApiError} `client_not_found` when there is no such link.
    */
   function changeClient_(id, change) {
-    return Lock.withLock(function () {
+    return Lock.withLock(() => {
       var c = readClients_(true).find((x) => x.id === id);
-      if (!c) ApiError.fail("client_not_found", "That client does not exist.");
+      if (!c) AE.fail("client_not_found", "That client does not exist.");
       var out = change(c);
       ClientsRepository.saveClient(c);
       return out;
@@ -234,13 +238,10 @@ var ClientsService = (function () {
     if (!list.length) return [];
     if (list.indexOf("*") !== -1) return ["*"];
     var byKey = Object.create(null);
-    FormsService.listForms().forEach(function (f) {
-      byKey[f.slug] = f.id;
-      byKey[f.id] = f.id;
-    });
-    return list.map(function (s) {
+    FormsService.listForms().forEach((f) => (byKey[f.slug] = byKey[f.id] = f.id));
+    return list.map((s) => {
       var id = byKey[String(s)];
-      if (!id) ApiError.fail("form_not_found", 'Form "' + s + '" does not exist.');
+      if (!id) AE.fail("form_not_found", 'Form "' + s + '" does not exist.');
       return id;
     });
   }

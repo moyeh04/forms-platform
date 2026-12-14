@@ -12,12 +12,20 @@ var AdminSubmissionsController = (function () {
    */
   function submissions(req) {
     var form = FormsService.requireForm(req.slug || req.id);
-    var rows = AdminSubmissionsService.adminRows(form, !!req.includeDeleted);
+    var loaded = AdminSubmissionsService.adminSubmissions(form, !!req.includeDeleted);
     var out = {
       form: form,
-      submissions: rows,
-      transfers: TransfersView.adminTransfers(form, rows),
+      submissions: loaded.rows,
+      transfers: TransfersView.adminTransfers(form, loaded.rows),
     };
+    if (form.type === FormType.RESERVATION) {
+      out.today = Time.todayIso();
+      out.clockNow = Time.clockNow();
+    }
+    if (loaded.parentForm) {
+      out.unbooked = loaded.unbooked;
+      out.parentForm = loaded.parentForm;
+    }
     if (form.matching?.enabled) {
       var match = MatchingService.matchList(form);
       out.matching = {
@@ -82,5 +90,20 @@ var AdminSubmissionsController = (function () {
     return AdminSubmissionsService.shownKey(form, req.submissionId);
   }
 
-  return { submissions, update, remove, resetKey, submissionKey };
+  /**
+   * Answers the `admin.submission.acceptSize` action: records or clears a
+   * small-team size exception on one live team submission.
+   *
+   * @param {!Object} req The request body.
+   * @return {*} The answer, sent back as JSON.
+   */
+  function acceptSize(req) {
+    var form = FormsService.requireForm(req.slug || req.id);
+    if (!Rules.fieldByRole(form, "team_size")) {
+      ApiError.fail("wrong_type", "This form does not track team size.");
+    }
+    return TeamsService.acceptSmallTeam(form, req.submissionId, !!req.accepted, "admin");
+  }
+
+  return { submissions, update, remove, resetKey, submissionKey, acceptSize };
 })();

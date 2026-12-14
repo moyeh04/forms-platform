@@ -263,6 +263,18 @@
     };
   }
 
+  /**
+   * Reads a small-team size exception stored on a submission's `data`.
+   *
+   * @param {?Object} data Submission answers object.
+   * @return {?{by: string, at: string}} Acceptance metadata, or null.
+   */
+  function readSizeAccepted(data) {
+    var a = data && data._sizeAccepted;
+    if (!a || typeof a !== "object" || !a.at) return null;
+    return { by: String(a.by || ""), at: String(a.at) };
+  }
+
   var api = {
     teamSizeRange: teamSizeRange,
     sizeNotice: sizeNotice,
@@ -275,6 +287,7 @@
     sizeAlertLevelIds: sizeAlertLevelIds,
     sizeAlertLevels: sizeAlertLevels,
     sizeAlertOf: sizeAlertOf,
+    readSizeAccepted: readSizeAccepted,
     validateTeamSize: validateTeamSize,
   };
   if (node) module.exports = api;

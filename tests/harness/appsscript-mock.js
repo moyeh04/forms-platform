@@ -183,6 +183,13 @@ class MockRange {
         this.sheet.backgrounds.set(`${this.r + i},${this.c + j}`, color);
     return this.proxy;
   }
+  setBackgrounds(arr) {
+    this.sheet.ss.world.bumpMetric("formatOps");
+    for (let i = 0; i < arr.length; i++)
+      for (let j = 0; j < arr[i].length; j++)
+        this.sheet.backgrounds.set(`${this.r + i},${this.c + j}`, arr[i][j]);
+    return this.proxy;
+  }
   getBackground() {
     return this.sheet.backgrounds.get(`${this.r},${this.c}`) || "#ffffff";
   }

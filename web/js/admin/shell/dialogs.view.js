@@ -10,18 +10,7 @@
   var ui = App.ui;
   var h = ui.h;
 
-  /**
-   * Copies text to the clipboard and shows a toast with the right status tone.
-   *
-   * @param {string} value Text to copy.
-   * @param {string=} okMessage Toast text on success; `'Copied'` by default.
-   * @return {!Promise<boolean>} True when the clipboard accepted the text.
-   */
-  A.copyToast = async function (value, okMessage) {
-    var copied = await ui.copyText(value);
-    ui.toast(copied ? okMessage || "Copied" : "Could not copy", copied ? "ok" : "err");
-    return copied;
-  };
+  A.copyToast = ui.copyToast;
 
   /**
    * Draws a copyable one-time value box: large code display for keys, or

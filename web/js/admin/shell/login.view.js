@@ -33,7 +33,9 @@
       }
       v.err.textContent = ex.message;
       if (ex.code === "device_locked") {
-        v.stop = A.countdown(v.err, A.lockEnd(ex), A.withClock(ex.message));
+        v.stop = A.countdown(v.err, A.lockEnd(ex), A.withClock(ex.message), function (el) {
+          el.textContent = "You can try again now.";
+        });
       }
       v.err.hidden = false;
       v.pin.focus();

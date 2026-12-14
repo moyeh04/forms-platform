@@ -45,15 +45,17 @@
     <link rel="stylesheet" href="assets/css/app/buttons.css" />
     <link rel="stylesheet" href="assets/css/app/dialogs.css" />
     <link rel="stylesheet" href="assets/css/app/progress.css" />
-    <link rel="stylesheet" href="assets/css/app/marks.css" />
-    <link rel="stylesheet" href="assets/css/app/marks-dialog.css" data-chunk="marks" />
-    <link rel="stylesheet" href="assets/css/admin/layout.css" />
-    <link rel="stylesheet" href="assets/css/admin/responses-alerts.css" />
-    <link rel="stylesheet" href="assets/css/admin/responses.css" />
-    <link rel="stylesheet" href="assets/css/admin/phone.css" />
-    <link rel="stylesheet" href="assets/css/admin/phone-tables.css" />
-    <link rel="stylesheet" href="assets/css/admin/progress.css" />
-    <link rel="stylesheet" href="assets/css/app/print-sheet.css" media="print" />
+    <link rel="stylesheet" href="assets/css/app/marks/marks.css" />
+    <link rel="stylesheet" href="assets/css/app/marks/dialog.css" data-chunk="marks" />
+    <link rel="stylesheet" href="assets/css/admin/settings/marks-setup.css" data-chunk="marks" />
+    <link rel="stylesheet" href="assets/css/app/print/dialog.css" data-chunk="marks" />
+    <link rel="stylesheet" href="assets/css/admin/shell/layout.css" />
+    <link rel="stylesheet" href="assets/css/admin/responses/alerts.css" />
+    <link rel="stylesheet" href="assets/css/admin/responses/responses.css" />
+    <link rel="stylesheet" href="assets/css/admin/shell/phone.css" />
+    <link rel="stylesheet" href="assets/css/admin/shell/phone-tables.css" />
+    <link rel="stylesheet" href="assets/css/admin/responses/progress.css" />
+    <link rel="stylesheet" href="assets/css/app/print/sheet.css" media="print" />
   </head>
   <body class="admin">
     <div id="app" aria-live="polite"><div class="loading">Opening...</div></div>
@@ -70,8 +72,8 @@
     <script src="shared/rules/text.js" defer></script>
     <script src="shared/rules/codes.js" defer></script>
     <script src="shared/rules/slot-time.js" defer></script>
-    <script src="shared/rules/progress.js" defer></script>
-    <script src="shared/rules/progress-marks.js" defer></script>
+    <script src="shared/rules/progress/progress.js" defer></script>
+    <script src="shared/rules/progress/marks.js" defer></script>
     <script src="shared/rules/index.js" defer></script>
     <script src="shared/form-metadata/read.js" defer></script>
     <script src="shared/form-metadata/subject.js" defer></script>
@@ -83,22 +85,39 @@
     <script src="assets/js/ui/dom.js" defer></script>
     <script src="assets/js/ui/icons.js" defer></script>
     <script src="assets/js/ui/dialogs.js" defer></script>
+    <script src="assets/js/ui/countdown.js" defer></script>
+    <script src="assets/js/ui/controls.js" defer></script>
     <script src="assets/js/ui/theme-button.js" defer></script>
-    <script src="assets/js/ui/print-sheet.js" defer></script>
-    <script src="assets/js/ui/print-marks.js" defer></script>
+    <script src="assets/js/ui/print/sheet.js" defer></script>
     <script src="assets/js/teams/size-alerts.view.js" defer></script>
-    <script src="assets/js/teams/progress-mark.view.js" defer></script>
-    <script src="assets/js/teams/booking-marks-fields.view.js" data-chunk="marks" defer></script>
-    <script src="assets/js/teams/booking-marks-body.view.js" data-chunk="marks" defer></script>
-    <script src="assets/js/teams/booking-marks-dialog.view.js" data-chunk="marks" defer></script>
-    <script src="assets/js/teams/booking-marks.view.js" defer></script>
-    <script src="assets/js/teams/progress-board.view.js" defer></script>
-    <script src="assets/js/teams/progress-table.view.js" defer></script>
-    <script src="assets/js/teams/progress-phone.view.js" defer></script>
+    <script src="assets/js/teams/progress/mark.view.js" data-chunk="marks" defer></script>
+    <script src="shared/rules/marks/config.js" data-chunk="marks" defer></script>
+    <script src="assets/js/teams/marks-config/impact.view.js" data-chunk="marks" defer></script>
+    <script src="assets/js/teams/marks-config/row.view.js" data-chunk="marks" defer></script>
+    <script src="assets/js/teams/marks-config/criteria.view.js" data-chunk="marks" defer></script>
+    <script src="assets/js/teams/marks-config/dialog.view.js" data-chunk="marks" defer></script>
+    <script src="assets/js/ui/print/tables.js" data-chunk="marks" defer></script>
+    <script src="assets/js/ui/print/marks.js" data-chunk="marks" defer></script>
+    <script src="assets/js/ui/xlsx/zip.js" data-chunk="marks" defer></script>
+    <script src="assets/js/ui/xlsx/styles.js" data-chunk="marks" defer></script>
+    <script src="assets/js/ui/xlsx/writer.js" data-chunk="marks" defer></script>
+    <script src="assets/js/ui/xlsx/marks.js" data-chunk="marks" defer></script>
+    <script src="assets/js/ui/xlsx/export.js" data-chunk="marks" defer></script>
+    <script src="assets/js/ui/print/dialog-body.js" data-chunk="marks" defer></script>
+    <script src="assets/js/ui/print/dialog.js" data-chunk="marks" defer></script>
+    <script src="assets/js/teams/booking-marks/fields.view.js" data-chunk="marks" defer></script>
+    <script src="assets/js/teams/booking-marks/body.view.js" data-chunk="marks" defer></script>
+    <script src="assets/js/teams/booking-marks/dialog.view.js" data-chunk="marks" defer></script>
+    <script src="assets/js/teams/booking-marks/marks.view.js" defer></script>
+    <script src="assets/js/teams/cells.view.js" defer></script>
+    <script src="assets/js/teams/day-blocks.view.js" defer></script>
+    <script src="assets/js/teams/team-cards.view.js" defer></script>
+    <script src="assets/js/teams/progress/board.view.js" defer></script>
+    <script src="assets/js/teams/progress/table.view.js" defer></script>
+    <script src="assets/js/teams/progress/phone.view.js" defer></script>
     <script src="assets/js/viewer/viewer.model.js" defer></script>
     <script src="assets/js/viewer/login.view.js" defer></script>
     <script src="assets/js/viewer/toolbar.view.js" defer></script>
-    <script src="assets/js/viewer/cells.view.js" defer></script>
     <script src="assets/js/viewer/bookings.view.js" defer></script>
     <script src="assets/js/viewer/teams.view.js" defer></script>
     <script src="assets/js/viewer/registrations.view.js" defer></script>

@@ -1,7 +1,7 @@
 /**
- * The toolbar of the instructor page: the form picker when the link shows
- * more than one form, the views of a booking form, Teams or Progress when
- * the link sees progress, the search, Refresh and Print.
+ * The toolbar of the instructor page: form picker (grouped by category when
+ * multiple categories exist), booking views, Teams/Progress switch, live search
+ * with filtered count, Show marks, Configure marks, Refresh, and Print Studio.
  */
 (function (App) {
   "use strict";
@@ -10,46 +10,38 @@
   var S = V.state;
   var ui = App.ui;
   var h = ui.h;
-  var icon = ui.icon;
+  var countEl = null;
+  var searchEl = null;
 
-  /** The size of a toolbar icon. */
-  var TOOL_ICON = 16;
+  /** Prefetches the lazy print/marks chunk quietly in the background. */
+  function prefetchPrintChunk() {
+    App.loadChunk?.("marks")?.catch(() => {});
+  }
 
   /**
-   * Draws a select.
-   *
-   * @param {string} value The picked value.
-   * @param {!Array<!Array<string>>} options Each option as [value, text].
-   * @param {function(string)} onchange What a pick does.
-   * @return {!Element} The select.
+   * Formats one form entry as a `[slug, label]` select option.
+   * @param {!Object} f Form metadata record.
+   * @return {!Array<string>} `[slug, displayLabel]`.
    */
-  V.select = function (value, options, onchange) {
-    return h(
-      "select",
-      {
-        class: "select",
-        onchange: function (e) {
-          onchange(e.target.value);
-        },
-      },
-      options.map(function (o) {
-        return h("option", { value: o[0], selected: String(o[0]) === String(value) }, o[1]);
-      }),
-    );
-  };
+  function formOption(f) {
+    var caption = FormMetadata.caption(f);
+    return [f.slug, f.title + (caption ? " (" + caption + ")" : "")];
+  }
 
   /**
-   * Draws the picker of the forms the link shows.
-   *
-   * @return {!Element} The picker.
+   * Draws the picker of forms shared with this link, grouped by category when
+   * two or more categories are present.
+   * @return {!Element} Form `<select>`.
    */
   function formPicker() {
-    var sel = V.select(
+    var buckets = ui.categoryBuckets(S.me.forms);
+    var options =
+      buckets.length >= 2
+        ? buckets.map((b) => ({ label: b.label, options: b.cards.map(formOption) }))
+        : S.me.forms.map(formOption);
+    return ui.select(
       S.slug,
-      S.me.forms.map(function (f) {
-        var caption = FormMetadata.caption(f);
-        return [f.slug, f.title + (caption ? " (" + caption + ")" : "")];
-      }),
+      options,
       function (v) {
         S.slug = v;
         S.mode = "auto";
@@ -57,158 +49,148 @@
         S.q = "";
         V.reload("", false);
       },
+      { class: "toolbar-select", "aria-label": "Form" },
     );
-    sel.classList.add("toolbar-select");
-    sel.setAttribute("aria-label", "Form");
-    return sel;
   }
 
   /**
    * Draws the Day select for reservation `day` mode.
-   *
    * @param {!Object} d The data of the form.
    * @return {!Element} The day selector.
    */
   function daySelect(d) {
-    var sel = V.select(
+    return ui.select(
       S.dayId,
-      d.days.map(function (x) {
-        return [x.id, x.label];
-      }),
+      d.days.map((x) => [x.id, x.label]),
       function (v) {
         S.dayId = v;
         V.applyView();
         V.paintBody();
       },
+      { class: "toolbar-select", "aria-label": "Day" },
     );
-    sel.classList.add("toolbar-select");
-    sel.setAttribute("aria-label", "Day");
-    return sel;
   }
 
   /**
-   * Updates mode button pressed states and toggles the Day picker in place
-   * without tearing down the header or search input.
-   *
-   * @param {!Element} seg The mode segmented control.
-   * @param {!Object} d The data of the form.
-   * @param {?Element} daySel The currently mounted Day select, if any.
-   * @return {?Element} The mounted Day select, or null.
-   */
-  function syncMode(seg, d, daySel) {
-    seg.querySelectorAll(".seg-btn").forEach(function (btn) {
-      btn.setAttribute("aria-pressed", btn.dataset.mode === S.mode ? "true" : "false");
-    });
-    if (S.mode !== "day") {
-      if (daySel) daySel.remove();
-      return null;
-    }
-    if (!daySel) {
-      daySel = daySelect(d);
-      seg.after(daySel);
-    } else {
-      daySel.value = S.dayId;
-    }
-    return daySel;
-  }
-
-  /**
-   * Draws the views of a booking form (Today when a day is dated, By day,
-   * All) inside a segmented control and, by day, the picker of the day.
-   *
+   * Draws the views of a booking form (Today when dated, By day, All) and the
+   * Day picker when in `day` mode.
    * @param {!Object} d The data of the form.
    * @return {!Array<!Element>} The controls.
    */
   function reservationTools(d) {
-    var dated = (d.days || []).some(function (x) {
-      return x.date;
-    });
-    var modes = [];
-    if (dated) modes.push(["today", "Today"]);
-    modes.push(["day", "By day"], ["all", "All"]);
+    var dated = (d.days || []).some((x) => x.date);
+    var modes = dated
+      ? [
+          { value: "today", label: "Today", dataset: { mode: "today" } },
+          { value: "day", label: "By day", dataset: { mode: "day" } },
+          { value: "all", label: "All", dataset: { mode: "all" } },
+        ]
+      : [
+          { value: "day", label: "By day", dataset: { mode: "day" } },
+          { value: "all", label: "All", dataset: { mode: "all" } },
+        ];
     var daySel = S.mode === "day" ? daySelect(d) : null;
-    var seg = h(
-      "div",
-      { class: "seg-control", role: "group", "aria-label": "View" },
-      modes.map(function (m) {
-        return h(
-          "button",
-          {
-            type: "button",
-            class: "seg-btn",
-            dataset: { mode: m[0] },
-            "aria-pressed": S.mode === m[0] ? "true" : "false",
-            onclick: function () {
-              S.mode = m[0];
-              if (m[0] === "day" && !S.dayId && d.days[0]) S.dayId = d.days[0].id;
-              V.applyView();
-              daySel = syncMode(seg, d, daySel);
-              V.paintBody();
-            },
-          },
-          m[1],
-        );
-      }),
-    );
+    var seg = ui.segmented({
+      items: modes,
+      value: S.mode,
+      label: "View",
+      onPick: function (mode) {
+        S.mode = mode;
+        if (mode === "day" && !S.dayId && d.days[0]) S.dayId = d.days[0].id;
+        V.applyView();
+        if (S.mode !== "day") {
+          if (daySel) daySel.remove();
+          daySel = null;
+        } else if (!daySel) {
+          daySel = daySelect(d);
+          seg.after(daySel);
+        } else {
+          daySel.value = S.dayId;
+        }
+        V.paintBody();
+      },
+    });
     return daySel ? [seg, daySel] : [seg];
   }
 
   /**
-   * Draws the Show marks pill toggle and keeps `.marks-host` and print synced.
-   *
-   * @return {!Element} Chip toggle button.
+   * Draws the Configure marks button for links allowed to edit mark criteria.
+   * @param {!Object} d The data of the form.
+   * @return {!Element} The button.
    */
-  function showMarksChip() {
-    var shown = App.marks.shown();
-    var btn = h(
-      "button",
-      {
-        type: "button",
-        class: "chip-toggle",
-        name: "show-marks",
-        "aria-pressed": shown ? "true" : "false",
-        onclick: function () {
-          shown = !shown;
-          App.marks.setShown(shown);
-          btn.setAttribute("aria-pressed", shown ? "true" : "false");
-          document.querySelectorAll(".marks-host").forEach((el) => {
-            el.classList.toggle("marks-hidden", !shown);
-          });
-          V.resetPrint?.();
-        },
+  function configureMarksButton(d) {
+    var btn = ui.toolButton({
+      name: "configure-marks",
+      icon: "edit",
+      label: "Configure marks",
+      onclick: function () {
+        App.marks.openConfig({
+          title: "Configure marks",
+          subtitle: d.form.title,
+          marks: d.marksConfig || d.marks,
+          usage: d.marksUsage,
+          base: d.marksBase || "",
+          save: (next, base) =>
+            V.call("viewer.marks.config", { slug: d.form.slug, marks: next, base }),
+          onSaved: () => V.reload("Mark criteria saved", true),
+          onReload: () => V.reload("Loaded latest marks", true),
+        });
       },
-      icon("eye", TOOL_ICON),
-      "Show marks",
-    );
+    });
+    btn.addEventListener("pointerenter", prefetchPrintChunk, { once: true });
     return btn;
   }
 
   /**
-   * Draws a quiet button with an icon.
-   *
-   * @param {string} name Its name.
-   * @param {string} glyph Its icon.
-   * @param {string} label Its text.
-   * @param {function()} onclick What it does.
-   * @return {!Element} The button.
+   * Updates the live filtered result count beside the search field.
+   * @param {number} shown Visible item count after filtering.
+   * @param {number} total Full item count before search.
+   * @param {boolean} filtered True when search is active.
    */
-  function toolButton(name, glyph, label, onclick) {
-    return h(
-      "button",
-      {
-        type: "button",
-        class: "btn btn-quiet sm",
-        name: name,
-        onclick: onclick,
-      },
-      icon(glyph, TOOL_ICON),
-      label,
+  V.setCount = function (shown, total, filtered) {
+    if (!countEl) return;
+    countEl.hidden = !filtered;
+    countEl.textContent = filtered ? shown + " of " + total : "";
+  };
+
+  /** Clears active search filters, repaints the body, and refocuses search. */
+  V.clearFilters = function () {
+    S.q = "";
+    if (searchEl) searchEl.value = "";
+    V.paintBody();
+    if (searchEl) searchEl.focus();
+  };
+
+  /**
+   * Builds the right-hand action buttons (Configure marks, Refresh, Print).
+   * @param {!Object} d The data of the form.
+   * @return {!Array<!Element>} Action buttons.
+   */
+  function actionButtons(d) {
+    var printBtn = ui.toolButton({
+      name: "print",
+      icon: "printer",
+      label: "Print / Export",
+      onclick: V.openPrintStudio,
+    });
+    printBtn.addEventListener("pointerenter", prefetchPrintChunk, { once: true });
+    printBtn.addEventListener("focus", prefetchPrintChunk, { once: true });
+    var items = [];
+    if (d.kind === "reservation" && d.canConfigureMarks) items.push(configureMarksButton(d));
+    items.push(
+      ui.toolButton({
+        name: "refresh",
+        icon: "refresh",
+        label: "Refresh",
+        onclick: () => V.reload("Updated", true),
+      }),
+      printBtn,
     );
+    return items;
   }
 
   /**
    * Draws the toolbar of the open form.
-   *
    * @param {!Object} d The data of the form.
    * @return {!Element} The toolbar.
    */
@@ -219,40 +201,31 @@
     if (d.milestones) {
       var switcher = App.progress.viewSwitch(S.slug, V.view(), function (v) {
         S.views[S.slug] = v;
-        switcher.querySelectorAll(".seg-btn").forEach(function (btn) {
-          btn.setAttribute("aria-pressed", btn.name === "view-" + v ? "true" : "false");
-        });
+        switcher.sync(v);
         V.paintBody();
       });
       filterItems.push(switcher);
     }
-    filterItems.push(
-      h("input", {
-        class: "input toolbar-search",
-        type: "search",
-        name: "search",
-        placeholder: "Search name, code, phone, project",
-        "aria-label": "Search",
-        value: S.q,
-        oninput: function (e) {
-          S.q = e.target.value;
-          V.paintBody();
-        },
-      }),
-    );
-    var hasMarks = d.kind === "reservation" && d.columns.some((c) => c.id === "mark");
-    if (hasMarks) filterItems.push(showMarksChip());
-    var actionItems = [
-      toolButton("refresh", "refresh", "Refresh", function () {
-        V.reload("Updated", true);
-      }),
-      toolButton("print", "printer", "Print / PDF", V.print),
-    ];
+    searchEl = ui.searchInput({
+      value: S.q,
+      onInput: (v) => ((S.q = v), V.paintBody()),
+    });
+    countEl = h("span", {
+      class: "toolbar-count",
+      role: "status",
+      "aria-live": "polite",
+      hidden: true,
+    });
+    filterItems.push(searchEl, countEl);
+    if (d.kind === "reservation" && d.columns.some((c) => c.id === "mark")) {
+      filterItems.push(App.marks.showChip(() => V.resetPrint?.()));
+      prefetchPrintChunk();
+    }
     return h(
       "div",
       { class: "toolbar" },
       h("div", { class: "toolbar-filters" }, filterItems),
-      h("div", { class: "toolbar-actions" }, actionItems),
+      h("div", { class: "toolbar-actions" }, actionButtons(d)),
     );
   };
 })(window.App);

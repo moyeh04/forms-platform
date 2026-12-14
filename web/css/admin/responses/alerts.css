@@ -1,0 +1,71 @@
+/*
+ * Warnings about small teams: a line for each level, and a mark on the card of
+ * each small team (shared by Admin and Viewer).
+ */
+.size-alerts {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 18px;
+}
+.size-alert {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  margin: 0;
+  padding: 8px 12px;
+  border: 1.5px solid var(--alert);
+  border-inline-start-width: 5px;
+  border-radius: var(--radius-sm);
+  background: var(--sheet);
+}
+.size-alert .icon {
+  flex: none;
+  margin-top: 3px;
+  color: var(--alert);
+}
+.size-alert strong {
+  color: var(--alert);
+}
+.size-alert.is-critical,
+.size-tag.is-critical {
+  --alert: var(--err);
+}
+.size-alert.is-warning,
+.size-tag.is-warning {
+  --alert: var(--gold);
+}
+.size-tag {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-inline-start: 8px;
+  padding: 0 8px;
+  border: 1.5px solid var(--alert);
+  border-radius: var(--radius-pill);
+  background: var(--sheet);
+  color: var(--alert);
+  font-weight: 700;
+  white-space: nowrap;
+}
+.size-tag.is-accepted {
+  --alert: var(--sea);
+  background: var(--tint-a);
+  color: var(--ink);
+}
+.size-tag-group {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-inline-start: 8px;
+}
+.size-tag-group .size-tag {
+  margin-inline-start: 0;
+}
+.size-tag-slot {
+  display: inline-flex;
+  align-items: center;
+}
+.size-accept-btn {
+  font-size: var(--fs-help);
+}

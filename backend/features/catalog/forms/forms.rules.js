@@ -16,7 +16,7 @@ var FormsRules = (function () {
   /** First numeric suffix appended when deduplicating criterion slug ids. */
   var FIRST_SUFFIX_ = 2;
 
-  var R = Rules;
+  var [R, AE] = [Rules, ApiError];
 
   /** Error messages for invalid marks configuration problems. */
   var MARKS_ERR_ = {
@@ -37,7 +37,7 @@ var FormsRules = (function () {
    * @param {!Object} merged The rules, changed in place.
    */
   function cleanLists_(merged) {
-    Rules.LIMITED_LISTS.forEach(function (list) {
+    R.LIMITED_LISTS.forEach((list) => {
       if (merged[list] === undefined) return;
       merged[list] = Array.isArray(merged[list]) ? merged[list].map(String).filter(Boolean) : [];
     });
@@ -57,7 +57,7 @@ var FormsRules = (function () {
     var min = parseInt(ts && ts.min, DECIMAL_);
     var max = parseInt(ts && ts.max, DECIMAL_);
     if (!(min >= 1) || !(max >= min) || max > MAX_TEAM_) {
-      ApiError.fail(
+      AE.fail(
         "bad_team_size",
         "Team size must be between 1 and " +
           MAX_TEAM_ +
@@ -69,9 +69,7 @@ var FormsRules = (function () {
       next && next.teamSize && next.teamSize.notice !== undefined
         ? next.teamSize.notice
         : current && current.teamSize && current.teamSize.notice;
-    if (notice) {
-      merged.teamSize.notice = Rules.normalizeSizeNotice(notice, min, max);
-    }
+    if (notice) merged.teamSize.notice = R.normalizeSizeNotice(notice, min, max);
   }
 
   /**
@@ -81,9 +79,9 @@ var FormsRules = (function () {
    * @throws {ApiError} `bad_size_alerts`.
    */
   function cleanSizeAlerts_(merged) {
-    var stop = Rules.sizeAlertsProblem({ rules: merged });
+    var stop = R.sizeAlertsProblem({ rules: merged });
     if (stop) {
-      ApiError.fail(
+      AE.fail(
         "bad_size_alerts",
         stop.error === "order"
           ? "The warning must be for a higher number than the critical " +
@@ -92,7 +90,7 @@ var FormsRules = (function () {
         { level: stop.level, error: stop.error },
       );
     }
-    merged.sizeAlerts = Rules.sizeAlerts({ rules: merged });
+    merged.sizeAlerts = R.sizeAlerts({ rules: merged });
   }
 
   /**
@@ -124,9 +122,9 @@ var FormsRules = (function () {
    */
   function normalizeProgress_(form, next) {
     if (form.type !== FormType.TEAM_REGISTRATION) return null;
-    var out = Rules.cleanProgress(next);
+    var out = R.cleanProgress(next);
     if (!out.ok) {
-      ApiError.fail(
+      AE.fail(
         "bad_progress",
         "Each milestone needs an English name, and no milestone may be in the list twice.",
       );
@@ -171,8 +169,9 @@ var FormsRules = (function () {
     });
     return raw.map(function (c) {
       if (!c || typeof c !== "object") return c;
-      var id = String(c.id || "").trim() || criterionSlug_(c.name, used);
-      return { id: id, name: String(c.name || "").trim(), scope: c.scope, max: c.max };
+      var name = R.cleanMarkName(c.name);
+      var id = String(c.id || "").trim() || criterionSlug_(name, used);
+      return { id: id, name: name, scope: c.scope, max: c.max };
     });
   }
 
@@ -211,7 +210,7 @@ var FormsRules = (function () {
    * @param {string} err Problem code.
    */
   function checkMarksErr_(err) {
-    if (err) ApiError.fail("bad_scale", MARKS_ERR_[err] || MARKS_ERR_.bad_max);
+    if (err) AE.fail("bad_scale", MARKS_ERR_[err] || MARKS_ERR_.bad_max);
   }
 
   /**

@@ -59,7 +59,17 @@
       return V.render();
     }
     k.busy = true;
-    await V.open();
+    k.btn.disabled = true;
+    k.btn.textContent = "Opening...";
+    try {
+      await V.open();
+    } finally {
+      k.busy = false;
+      if (k.btn.isConnected) {
+        k.btn.disabled = false;
+        k.btn.textContent = "Open";
+      }
+    }
   }
 
   /**
@@ -80,19 +90,21 @@
         placeholder: "0".repeat(KEY_DIGITS),
         "aria-label": "Access key",
         "aria-describedby": "access-key-err",
+        "aria-invalid": S.keyError ? "true" : null,
         value: S.key,
       }),
+      btn: h("button", { type: "submit", class: "btn btn-primary", name: "open-view" }, "Open"),
     };
     return h(
       "form",
       { novalidate: "novalidate", onsubmit: submitKey.bind(null, k) },
-      k.input,
-      h("p", { class: "error", id: "access-key-err", role: "alert" }, S.keyError || ""),
       h(
         "div",
-        { class: "nav" },
-        h("button", { type: "submit", class: "btn btn-primary", name: "open-view" }, "Open"),
+        { class: "field" + (S.keyError ? " has-error" : "") },
+        k.input,
+        h("p", { class: "error", id: "access-key-err", role: "alert" }, S.keyError || ""),
       ),
+      h("div", { class: "nav" }, k.btn),
     );
   }
 

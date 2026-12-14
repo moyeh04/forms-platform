@@ -11,17 +11,7 @@
   var ui = App.ui;
   var h = ui.h;
 
-  var HEADINGS = [
-    "Name",
-    "Can see",
-    "Hidden columns",
-    "Can review",
-    "Small teams",
-    "Progress",
-    "Link",
-    "Access key",
-    "",
-  ];
+  var HEADINGS = ["Name", "Forms", "Permissions", "Link & expiry", "Access key", ""];
 
   var current = null;
 
@@ -66,23 +56,11 @@
       h(
         "table",
         { class: "data-table cards" },
-        h(
-          "thead",
-          null,
-          h(
-            "tr",
-            null,
-            HEADINGS.map(function (c) {
-              return h("th", { scope: "col" }, c);
-            }),
-          ),
-        ),
+        App.cells.tableHead(HEADINGS),
         h(
           "tbody",
           null,
-          clients.map(function (c) {
-            return A.clientRow(c, forms);
-          }),
+          clients.map((c) => A.clientRow(c, forms)),
         ),
       ),
     );
@@ -96,9 +74,7 @@
   function paintList(st) {
     ui.clear(st.host);
     st.host.appendChild(
-      st.clients.length
-        ? table(st.clients, st.forms)
-        : h("div", { class: "empty" }, "No private links yet."),
+      st.clients.length ? table(st.clients, st.forms) : ui.empty("No private links yet."),
     );
   }
 
@@ -186,12 +162,7 @@
       h(
         "p",
         { class: "help" },
-        "A private link lets an instructor or client see chosen forms without" +
-          " a Google account or a PIN. It is read-only, and you choose which" +
-          " columns they see. With an access key, the link also asks for six" +
-          " digits that you send separately, so a forwarded link opens" +
-          " nothing. A link can end on a date, and you can turn it off at any" +
-          " time.",
+        "Read-only private links with optional grading, six-digit keys, and expiry dates.",
       ),
     );
     mount.appendChild(current.host);

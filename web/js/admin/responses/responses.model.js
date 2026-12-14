@@ -123,57 +123,20 @@
     if (!sizeField) return [];
     var min = Rules.teamSizeRange(form).min;
     return all.filter(function (s) {
-      return parseInt(s.data[sizeField.id], 10) < min;
+      return parseInt(s.data[sizeField.id], 10) < min && !s.sizeAccepted;
     });
   };
 
   /**
-   * Groups bookings by the day of their slot, in the order of the
-   * timetable. A slot whose day was removed gets a group of its own.
+   * Groups bookings by the day of their slot in timetable order, delegating to
+   * `App.dayBlocks.groupByDay`.
    *
    * @param {!Object} form The form.
    * @param {!Array<!Object>} rows The bookings.
    * @return {!Array<!Object>} The days that hold bookings, each with rows.
    */
   R.dayGroups = function (form, rows) {
-    var byId = Object.create(null);
-    var groups = (form.slots?.days || []).map(function (d) {
-      var g = {
-        id: d.id,
-        label: d.label,
-        date: d.date,
-        times: d.times,
-        overnightTimes: d.overnightTimes,
-        rows: [],
-      };
-      byId[d.id] = g;
-      return g;
-    });
-    rows.forEach(function (s) {
-      var id = s.data.slot ? s.data.slot.day : "";
-      var g = byId[id];
-      if (!g) {
-        g = {
-          id: id,
-          label: "Slot no longer on the timetable",
-          date: "",
-          times: [],
-          overnightTimes: [],
-          rows: [],
-        };
-        byId[id] = g;
-        groups.push(g);
-      }
-      g.rows.push(s);
-    });
-    return groups.filter(function (g) {
-      g.rows.sort(function (a, b) {
-        var ia = g.times.indexOf(a.data?.slot?.time || "");
-        var ib = g.times.indexOf(b.data?.slot?.time || "");
-        return (ia < 0 ? Infinity : ia) - (ib < 0 ? Infinity : ib);
-      });
-      return g.rows.length;
-    });
+    return App.dayBlocks.groupByDay(rows, form.slots?.days || []);
   };
 
   /**
@@ -290,6 +253,7 @@
    */
   R.responseSnap = function (res) {
     return JSON.stringify(res, function (k, v) {
+      if (k === "clockNow") return undefined;
       return k === "mark" && this && "marks" in this ? undefined : v;
     });
   };

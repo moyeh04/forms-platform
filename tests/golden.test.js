@@ -369,6 +369,8 @@ test("Golden: one scripted run leaves the same sheets, properties, cache and mai
 
 test("Golden: minified ES2019 bundle runs the same scripted world end to end", () => {
   const w = createWorld({ seed: SEED, minified: true });
+  const ping = JSON.parse(w.call("doGet").getContent());
+  assert.equal(ping.ok, true, "minified doGet answers ok");
   w.call("setup");
   w.call("setAdminPin", PIN);
   w.admin = (b) => w.api({ ...b, admin: { pin: PIN } });

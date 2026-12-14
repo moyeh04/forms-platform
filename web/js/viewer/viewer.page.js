@@ -8,44 +8,18 @@
   var h = ui.h;
   var toast = ui.toast;
 
-  var MS_PER_SECOND = 1000;
-  var TWO_DIGITS = "00";
-  var CLOCK_RE = /\d\d:\d\d:\d\d/;
-  var lockState = { endMs: 0, template: "", expiredText: "", currentText: "", timer: 0 };
-
-  /**
-   * Formats whole seconds as `HH:mm:ss`.
-   * @param {number} seconds Remaining seconds.
-   * @return {string} Clock text such as `00:10:00`.
-   */
-  function clockText(seconds) {
-    var s = Math.max(0, Math.floor(seconds));
-    var m = Math.floor(s / 60);
-    return [Math.floor(m / 60), m % 60, s % 60].map((n) => (TWO_DIGITS + n).slice(-2)).join(":");
-  }
+  var lockState = { endMs: 0, template: "", expiredText: "", currentText: "", stop: null };
 
   /**
    * Stops any active lockout countdown timer and optionally clears lock state.
    * @param {boolean=} reset True to also clear stored deadline and template.
    */
   function stopCountdown(reset) {
-    if (lockState.timer) clearTimeout(lockState.timer);
-    lockState.timer = 0;
-    if (reset)
+    if (lockState.stop) lockState.stop();
+    lockState.stop = null;
+    if (reset) {
       Object.assign(lockState, { endMs: 0, template: "", expiredText: "", currentText: "" });
-  }
-
-  /**
-   * Replaces or appends the live remaining clock text in a lockout message.
-   * @param {string} template The base message.
-   * @param {number} left Remaining seconds.
-   * @return {string} Message with current remaining time.
-   */
-  function withRemaining(template, left) {
-    var clock = clockText(left);
-    return CLOCK_RE.test(template)
-      ? template.replace(CLOCK_RE, clock)
-      : template + " (" + clock + ")";
+    }
   }
 
   /**
@@ -70,21 +44,22 @@
       stopCountdown(true);
       return;
     }
-    /** Updates the countdown text and schedules the next tick while mounted. */
-    function tick() {
-      var left = Math.max(0, Math.ceil((lockState.endMs - Date.now()) / MS_PER_SECOND));
-      if (left === 0) {
-        writeLockText(node, lockState.expiredText || "You can try again now.");
+    var fmt = ui.withClock(lockState.template);
+    lockState.stop = ui.countdown(
+      node,
+      lockState.endMs,
+      function (clock) {
+        var text = fmt(clock);
+        lockState.currentText = text;
+        if (S.askKey) S.keyError = text;
+        else S.error = text;
+        return text;
+      },
+      function (el) {
+        writeLockText(el, lockState.expiredText || "You can try again now.");
         stopCountdown(true);
-        return;
-      }
-      var text = withRemaining(lockState.template, left);
-      lockState.currentText = text;
-      writeLockText(node, text);
-      lockState.timer = node.isConnected ? setTimeout(tick, MS_PER_SECOND) : 0;
-    }
-    if (lockState.endMs <= Date.now()) tick();
-    else lockState.timer = setTimeout(tick, MS_PER_SECOND);
+      },
+    );
   }
 
   /**
@@ -92,6 +67,7 @@
    * @return {!Promise} Settles once the page is drawn.
    */
   V.start = async function () {
+    ui.bindMenus();
     stopCountdown(true);
     V.clearSession();
     Object.assign(S, { error: "", askKey: false, keyError: "" });
@@ -126,13 +102,15 @@
    * @param {!Error} e Why it was refused.
    */
   function refused(e) {
+    ui.closeAllDialogs?.();
     stopCountdown(true);
     V.clearSession();
+    var endMs = ui.lockEnd(e);
     var secs = Number(e?.details?.seconds) || 0;
-    var msg = secs > 0 ? withRemaining(e.message, secs) : e.message;
-    if (secs > 0) {
+    var msg = secs > 0 ? ui.withClock(e.message)(Rules.clockText(secs)) : e.message;
+    if (endMs) {
       Object.assign(lockState, {
-        endMs: Date.now() + secs * MS_PER_SECOND,
+        endMs: endMs,
         template: msg,
         currentText: msg,
         expiredText:
@@ -146,7 +124,11 @@
       return;
     }
     V.storeKey("");
-    Object.assign(S, { key: "", askKey: true, keyError: e.code === "key_needed" ? "" : msg });
+    Object.assign(S, {
+      key: e.code === "key_needed" ? "" : S.key,
+      askKey: true,
+      keyError: e.code === "key_needed" ? "" : msg,
+    });
   }
 
   /**
@@ -225,20 +207,23 @@
    * @return {!Element} The bar.
    */
   function topBar(d) {
+    var cat = d ? FormMetadata.category(d.form.category) : "";
     return h(
       "header",
       { class: "admin-bar" },
-      h("h1", null, d ? d.form.title : "Registrations"),
-      d &&
-        FormMetadata.display(d.form).map((item) =>
-          h(
-            "span",
-            { class: "tag-sm" + (item.variant === "subject" ? " tag-subject" : "") },
-            item.value,
-          ),
+      h(
+        "div",
+        { class: "page-head-main" },
+        h(
+          "div",
+          { class: "page-head-row" },
+          h("h1", null, d ? d.form.title : "Registrations"),
+          ui.termTags(d?.form),
+          cat ? h("span", { class: "cat-label" }, cat) : null,
         ),
-      h("span", { class: "muted-note" }, "Viewing as " + S.me.client.name),
-      ui.themeButton(),
+        h("p", { class: "muted-note page-head-sub" }, "Viewing as " + S.me.client.name),
+      ),
+      h("div", { class: "page-head-tools" }, ui.themeButton()),
     );
   }
 
@@ -266,23 +251,28 @@
     var el;
     ui.clear(root);
     if (S.error) {
+      ui.closeAllDialogs?.();
       var closed = V.closedView(S.error);
       root.appendChild(closed);
       bindCountdown(closed.querySelector("p"));
       return;
     }
     if (S.askKey) {
+      ui.closeAllDialogs?.();
       root.appendChild(V.keyView());
       bindCountdown(document.getElementById("access-key-err"));
       el = document.getElementById("access-key");
-      if (el) el.focus();
+      if (el) {
+        el.focus();
+        if (S.keyError) el.select?.();
+      }
       return;
     }
     var d = S.data;
     var page = h("div", { class: "admin-page" }, topBar(d));
     root.appendChild(page);
     if (!d) {
-      page.appendChild(h("div", { class: "empty" }, "No forms have been shared with you yet."));
+      page.appendChild(ui.empty("No forms have been shared with you yet."));
       return;
     }
     page.appendChild(V.toolbar(d));

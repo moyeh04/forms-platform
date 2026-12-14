@@ -21,6 +21,7 @@ const out = path.join(root, "dist");
 const ESBUILD_OPTIONS = {
   minify: true,
   target: "es2019",
+  charset: "utf8",
 };
 
 /**
@@ -58,10 +59,10 @@ const DOMAIN_FIRST = [
   "domain/rules/slots.js",
   "domain/rules/form.js",
   "domain/rules/team-size.js",
-  "domain/rules/progress.js",
-  "domain/rules/progress-marks.js",
-  "domain/rules/marks-config.js",
-  "domain/rules/booking-marks.js",
+  "domain/rules/progress/progress.js",
+  "domain/rules/progress/marks.js",
+  "domain/rules/marks/config.js",
+  "domain/rules/marks/booking.js",
   "domain/rules/submission.js",
   "domain/rules/index.js",
   "domain/form-metadata/read.js",
@@ -114,16 +115,51 @@ function rawBundleSource() {
   return { code: files.map(read).join("\n"), files };
 }
 
+/** The files at the top of backend/ that stay in global Apps Script scope. */
+const GLOBAL_ENTRY_FILES = ["backend/entry-points.js", "backend/main.js"];
+
+/** Internal module namespaces called by global Apps Script entry points. */
+const ENTRY_EXPORTS = [
+  "RequestMemo",
+  "AuthService",
+  "RegistrySetup",
+  "SheetViewsScheduler",
+  "MenuService",
+  "Lock",
+  "SheetCache",
+  "PrintDialog",
+  "Routes",
+  "ApiError",
+  "Constants",
+];
+
 /**
- * Joins the domain files and the backend files into one script, minifies it
- * with esbuild for Apps Script V8, and refuses it when it does not parse.
+ * Joins the domain files and the backend files into one script, scoping
+ * internal modules inside a single closure while keeping Apps Script global
+ * entry points top-level, minifies it with esbuild for V8, and parses it.
  *
  * @return {{code: string, files: !Array<string>}} The script and the files
  *     it holds, in order.
  */
 function bundleSource() {
-  const { code: joined, files } = rawBundleSource();
-  const code = esbuild.transformSync(joined, ESBUILD_OPTIONS).code;
+  const { files } = rawBundleSource();
+  const entrySet = new Set(GLOBAL_ENTRY_FILES);
+  const internal = files
+    .filter((f) => !entrySet.has(f))
+    .map(read)
+    .join("\n");
+  const entry = files
+    .filter((f) => entrySet.has(f))
+    .map(read)
+    .join("\n");
+  const bindings = ENTRY_EXPORTS.map((n) => `var ${n}=__FP.${n};`).join("\n");
+  const exported = ENTRY_EXPORTS.join(",");
+  const scoped = [
+    `var __FP=(function(){\n${internal}\nreturn {${exported}};\n})();`,
+    bindings,
+    entry,
+  ].join("\n");
+  const code = esbuild.transformSync(scoped, ESBUILD_OPTIONS).code;
 
   // Fail loudly on syntax errors instead of discovering them in the editor.
   // oxlint-disable-next-line no-new -- compiling the bundle is the check; the script is never run

@@ -16,6 +16,7 @@
   var HAS_SCHEME = /^[a-z][a-z0-9+.-]*:/i;
   var WHITESPACE = /\s/;
   var CHUNK_URL = /^assets\/bundles\/[a-z0-9-]+\.(?:css|js)(?:\?v=[a-z0-9]+)?$/i;
+  var DEFAULT_LINK_ICON = 15;
 
   /**
    * Says whether an `href` attribute value uses an allowed scheme (`https:`,
@@ -228,9 +229,43 @@
     return chunkPromises[name];
   };
 
+  /**
+   * Builds a safe external link (`target="_blank" rel="noopener noreferrer"`),
+   * returning null when `rawHref` is not a valid HTTP(S) URL.
+   *
+   * @param {*} rawHref Raw URL string.
+   * @param {string=} label Link text; defaults to `'Open link'`.
+   * @param {{iconName: (string|undefined), iconSize: (number|undefined),
+   *     iconBefore: (boolean|undefined), cls: (string|undefined),
+   *     role: (string|undefined), title: (string|undefined)}=} opts Link options.
+   * @return {?Element} Anchor element, or null when unsafe.
+   */
+  function extLink(rawHref, label, opts) {
+    var href = safeHref(rawHref);
+    if (!href) return null;
+    var o = opts || {};
+    var text = label || "Open link";
+    var glyph =
+      o.iconName && App.ui.icon ? App.ui.icon(o.iconName, o.iconSize || DEFAULT_LINK_ICON) : null;
+    var kids = o.iconBefore ? [glyph, text] : [text, glyph];
+    return h(
+      "a",
+      {
+        href: href,
+        target: "_blank",
+        rel: "noopener noreferrer",
+        class: o.cls || null,
+        role: o.role || null,
+        title: o.title || null,
+      },
+      kids,
+    );
+  }
+
   App.ui = App.ui || {};
   App.ui.h = h;
   App.ui.clear = clear;
   App.ui.bdi = bdi;
   App.ui.safeHref = safeHref;
+  App.ui.extLink = extLink;
 })(window.App);

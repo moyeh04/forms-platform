@@ -6,6 +6,7 @@
  */
 
 var KeysService = (function () {
+  var [AE, CR] = [ApiError, Crypto];
   var KEY_DIGITS_ = Rules.editKeyDigits();
   var ISSUE_TRIES_ = 60;
   var DEFAULT_KEY_DAYS_ = 7;
@@ -20,7 +21,7 @@ var KeysService = (function () {
    * @return {string} The hash stored in the `keyHash` column.
    */
   function keyHash_(form, key) {
-    return Crypto.sha256Hex(Properties.pepper() + ":key:" + form.id + ":" + key);
+    return CR.sha256Hex(Properties.pepper() + ":key:" + form.id + ":" + key);
   }
 
   /**
@@ -31,7 +32,7 @@ var KeysService = (function () {
    * @return {string} The pad, as hex digits.
    */
   function keyPad_(form, responseId) {
-    return Crypto.sha256Hex(Properties.pepper() + ":seal:" + form.id + ":" + responseId);
+    return CR.sha256Hex(Properties.pepper() + ":seal:" + form.id + ":" + responseId);
   }
 
   /**
@@ -42,7 +43,7 @@ var KeysService = (function () {
    * @return {string} The sealed key.
    */
   function sealKey_(form, responseId, key) {
-    return Crypto.sealDigits(keyPad_(form, responseId), key);
+    return CR.sealDigits(keyPad_(form, responseId), key);
   }
 
   /**
@@ -53,7 +54,7 @@ var KeysService = (function () {
    * @return {string} The key, or an empty string when the seal is not one.
    */
   function unsealKey_(form, responseId, seal) {
-    return Crypto.unsealDigits(keyPad_(form, responseId), seal, KEY_DIGITS_);
+    return CR.unsealDigits(keyPad_(form, responseId), seal, KEY_DIGITS_);
   }
 
   /**
@@ -69,11 +70,11 @@ var KeysService = (function () {
       if (!r.deleted && r.keyHash) used[r.keyHash] = true;
     });
     for (var i = 0; i < ISSUE_TRIES_; i++) {
-      var key = Crypto.randomDigits(KEY_DIGITS_);
+      var key = CR.randomDigits(KEY_DIGITS_);
       var h = keyHash_(form, key);
       if (!used[h]) return { key: key, hash: h };
     }
-    ApiError.fail("keys_exhausted", "No free edit keys are left for this form.");
+    AE.fail("keys_exhausted", "No free edit keys are left for this form.");
   }
 
   /**
@@ -96,7 +97,7 @@ var KeysService = (function () {
    * @return {string} The instant the key stops working, in ISO form.
    */
   function keyExpiry_(form) {
-    return Time.isoAfterDays(Date.now(), form.editKey?.days || DEFAULT_KEY_DAYS_);
+    return Time.isoAfterDays(Date.now(), (form.editKey && form.editKey.days) || DEFAULT_KEY_DAYS_);
   }
 
   /**
@@ -105,8 +106,8 @@ var KeysService = (function () {
    * @throws {ApiError} `key_disabled` when keys are off.
    */
   function requireKeyEnabled_(form) {
-    if (!form.editKey?.enabled)
-      ApiError.fail("key_disabled", "Editing with a key is turned off for this form.");
+    if (!form.editKey || !form.editKey.enabled)
+      AE.fail("key_disabled", "Editing with a key is turned off for this form.");
   }
 
   /**
@@ -123,7 +124,7 @@ var KeysService = (function () {
         details.seconds > 0
           ? "Too many wrong keys. Try again in " + Time.clockText(details.seconds) + "."
           : "Too many wrong keys. Try again shortly.";
-      ApiError.fail("too_many_attempts", msg, details);
+      AE.fail("too_many_attempts", msg, details);
     }
     return fails.count;
   }
@@ -157,12 +158,12 @@ var KeysService = (function () {
       var found = h ? ResponsesRepository.findByKeyHash(form, h) : null;
       if (!found) {
         RateLimit.record(tag, fails + 1, BAD_KEY_WINDOW_S_);
-        ApiError.fail("bad_key", "That key is not right.");
+        AE.fail("bad_key", "That key is not right.");
       }
       return found;
     });
     if (!anyAge && keyExpired_(hit))
-      ApiError.fail(
+      AE.fail(
         "key_expired",
         "This key has expired. " +
           "Ask your instructor to extend it, or to make the change for you.",
@@ -225,13 +226,13 @@ var KeysService = (function () {
   function parseSpan_(req) {
     if (req.until) {
       var t = Date.parse(String(req.until));
-      if (Number.isNaN(t)) ApiError.fail("bad_date", "That end date is not a date.");
-      if (t <= Date.now()) ApiError.fail("bad_date", "Pick an end date in the future.");
+      if (Number.isNaN(t)) AE.fail("bad_date", "That end date is not a date.");
+      if (t <= Date.now()) AE.fail("bad_date", "Pick an end date in the future.");
       return { days: 0, until: new Date(t).toISOString() };
     }
     var days = parseInt(req.days, 10);
     if (!(days >= 1 && days <= KEY_EXTEND_MAX_DAYS_))
-      ApiError.fail("bad_days", "Extend by 1 to " + KEY_EXTEND_MAX_DAYS_ + " days.");
+      AE.fail("bad_days", "Extend by 1 to " + KEY_EXTEND_MAX_DAYS_ + " days.");
     return { days: days, until: "" };
   }
 
@@ -250,7 +251,7 @@ var KeysService = (function () {
         which === "all" ? true : which === "expired" ? keyExpired_(r) : ids.indexOf(r.id) !== -1,
       );
       if (which === "chosen" && picked.length !== ids.length)
-        ApiError.fail(
+        AE.fail(
           "submission_not_found",
           "A chosen registration no longer exists. Open the list again.",
         );
@@ -275,7 +276,7 @@ var KeysService = (function () {
     var which = String(req.which || "chosen");
     var ids = Array.isArray(req.ids) ? req.ids.map(String) : [];
     if (which === "chosen" && !ids.length)
-      ApiError.fail("none_chosen", "Choose at least one registration.");
+      AE.fail("none_chosen", "Choose at least one registration.");
     return { changed: extendKeys_(form, which, ids, span), keys: listKeys_(form) };
   }
 

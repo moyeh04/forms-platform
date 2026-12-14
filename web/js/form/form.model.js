@@ -49,6 +49,7 @@
     keyInfo: null,
     ownSlot: "",
     result: null,
+    keyDraft: "",
     keyError: "",
     progress: null,
     expiredProgress: null,

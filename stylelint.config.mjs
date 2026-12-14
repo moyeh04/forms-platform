@@ -82,7 +82,7 @@ export default {
       // The ticket and the island trail place their parts on a picture, measured from its left
       // edge; the picture does not mirror in Arabic, so neither do they. font-size-adjust still
       // stays disallowed because it inherits across font stacks.
-      files: ["web/css/app/ticket.css", "web/css/app/route.css"],
+      files: ["web/css/app/form/ticket.css", "web/css/app/form/route.css"],
       rules: {
         "property-disallowed-list": [[FONT_SIZE_ADJUST], { message: NO_FONT_SIZE_ADJUST }],
       },

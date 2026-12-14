@@ -13,7 +13,12 @@ var PrintController = (function () {
       ApiError.fail("wrong_type", "Only reservation forms have days to print.");
     return PrintService.printResult(
       form,
-      PrintService.printReservations(form, String(req.dayId || ""), !!req.includeEmpty),
+      PrintService.printReservations(
+        form,
+        String(req.dayId || ""),
+        !!req.includeEmpty,
+        req.columns,
+      ),
     );
   }
 
@@ -27,7 +32,7 @@ var PrintController = (function () {
     var form = FormsService.requireForm(req.slug || req.id);
     if (!Rules.isTeamForm(form))
       ApiError.fail("wrong_type", "Only team and task forms have a team list.");
-    return PrintService.printResult(form, PrintService.printTeamList(form));
+    return PrintService.printResult(form, PrintService.printTeamList(form, req.columns));
   }
 
   /**
@@ -39,7 +44,7 @@ var PrintController = (function () {
   function marks(req) {
     var form = FormsService.requireForm(req.slug || req.id);
     if (!Rules.marksOn(form)) ApiError.fail("wrong_type", "Marks are not enabled on this form.");
-    return PrintService.printResult(form, PrintService.printMarks(form));
+    return PrintService.printResult(form, PrintService.printMarks(form, req.columns));
   }
 
   return { reservations, teamList, marks };

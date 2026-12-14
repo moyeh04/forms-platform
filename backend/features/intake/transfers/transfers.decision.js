@@ -5,6 +5,7 @@
  */
 
 var TransfersDecision = (function () {
+  var [R, AE] = [Rules, ApiError];
   /**
    * Finds a waiting request.
    * @param {!Array<!Object>} all Every request.
@@ -16,7 +17,7 @@ var TransfersDecision = (function () {
   function requirePending_(all, id, fromId) {
     var t = all.find((x) => x.id === String(id) && x.status === "pending");
     if (!t || (fromId && t.fromId !== fromId)) {
-      ApiError.fail("transfer_gone", "This request was already answered.");
+      AE.fail("transfer_gone", "This request was already answered.");
     }
     return t;
   }
@@ -34,7 +35,7 @@ var TransfersDecision = (function () {
     if (!to) {
       t.status = "closed";
       TransfersRepository.saveTransfer(form, t);
-      ApiError.fail("transfer_gone", "The team that asked no longer exists.");
+      AE.fail("transfer_gone", "The team that asked no longer exists.");
     }
     return to;
   }
@@ -53,7 +54,7 @@ var TransfersDecision = (function () {
     if (!from || from.id === t.toId || !holds_(form, from, t)) {
       t.status = "closed";
       TransfersRepository.saveTransfer(form, t);
-      ApiError.fail("transfer_gone", "That team no longer holds this student.");
+      AE.fail("transfer_gone", "That team no longer holds this student.");
     }
     return from;
   }
@@ -66,7 +67,7 @@ var TransfersDecision = (function () {
    * @return {boolean} True when the student is already in the team.
    */
   function holds_(form, team, t) {
-    return Rules.membersOf(form, team.data).some((m) => String(m.code) === t.code);
+    return R.membersOf(form, team.data).some((m) => String(m.code) === t.code);
   }
 
   /**
@@ -78,10 +79,10 @@ var TransfersDecision = (function () {
    * @throws {ApiError} `transfer_full` when there is no room.
    */
   function checkRoom_(form, to, toList, t) {
-    var mf = Rules.fieldByRole(form, "members");
-    var most = mf.max == null ? Rules.teamSizeRange(form).max - 1 : mf.max;
+    var mf = R.fieldByRole(form, "members");
+    var most = mf.max == null ? R.teamSizeRange(form).max - 1 : mf.max;
     if (!holds_(form, to, t) && toList.length >= most) {
-      ApiError.fail("transfer_full", "The team that asked is full now.");
+      AE.fail("transfer_full", "The team that asked is full now.");
     }
   }
 
@@ -108,22 +109,19 @@ var TransfersDecision = (function () {
    * @throws {ApiError} `transfer_leader` or `transfer_empty_confirm`.
    */
   function cancelLoneTeam_(form, rows, r, ctx) {
-    var t = ctx.transfer;
-    var answer = ctx.answer;
+    var [t, answer, ks] = [ctx.transfer, ctx.answer, KeysService];
     if (answer.by !== "admin" || r.id !== t.fromId) {
-      ApiError.fail("transfer_leader", "This student leads a team alone and cannot be moved.");
+      AE.fail("transfer_leader", "This student leads a team alone and cannot be moved.");
     }
     if (!answer.cancelEmpty || answer.next) {
-      ApiError.fail(
+      AE.fail(
         "transfer_empty_confirm",
         "Nobody is left in " + r.ref + ". Confirm cancelling that team to move its leader.",
       );
     }
-    var email = String(Rules.valueByRole(form, r.data, "email") || "");
-    var parentKey = r.keySeal ? KeysService.unsealKey(form, r.id, r.keySeal) : "";
-    if (parentKey && r.keyHash && KeysService.keyHash(form, parentKey) !== r.keyHash) {
-      parentKey = "";
-    }
+    var email = String(R.valueByRole(form, r.data, "email") || "");
+    var parentKey = r.keySeal ? ks.unsealKey(form, r.id, r.keySeal) : "";
+    if (parentKey && r.keyHash && ks.keyHash(form, parentKey) !== r.keyHash) parentKey = "";
     var sharedCode = !!r.code && rows.some((x) => x.id !== r.id && x.code === r.code);
     r.deleted = true;
     r.keyHash = "";
@@ -147,10 +145,10 @@ var TransfersDecision = (function () {
    *     cancelledEmail: string, changedChildren: !Array<!Object>}} Outcome.
    */
   function takeFromSource_(form, rows, from, ctx) {
-    var t = ctx.transfer;
-    var mf = Rules.fieldByRole(form, "members");
-    var codeId = TransfersMembers.codeId(form);
-    var min = Rules.teamSizeRange(form).min;
+    var [t, tm] = [ctx.transfer, TransfersMembers];
+    var mf = R.fieldByRole(form, "members");
+    var codeId = tm.codeId(form);
+    var min = R.teamSizeRange(form).min;
     var out = {
       underMin: false,
       handed: false,
@@ -158,9 +156,9 @@ var TransfersDecision = (function () {
       cancelledEmail: "",
       changedChildren: [],
     };
-    var mine = Rules.membersOf(form, from.data).find((m) => String(m.code) === t.code);
+    var mine = R.membersOf(form, from.data).find((m) => String(m.code) === t.code);
     if (!mine) return out;
-    if (mine.leader && !TransfersMembers.listOf(form, from.data).length) {
+    if (mine.leader && !tm.listOf(form, from.data).length) {
       var gone = cancelLoneTeam_(form, rows, from, ctx);
       out.cancelled = gone.ref;
       out.cancelledEmail = gone.email;
@@ -168,11 +166,12 @@ var TransfersDecision = (function () {
       return out;
     }
     if (mine.leader) {
-      TransfersMembers.handOver(form, from.data, ctx.answer.next);
+      tm.handOver(form, from.data, ctx.answer.next);
       out.handed = true;
     } else {
       from.data[mf.id] = (from.data[mf.id] || []).filter((m) => String(m[codeId]) !== t.code);
     }
+    delete from.data._sizeAccepted;
     out.underMin = from.data[mf.id].length + 1 < min;
     saveTeam_(form, from);
     return out;
@@ -185,7 +184,7 @@ var TransfersDecision = (function () {
    * @param {!Object} t The approved request.
    */
   function closeOthers_(form, all, t) {
-    all.forEach(function (x) {
+    all.forEach((x) => {
       if (x.id !== t.id && x.status === "pending" && x.code === t.code) {
         x.status = "closed";
         TransfersRepository.saveTransfer(form, x);
@@ -204,26 +203,26 @@ var TransfersDecision = (function () {
    *     changedChildren: !Array<!Object>}} Outcome of the move.
    */
   function approve_(form, all, t, answer) {
-    var rows = ResponsesRepository.readResponses(form);
+    var [rr, tr, tm] = [ResponsesRepository, TransfersRepository, TransfersMembers];
+    var rows = rr.readResponses(form);
     var to = requireAsker_(form, rows, t);
     var from = requireHolder_(form, rows, t);
-    var toList = TransfersMembers.listOf(form, to.data);
+    var toList = tm.listOf(form, to.data);
     checkRoom_(form, to, toList, t);
     TeamNumbers.keepTeamNumbers(form, rows);
     var moved = takeFromSource_(form, rows, from, { transfer: t, answer: answer });
     if (moved.cancelled) {
-      to = requireAsker_(form, ResponsesRepository.readResponses(form), t);
-      toList = TransfersMembers.listOf(form, to.data);
+      to = requireAsker_(form, rr.readResponses(form), t);
+      toList = tm.listOf(form, to.data);
     }
     if (!holds_(form, to, t)) {
-      to.data[Rules.fieldByRole(form, "members").id] = toList.concat([t.member]);
+      to.data[R.fieldByRole(form, "members").id] = toList.concat([t.member]);
       saveTeam_(form, to);
     }
     t.status = "approved";
     t.decidedBy = answer.by;
-    TransfersRepository.saveTransfer(form, t);
-    var freshTransfers = moved.cancelled ? TransfersRepository.readTransfers(form) : all;
-    closeOthers_(form, freshTransfers, t);
+    tr.saveTransfer(form, t);
+    closeOthers_(form, moved.cancelled ? tr.readTransfers(form) : all, t);
     return {
       transfer: t,
       underMin: moved.underMin,
@@ -250,19 +249,20 @@ var TransfersDecision = (function () {
    *     `transfer_empty_confirm`, or a hand-over error.
    */
   function decide(form, id, answer) {
+    var tr = TransfersRepository;
     if (answer.by === "leader") {
       var owner = ResponsesRepository.readResponses(form).find(
         (r) => r.id === answer.fromId && answer.keyHash && r.keyHash === answer.keyHash,
       );
-      if (!owner) ApiError.fail("bad_key", "That key is not right.");
+      if (!owner) AE.fail("bad_key", "That key is not right.");
     }
-    var all = TransfersRepository.readTransfers(form);
+    var all = tr.readTransfers(form);
     var t = requirePending_(all, id, answer.fromId);
     if (answer.approve) return approve_(form, all, t, answer);
     t.status = "rejected";
     t.decidedBy = answer.by;
     return {
-      transfer: TransfersRepository.saveTransfer(form, t),
+      transfer: tr.saveTransfer(form, t),
       underMin: false,
       handed: false,
       changedChildren: [],
@@ -278,14 +278,15 @@ var TransfersDecision = (function () {
    * @return {!Object} Decision outcome.
    */
   function decideLocked(form, id, answer) {
+    var rn = ResponsesNotify;
     var out = Lock.withLock(() => decide(form, id, answer));
-    ResponsesNotify.afterChange(form);
+    rn.afterChange(form);
     var notified = Object.create(null);
-    (out.changedChildren || []).forEach(function (child) {
+    (out.changedChildren || []).forEach((child) => {
       notified[child.id] = true;
-      ResponsesNotify.afterChange(child);
+      rn.afterChange(child);
     });
-    if (out.transfer?.status === "approved") ResponsesNotify.afterSourceChange(form, notified);
+    if (out.transfer?.status === "approved") rn.afterSourceChange(form, notified);
     TransfersMail.mailDecision(form, out);
     return out;
   }

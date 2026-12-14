@@ -60,10 +60,18 @@
      CMYK range of an office printer: text is plain black, one muted teal
      marks the structure, and fills are light tints that save toner. */
   --print-accent: #2e5e58;
+  --print-head-bg: #2e5e58;
+  --print-head-ink: #fff;
   --print-mute: #505050;
   --print-rule: #c4ccc9;
   --print-head: #e8efed;
   --print-zebra: #f5f8f7;
+  --print-group-a-merged: #dceae4;
+  --print-group-a-row: #eef5f1;
+  --print-group-a-alt: #fff;
+  --print-group-b-merged: #efe3c8;
+  --print-group-b-row: #f9f3e5;
+  --print-group-b-alt: #fff;
   --print-ok: #2f6b3a;
   --print-bad: #9b2a1f;
 

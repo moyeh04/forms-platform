@@ -1,6 +1,7 @@
 /** The questions and pages an admin adds to a form. */
 
 var FormsQuestions = (function () {
+  var AE = ApiError;
   /**
    * Questions an admin adds to a form. A built-in question comes from the
    * template of the form type; a custom one has `custom: true`, an id that
@@ -59,10 +60,10 @@ var FormsQuestions = (function () {
    *     empty.
    */
   function textPair_(text, max) {
-    var en = String(text?.en || "")
+    var en = String((text && text.en) || "")
       .trim()
       .slice(0, max);
-    var ar = String(text?.ar || "")
+    var ar = String((text && text.ar) || "")
       .trim()
       .slice(0, max);
     if (!en && !ar) return null;
@@ -78,7 +79,7 @@ var FormsQuestions = (function () {
    */
   function customLabel_(label) {
     var pair = textPair_(label, LABEL_MAX_);
-    if (!pair) ApiError.fail("bad_question", "A question needs a label.");
+    if (!pair) AE.fail("bad_question", "A question needs a label.");
     return pair;
   }
 
@@ -104,7 +105,7 @@ var FormsQuestions = (function () {
       out.push({ value: value, label: label });
     });
     if (out.length < CHOICES_MIN_) {
-      ApiError.fail("bad_question", "A choice question needs at least two different choices.");
+      AE.fail("bad_question", "A choice question needs at least two different choices.");
     }
     return out.slice(0, CHOICES_MAX_);
   }
@@ -119,7 +120,7 @@ var FormsQuestions = (function () {
    */
   function customField_(f, taken) {
     if (CUSTOM_TYPES_.indexOf(f.type) === -1) {
-      ApiError.fail("bad_question", "That kind of question cannot be added.");
+      AE.fail("bad_question", "That kind of question cannot be added.");
     }
     var keep = QUESTION_ID_.test(String(f.id)) && !taken[f.id];
     var out = {
@@ -151,7 +152,7 @@ var FormsQuestions = (function () {
   function checkLists_(fields, lists) {
     (fields || []).forEach(function (f) {
       if (f.list && Object.keys(lists).indexOf(f.list) === -1) {
-        ApiError.fail("list_not_found", 'The list "' + f.list + '" does not exist.');
+        AE.fail("list_not_found", 'The list "' + f.list + '" does not exist.');
       }
       checkLists_(f.fields, lists);
     });
@@ -173,10 +174,7 @@ var FormsQuestions = (function () {
     form.fields = (form.fields || []).map(function (f) {
       if (!f.custom) return f;
       if (++custom > CUSTOM_LIMIT_) {
-        ApiError.fail(
-          "bad_question",
-          "A form can have at most " + CUSTOM_LIMIT_ + " added questions.",
-        );
+        AE.fail("bad_question", "A form can have at most " + CUSTOM_LIMIT_ + " added questions.");
       }
       var clean = customField_(f, taken);
       taken[clean.id] = true;
@@ -201,7 +199,7 @@ var FormsQuestions = (function () {
     }
     seen.pages[step.id] = true;
     var title = textPair_(step.title, PAGE_TITLE_MAX_);
-    if (!title) ApiError.fail("bad_question", "A page needs a title.");
+    if (!title) AE.fail("bad_question", "A page needs a title.");
     step.title = title;
     step.fields = (step.fields || []).map(String).filter(function (id) {
       if (!taken[id] || seen.placed[id]) return false;
@@ -223,7 +221,7 @@ var FormsQuestions = (function () {
     var taken = cleanFields_(form);
     checkLists_(form.fields, ListsRepository.readLists());
     if ((form.steps || []).length > PAGE_LIMIT_) {
-      ApiError.fail("bad_question", "A form can have at most " + PAGE_LIMIT_ + " pages.");
+      AE.fail("bad_question", "A form can have at most " + PAGE_LIMIT_ + " pages.");
     }
     var seen = { pages: {}, placed: {} };
     (form.steps || []).forEach(function (step) {

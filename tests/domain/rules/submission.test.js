@@ -60,3 +60,128 @@ test("Submission: blocks duplicate codes, excess members, and invalid slot choic
   );
   assert.equal(R.validateField(f, null, { form }).error, "required");
 });
+
+test("Submission: enforces Bylaw 2018 -T# section and 418-420 code without false positives", () => {
+  const mkForm = (sections, withCurriculum = true) => ({
+    fields: [
+      { id: "leader_code", type: "code", role: "code", required: true, length: 7 },
+      {
+        id: "section",
+        type: "select",
+        required: true,
+        options: sections.map((v) => ({ value: v, label: { en: v, ar: v } })),
+      },
+      ...(withCurriculum
+        ? [
+            {
+              id: "curriculum",
+              type: "select",
+              required: true,
+              options: ["2012", "2018", "2020"].map((v) => ({ value: v, label: { en: v, ar: v } })),
+            },
+          ]
+        : []),
+    ],
+  });
+  const form = mkForm(["4C-TH1", "4C-O1", "4C-T1", "4C-T2"]);
+
+  for (const code of ["4180001", "4194321", "4209999"]) {
+    const ok = R.validateSubmission(form, {
+      leader_code: code,
+      section: "4C-T1",
+      curriculum: "2018",
+    });
+    assert.equal(ok.ok, true, code);
+  }
+
+  const badBoth = R.validateSubmission(form, {
+    leader_code: "4230999",
+    section: "4C-TH1",
+    curriculum: "2018",
+  });
+  assert.equal(badBoth.ok, false);
+  assert.equal(badBoth.errors.leader_code.error, "bylaw_2018_code");
+  assert.equal(badBoth.errors.section.error, "bylaw_2018_section");
+
+  for (const badCode of ["4170001", "4210001"]) {
+    const res = R.validateSubmission(form, {
+      leader_code: badCode,
+      section: "4C-T2",
+      curriculum: "2018",
+    });
+    assert.equal(res.errors.leader_code.error, "bylaw_2018_code", badCode);
+  }
+
+  // Zero false positives for Bylaw 2020, 2012, forms without curriculum, or forms with no -T# list.
+  assert.equal(
+    R.validateSubmission(form, { leader_code: "4200001", section: "4C-TH1", curriculum: "2020" })
+      .ok,
+    true,
+  );
+  assert.equal(
+    R.validateSubmission(form, { leader_code: "4230999", section: "4C-TH1", curriculum: "2012" })
+      .ok,
+    true,
+  );
+  assert.equal(
+    R.validateSubmission(mkForm(["4C-TH1", "4C-T1"], false), {
+      leader_code: "4230999",
+      section: "4C-TH1",
+    }).ok,
+    true,
+  );
+  assert.equal(
+    R.validateSubmission(mkForm(["1", "2"]), {
+      leader_code: "4180001",
+      section: "1",
+      curriculum: "2018",
+    }).ok,
+    true,
+  );
+
+  // Teammate Bylaw 2018 enforcement (even when leader is Bylaw 2020).
+  const withMembers = {
+    fields: [
+      ...form.fields,
+      {
+        id: "members",
+        type: "members",
+        role: "members",
+        min: 0,
+        max: 3,
+        fields: [
+          { id: "code", type: "code", role: "code", required: true, length: 7 },
+          {
+            id: "section",
+            type: "select",
+            required: true,
+            options: ["4C-TH1", "4C-T1"].map((v) => ({ value: v, label: { en: v, ar: v } })),
+          },
+          {
+            id: "curriculum",
+            type: "select",
+            required: true,
+            options: ["2018", "2020"].map((v) => ({ value: v, label: { en: v, ar: v } })),
+          },
+        ],
+      },
+    ],
+  };
+  const badMate = R.validateSubmission(withMembers, {
+    leader_code: "4230999",
+    section: "4C-TH1",
+    curriculum: "2020",
+    members: [{ code: "4230888", section: "4C-TH1", curriculum: "2018" }],
+  });
+  assert.equal(badMate.ok, false);
+  assert.equal(badMate.errors.members.nested["0.code"].error, "bylaw_2018_code");
+  assert.equal(badMate.errors.members.nested["0.section"].error, "bylaw_2018_section");
+
+  const okMate = R.validateSubmission(withMembers, {
+    leader_code: "4230999",
+    section: "4C-TH1",
+    curriculum: "2020",
+    members: [{ code: "4190888", section: "4C-T1", curriculum: "2018" }],
+  });
+  assert.equal(okMate.ok, true);
+});

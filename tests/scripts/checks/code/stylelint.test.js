@@ -57,9 +57,9 @@ test("Stylelint config: font-size-adjust is refused in base and picture styleshe
 
   for (const [file, prop] of [
     ["web/css/theme.css", "font-size-adjust: from-font;"],
-    ["web/css/admin/layout.css", "FONT-SIZE-ADJUST: 0.5;"],
-    ["web/css/app/ticket.css", "font-size-adjust: from-font;"],
-    ["web/css/app/route.css", "Font-Size-Adjust: 0.5;"],
+    ["web/css/admin/shell/layout.css", "FONT-SIZE-ADJUST: 0.5;"],
+    ["web/css/app/form/ticket.css", "font-size-adjust: from-font;"],
+    ["web/css/app/form/route.css", "Font-Size-Adjust: 0.5;"],
   ]) {
     const result = await lint.lint({
       code: `body {\n  ${prop}\n}\n`,
@@ -76,7 +76,7 @@ test("Stylelint config: font-size-adjust is refused in base and picture styleshe
     code:
       "/* font-size-adjust: from-font; */\n" +
       '.pin {\n  left: 0;\n  content: "font-size-adjust: 0.5";\n}\n',
-    codeFilename: path.join(root, "web/css/app/ticket.css"),
+    codeFilename: path.join(root, "web/css/app/form/ticket.css"),
     config,
     cwd: root,
   });

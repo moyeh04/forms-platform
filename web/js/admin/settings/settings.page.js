@@ -12,10 +12,7 @@
   var h = ui.h;
   var icon = ui.icon;
 
-  /**
-   * Which sections are open, by form id, so a save (which draws the page
-   * again) does not fold them.
-   */
+  /** Which sections are open, by form id, so saves keep folds open. */
   var opened = {};
 
   /**
@@ -32,9 +29,7 @@
   }
 
   /**
-   * Tells whether a reservation offers no day yet, so its Timetable tab
-   * asks for attention.
-   *
+   * Tells whether a reservation offers no day yet.
    * @param {!Object} f The form.
    * @return {boolean} True when it has no day.
    */
@@ -44,8 +39,7 @@
 
   /**
    * Keeps whether a section is open.
-   *
-   * @param {!Object} open The open sections of the form, by title.
+   * @param {!Object} open Open sections by title.
    * @param {string} title The section.
    * @param {boolean} isOpen Whether it is open now.
    */
@@ -55,32 +49,28 @@
 
   /**
    * Draws the panel that deletes the form.
-   *
    * @param {!Object} f The form.
    * @return {!Element} The panel.
    */
   function dangerPanel(f) {
+    var btn = h(
+      "button",
+      {
+        type: "button",
+        class: "btn btn-danger",
+        name: "delete-form",
+        onclick: () => A.deleteForm(f, () => (window.location.hash = "#/")),
+      },
+      icon("trash", A.ICON_SIZE.LINE),
+      "Delete form",
+    );
     var panel = A.panel(
       "Delete this form",
       "The link stops working and the form leaves the dashboard. Its Google" +
         " Sheet moves to the Drive trash for 30 days. To stop new" +
         " registrations but keep everything, set the status to Closed or" +
         " Archived instead.",
-      h(
-        "button",
-        {
-          type: "button",
-          class: "btn btn-danger",
-          name: "delete-form",
-          onclick: function () {
-            A.deleteForm(f, function () {
-              window.location.hash = "#/";
-            });
-          },
-        },
-        icon("trash", A.ICON_SIZE.LINE),
-        "Delete form",
-      ),
+      btn,
     );
     panel.classList.add("danger-zone");
     return panel;
@@ -90,9 +80,10 @@
    * Draws the panels of a reservation: its teammates and its timetable.
    *
    * @param {!Object} s The settings page, which keeps them.
+   * @param {boolean} linked True when linked live to a parent registration form.
    */
-  function reservationPanels(s) {
-    if (s.members) s.teammates = A.teammatesPanel(s);
+  function reservationPanels(s, linked) {
+    if (!linked && s.members) s.teammates = A.teammatesPanel(s);
     s.timetable = A.timetable(s.f, s.res.taken, { today: s.res.today, clockNow: s.res.clockNow });
     s.timetablePanel = A.panel(
       "Timetable",
@@ -104,66 +95,65 @@
   }
 
   /**
-   * Draws every panel and puts them in their tabs. The order matters: the
-   * question list reads the section rule, and the teammates reuse the
-   * question rows.
-   *
+   * Draws every panel and puts them in their tabs. Linked key-booked
+   * reservations omit the redundant Questions tab and show a live-link card.
    * @param {!Object} s The settings page, which keeps the panels.
-   * @return {!Array<!Object>} The tabs: `id`, `label`, `panels`, and
-   *     `alert()` when the tab can ask for attention.
+   * @return {!Array<!Object>} Tabs with `id`, `label`, `panels`, optional `alert`.
    */
   function buildTabs(s) {
-    var general = A.generalPanel(s);
-    var who = A.whoPanel(s);
-    var keyBooking = s.isReservation ? A.keyBookingPanel(s) : null;
-    if (s.hasSize) s.size = A.teamSizePanels(s);
-    var size = s.size || {};
-    var editKey = A.editKeyPanel(s);
+    var linked = !!(s.isReservation && s.f.keyBooking?.enabled);
+    var [general, who] = [A.generalPanel(s), linked ? null : A.whoPanel(s)];
+    s.keyBookingPanel = s.isReservation ? A.keyBookingPanel(s) : null;
+    var size = (s.size = s.hasSize ? A.teamSizePanels(s) : null) || {};
+    var [editKey, limits, emails] = [A.editKeyPanel(s), A.limitsPanel(s), A.emailsPanel(s)];
     s.editKeyPanel = editKey;
-    var limits = A.limitsPanel(s);
-    var emails = A.emailsPanel(s);
-    s.questionsPanel = A.questionsPanel(s);
-    if (s.isReservation) reservationPanels(s);
+    s.questionsPanel = linked ? null : A.questionsPanel(s);
+    if (s.isReservation) reservationPanels(s, linked);
     var review = A.reviewPanel(s);
     var progress = s.f.type === FormType.TEAM_REGISTRATION ? A.progressPanel(s) : null;
     s.marksPanel = s.isReservation ? A.marksPanel(s) : null;
-    var questions = [s.questionsPanel, size.sizePanel, s.teammates?.panel];
-    var setup = [general, who, editKey, emails, limits, size.alertsPanel];
-    return [
-      { id: "questions", label: "Questions", panels: questions },
-      s.timetablePanel
-        ? {
-            id: "timetable",
-            label: "Timetable",
-            panels: [s.timetablePanel, keyBooking],
-            alert: noDays.bind(null, s.f),
-          }
-        : null,
-      {
-        id: "settings",
-        label: "Setup",
-        panels: setup.concat([review, progress, s.marksPanel, dangerPanel(s.f)]),
-      },
-    ].filter(Boolean);
+    var ov = A.controlsOverview(s, {
+      general,
+      editKey,
+      emails,
+      review,
+      progress,
+      alerts: size.alertsPanel,
+      marks: s.marksPanel,
+    });
+    s.refreshControls = ov.refresh;
+    var setup = [A.linkedBanner(s), ov, general, who, editKey, emails, limits];
+    setup.push(size.alertsPanel, review, progress, s.marksPanel, dangerPanel(s.f));
+    var qTab = linked
+      ? null
+      : {
+          id: "questions",
+          label: "Questions",
+          panels: [s.questionsPanel, size.sizePanel, s.teammates?.panel],
+        };
+    var tTab = s.timetablePanel
+      ? {
+          id: "timetable",
+          label: "Timetable",
+          panels: [A.linkedBanner(s), s.timetablePanel, s.keyBookingPanel],
+          alert: noDays.bind(null, s.f),
+        }
+      : null;
+    return [qTab, tTab, { id: "settings", label: "Setup", panels: setup }].filter(Boolean);
   }
 
   /**
-   * Links each panel to its tab, pins the work areas open, and opens the
-   * sections that were open before the page was drawn again.
-   *
-   * @param {!Object} s The settings page: `tabs`. `sections` is set here,
-   *     every panel in order.
+   * Links each panel to its tab, pins work areas open, and restores open folds.
+   * @param {!Object} s Settings state (`tabs`; sets `sections`).
    */
   function placePanels(s) {
     s.sections = [];
     s.tabs.forEach(function (tab) {
       tab.panels = tab.panels.filter(Boolean);
-      tab.panels.forEach(function (n) {
-        n.tab = tab;
-      });
+      tab.panels.forEach((n) => (n.tab = tab));
       s.sections = s.sections.concat(tab.panels);
     });
-    s.questionsPanel.pin();
+    if (s.questionsPanel) s.questionsPanel.pin();
     if (s.timetablePanel) s.timetablePanel.pin();
     opened[s.f.id] = opened[s.f.id] || {};
     var open = opened[s.f.id];
@@ -175,9 +165,7 @@
   }
 
   /**
-   * Shows a tab and draws the tab bar again. The address follows the tab
-   * without loading the page again, so changes in other tabs stay.
-   *
+   * Shows a tab and redraws the tab bar without reloading the page.
    * @param {!Object} s The settings page: `tabs`, `sections`, `tabBar`.
    * @param {!Object} tab The tab.
    */
@@ -255,12 +243,24 @@
     s.discard = discardEdits.bind(null, mount, s);
     ui.clear(mount);
     var host = h("div");
-    host.appendChild(A.formHead(s.f));
     s.tabs = buildTabs(s);
     placePanels(s);
     s.tabBar = h("div");
     s.show = showTab.bind(null, s);
     var bar = A.saveBar(s);
+    var head = A.formHead(s.f, {
+      onStatusSaved: (f) => (
+        (s.f.status = f.status),
+        (s.f.updatedAt = f.updatedAt),
+        s.refreshControls?.()
+      ),
+      onCategorySaved: (f) => (
+        A.applyHeaderCategory(s, f, host),
+        s.refreshControls?.(),
+        bar.refresh()
+      ),
+    });
+    host.appendChild(head);
     host.addEventListener("input", bar.schedule);
     host.addEventListener("change", bar.refresh);
     host.addEventListener("click", bar.refresh);
@@ -291,7 +291,7 @@
       mountSettings(mount, A.settingsState(fresh, slug), cur.activeTab || startTab, ref);
     });
     if (!mount.isConnected) return;
-    if (initial.isReservation) await App.loadChunk("timetable");
+    await App.loadChunk("timetable");
     if (!mount.isConnected) return;
     mountSettings(mount, initial, startTab, ref);
   };

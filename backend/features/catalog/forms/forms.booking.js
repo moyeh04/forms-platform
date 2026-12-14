@@ -4,6 +4,8 @@
  */
 
 var FormsBooking = (function () {
+  var AE = ApiError;
+
   /**
    * Lists the forms a reservation may take keys from: any other form that
    * gives its students a key.
@@ -24,20 +26,17 @@ var FormsBooking = (function () {
    * @throws {ApiError} `bad_key_booking` for a form that cannot use it.
    */
   function normalizeKeyBooking_(form, next) {
-    var enabled = !!next?.enabled;
+    var enabled = !!(next && next.enabled);
     var source =
       next && next.source !== undefined
         ? String(next.source || "")
-        : String(form.keyBooking?.source || "");
+        : String((form.keyBooking && form.keyBooking.source) || "");
     if (!enabled) return { enabled: false, source: source };
     if (form.type !== FormType.RESERVATION) {
-      ApiError.fail("bad_key_booking", "Only a reservation form can be booked with a key.");
+      AE.fail("bad_key_booking", "Only a reservation form can be booked with a key.");
     }
     if (!keyBookingSources_(form).some((f) => f.id === source)) {
-      ApiError.fail(
-        "bad_key_booking",
-        "Choose the registration form whose keys students book with.",
-      );
+      AE.fail("bad_key_booking", "Choose the registration form whose keys students book with.");
     }
     return { enabled: true, source: source };
   }
@@ -50,7 +49,7 @@ var FormsBooking = (function () {
    */
   function keyBookingSource_(form) {
     var kb = form.keyBooking;
-    if (form.type !== FormType.RESERVATION || !kb?.enabled || !kb.source) return null;
+    if (form.type !== FormType.RESERVATION || !kb || !kb.enabled || !kb.source) return null;
     var source = FormsRepository.findForm(kb.source);
     return source && source.id !== form.id ? source : null;
   }

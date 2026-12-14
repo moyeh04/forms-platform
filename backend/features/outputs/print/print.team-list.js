@@ -1,133 +1,90 @@
 /**
- * The print tab of everyone, team by team: each member on a row, with the
- * team number and the task merged down the side of the team.
+ * The print tab of everyone, team by team: each member on a row with
+ * selectable profile columns, merged team number and project/task columns,
+ * cohesive team-group colouring, and auto widths.
  */
 
 var PrintTeamList = (function () {
-  /** The width of each column, in pixels. */
-  var COLUMN_PX_ = {
-    team: 70,
-    name: 330,
-    code: 120,
-    task: 300,
-  };
-
-  /** The widths in column order. */
-  var WIDTHS_ = Object.values(COLUMN_PX_);
-
-  /** How many columns the tab has. */
-  var COLS_ = WIDTHS_.length;
-
-  /** The height of a member row, in pixels. */
+  var ALLOWED_COLS_ = [
+    "team",
+    "name",
+    "code",
+    "section",
+    "phone",
+    "email",
+    "level",
+    "title",
+    "link",
+  ];
+  var DEFAULT_COLS_ = ["team", "name", "code", "title", "link"];
+  var ALIASES_ = { project: "title", task: "title" };
+  var WIDE_COLS_ = 7;
   var ROW_PX_ = 30;
-
-  /** The column of the member names, which are bold. */
-  var NAME_COL_ = 2;
-
-  /** The column of the codes, which are centred. */
-  var CODE_COL_ = 3;
-
-  /** The column of the merged task. */
-  var TASK_COL_ = 4;
-
-  /** The mark after the name of a team leader. */
-  var LEADER_MARK_ = "  ★";
-
-  /** What a task without a title shows. */
   var NO_TITLE_ = "—";
 
   /**
-   * Makes the rows, their tints and the block of each team.
+   * Builds the column layout descriptor for a team list print sheet.
    *
    * @param {!Object} form The form.
-   * @return {{values: !Array<!Array<*>>, links: !Array<?string>,
-   *     shades: !Array<!Array<string>>, blocks: !Array<!Object>}} Rows & links.
+   * @param {?Array<string>=} columns Optional selected column ids.
+   * @return {!Object} Compiled layout descriptor.
    */
-  function teamRows_(form) {
-    var out = { values: [], links: [], shades: [], blocks: [] };
-    TeamsService.teamBlocks(form).forEach(function (t, g) {
-      var tints = SheetStyle.PALETTE.groups[g % 2].shades;
-      var start = out.values.length + PrintLayout.FIRST_ROW;
-      var title = t.response.title || NO_TITLE_;
-      var formula = t.response.link ? SheetViewsLayout.linkFormula(t.response.link, title) : "";
-      t.members.forEach(function (m, i) {
-        var mark = m.leader ? LEADER_MARK_ : "";
-        out.values.push([
-          i === 0 ? t.number : "",
-          i + 1 + ".  " + m.name + mark,
-          m.code,
-          i === 0 ? (formula ? "" : title) : "",
-        ]);
-        out.links.push(i === 0 ? formula || null : "");
-        out.shades.push([
-          PrintLayout.LABEL_FILL,
-          tints[i % 2],
-          tints[i % 2],
-          PrintLayout.LABEL_FILL,
-        ]);
-      });
-      out.blocks.push({ start: start, length: t.members.length });
-    });
-    return out;
-  }
-
-  /**
-   * Writes the member rows under the header, then styles, merges and frames
-   * each team.
-   *
-   * @param {!SpreadsheetApp.Sheet} sh The tab.
-   * @param {{values: !Array<!Array<*>>, links: !Array<?string>,
-   *     shades: !Array<!Array<string>>, blocks: !Array<!Object>}} rows Data.
-   */
-  function writeRows_(sh, rows) {
-    var first = PrintLayout.FIRST_ROW;
-    var n = rows.values.length;
-    sh.getRange(first, 1, n, COLS_)
-      .setValues(SheetViewsLayout.safeGrid(rows.values))
-      .setBackgrounds(rows.shades)
-      .setFontFamily(SheetStyle.PALETTE.font)
-      .setFontSize(PrintLayout.BODY_FONT)
-      .setVerticalAlignment("middle");
-    SheetViewsLayout.writeLinks(sh, first, TASK_COL_, rows.links);
-    sh.getRange(first, NAME_COL_, n, 1).setFontWeight("bold");
-    sh.getRange(first, CODE_COL_, n, 1).setHorizontalAlignment("center");
-    SheetViewsLayout.styleLabelColumn(sh, { row: first, col: 1, rows: n }, PrintLayout.BLACK);
-    SheetViewsLayout.styleLabelColumn(
-      sh,
-      { row: first, col: TASK_COL_, rows: n },
-      PrintLayout.BLACK,
+  function layoutOf_(form, columns) {
+    var thing = TeamsService.teamThing(form);
+    var picked = PrintColumns.pickColumns(columns, ALLOWED_COLS_, DEFAULT_COLS_, ALIASES_);
+    var hasTitle = picked.indexOf("title") !== -1;
+    var wantLink = picked.indexOf("link") !== -1;
+    var shown = hasTitle ? picked.filter((id) => id !== "link") : picked;
+    var cols = shown.map((id) =>
+      PrintColumns.spec(id, id === "title" ? { label: thing, merged: true, center: true } : null),
     );
-    sh.setRowHeights(first, n, ROW_PX_);
-    SheetViewsLayout.mergeBlocks(sh, 1, rows.blocks);
-    SheetViewsLayout.mergeBlocks(sh, TASK_COL_, rows.blocks);
-    var last = n + PrintLayout.HEADER_ROW;
-    SheetViewsLayout.frameBlocks(sh, { cols: COLS_, first: first, last: last }, rows.blocks);
-    PrintLayout.frame(sh.getRange(PrintLayout.HEADER_ROW, 1, 1, COLS_), SheetStyle.PALETTE.ink);
+    var linkId = wantLink ? (hasTitle ? "title" : "link") : "";
+    return PrintColumns.compileCols(cols, {
+      linkId,
+      landscape: cols.length >= WIDE_COLS_,
+    });
   }
 
   /**
    * Rebuilds the print tab of the team list.
    *
    * @param {!Object} form The form.
-   * @return {{sheetName: string, gid: number, count: number,
-   *     landscape: boolean}} The tab; the count is the number of teams.
+   * @param {?Array<string>=} columns Optional selected column ids.
+   * @return {{sheetName: string, gid: number, count: number, landscape: boolean}} The tab.
    */
-  function printList(form) {
-    var ss = RequestMemo.openById(form.sheetId);
-    var sh = SheetViewsLayout.freshView(ss, "Print - Team list");
-    var headers = ["Team", "Team member name", "Code"];
-    headers.push(TeamsService.teamThing(form));
-    var metadata = FormMetadata.caption(form);
-    var caption = metadata ? "  -  " + metadata : "";
-    PrintLayout.paintHeader(sh, form.title + caption + "  -  Team list", headers);
-    SheetStyle.setWidths(sh, WIDTHS_);
-    var rows = teamRows_(form);
-    if (!rows.values.length) {
-      PrintLayout.emptyNote(sh, COLS_, "No registrations yet.");
-      return PrintLayout.printed(sh, 0);
-    }
-    writeRows_(sh, rows);
-    return PrintLayout.printed(sh, rows.blocks.length);
+  function printList(form, columns) {
+    var P = PrintLayout;
+    var layout = layoutOf_(form, columns);
+    var linkOnly = !!(layout.linkCol && layout.cols[layout.linkCol - 1].id === "link");
+    var sh = SheetViewsLayout.freshView(RequestMemo.openById(form.sheetId), "Print - Team list");
+    var rows = P.emptyRows();
+    TeamsService.teamBlocks(form).forEach(function (t, g) {
+      var title = t.response.title || NO_TITLE_;
+      var formula =
+        layout.linkCol && t.response.link
+          ? SheetViewsLayout.linkFormula(t.response.link, linkOnly ? "Open" : title)
+          : "";
+      var fb = { email: t.response.email || "", level: t.response.data?.level || "" };
+      P.appendBlock(rows, layout, {
+        groupIdx: g,
+        members: t.members,
+        formula,
+        readCell: (col, m, i) => {
+          if (col.id === "team") return i === 0 ? t.number : "";
+          if (col.id === "title") return i === 0 ? title : "";
+          if (col.id === "link") return i === 0 ? (t.response.link ? "Open" : NO_TITLE_) : "";
+          return PrintColumns.memberCell(col.id, { i, m, fallback: fb });
+        },
+      });
+    });
+    return P.finishSheet(sh, P.titleOf(form, "Team list"), rows, {
+      layout,
+      emptyNote: "No registrations yet.",
+      rowPx: ROW_PX_,
+      boldName: true,
+      blockFrames: true,
+      countBlocks: true,
+    });
   }
 
   return { printList };

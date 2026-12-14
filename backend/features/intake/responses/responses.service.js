@@ -51,18 +51,22 @@ var ResponsesService = (function () {
   }
 
   /**
-   * Gives what a student sees of a submission.
+   * Gives what a student sees of a submission, stripping internal `_`-prefixed keys.
    *
    * @param {!Object} r The submission.
-   * @return {!Object} Its ref, status, times and answers.
+   * @return {!Object} Its ref, status, times and public answers.
    */
   function publicSubmission_(r) {
+    var data = {};
+    Object.keys(r.data || {}).forEach(function (k) {
+      if (k.charAt(0) !== "_") data[k] = r.data[k];
+    });
     return {
       ref: r.ref,
       status: r.status,
       created: r.created,
       updated: r.updated,
-      data: r.data,
+      data: data,
     };
   }
 
@@ -76,6 +80,7 @@ var ResponsesService = (function () {
   function adminView_(r) {
     var o = Object.assign({}, r);
     o.keyKnown = !!(r.keyHash && r.keySeal);
+    o.sizeAccepted = Rules.readSizeAccepted(r.data);
     delete o._row;
     delete o.keyHash;
     delete o.keySeal;

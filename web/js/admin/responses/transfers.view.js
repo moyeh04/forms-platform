@@ -249,6 +249,7 @@
         return {
           label: "Team " + s.number,
           alert: Rules.sizeAlertOf(alerts, Rules.membersOf(p.form, s.data).length),
+          sizeAccepted: s.sizeAccepted,
         };
       }),
     );

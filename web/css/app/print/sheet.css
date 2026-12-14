@@ -1,0 +1,259 @@
+/* The printed list of the admin and instructor pages: shown only on paper,
+   where it is the only thing printed. Colours come from --print-* tokens in
+   theme.css; tints print exactly so headers and alternating team groups hold. */
+@media print {
+  @page {
+    size: a4;
+    margin: 12mm 10mm 14mm;
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font-size: 8pt;
+    }
+  }
+  body:has(.print-sheet) > :not(.print-sheet) {
+    display: none;
+  }
+  .admin-bar,
+  .toolbar,
+  .savebar,
+  .block-side .actions,
+  .block-actions,
+  .fresh-bar,
+  .no-print {
+    display: none;
+  }
+  .block {
+    break-inside: avoid;
+    box-shadow: none;
+    border-color: var(--print-line);
+  }
+  .block-head,
+  .day-head {
+    background: var(--print-band);
+  }
+  body:has(.print-sheet) {
+    margin: 0;
+    background: var(--print-paper);
+    color: var(--print-ink);
+  }
+  .print-sheet {
+    display: block;
+    width: 100%;
+    font-family: var(--font-body);
+    font-size: 9.5pt;
+    line-height: 1.3;
+    font-variant-numeric: lining-nums;
+    print-color-adjust: exact;
+  }
+
+  /* The heading: the form, what is printed, and when. */
+  .print-sheet header {
+    margin-bottom: 12pt;
+    padding-bottom: 7pt;
+    border-bottom: 2pt solid var(--print-accent);
+  }
+  .print-sheet h1 {
+    margin: 0 0 4pt;
+    font-family: var(--font-title);
+    font-size: 17pt;
+    line-height: 1.15;
+  }
+  .print-sheet header p {
+    margin: 0;
+  }
+  .print-sheet .facts {
+    font-size: 10pt;
+    font-weight: 700;
+  }
+  .print-sheet .note {
+    color: var(--print-mute);
+    font-size: 8.5pt;
+    font-weight: 400;
+  }
+  .print-sheet header .note {
+    margin-top: 2pt;
+  }
+
+  /* A day of a booking form. */
+  .print-sheet h2 {
+    display: flex;
+    align-items: baseline;
+    gap: 8pt;
+    margin: 14pt 0 6pt;
+    padding-inline-start: 6pt;
+    border-inline-start: 3pt solid var(--print-accent);
+    font-family: var(--font-body);
+    font-size: 11pt;
+    line-height: 1.2;
+  }
+  .print-sheet section:first-of-type h2 {
+    margin-top: 0;
+  }
+
+  /* Tables: strict 100% page fit, wrapping long text cleanly without clipping. */
+  .print-table {
+    width: 100%;
+    max-width: 100%;
+    border-collapse: collapse;
+    table-layout: auto;
+  }
+  .print-table thead {
+    display: table-header-group;
+  }
+  .print-table th,
+  .print-table td {
+    padding: 4pt 5pt;
+    border-bottom: 0.5pt solid var(--print-rule);
+    text-align: start;
+    vertical-align: top;
+    overflow-wrap: anywhere;
+  }
+  .print-table thead th {
+    padding-block: 5pt;
+    background: var(--print-head-bg);
+    border-bottom: 1.5pt solid var(--print-accent);
+    color: var(--print-head-ink);
+    font-size: 7.75pt;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    white-space: normal;
+    line-height: 1.2;
+    vertical-align: middle;
+  }
+  .print-table tbody tr {
+    break-inside: avoid;
+  }
+  .print-table tbody:not(.keep) > tr:nth-child(even) > td {
+    background: var(--print-zebra);
+  }
+  .print-table .nm {
+    min-width: 7.5em;
+  }
+  .print-table .num {
+    width: 1.6em;
+    color: var(--print-mute);
+    text-align: center;
+  }
+  .print-table .mono {
+    font-family: var(--font-code);
+    font-size: 8.5pt;
+    white-space: nowrap;
+  }
+  .print-table .col-time {
+    font-family: var(--font-code);
+    font-size: 8.5pt;
+    white-space: normal;
+    line-height: 1.25;
+  }
+  .print-table .col-project {
+    overflow-wrap: anywhere;
+  }
+  .print-table a {
+    color: var(--print-accent);
+  }
+
+  /* Cohesive alternating team groups (soft sage / warm parchment) with rowspan. */
+  .print-table tbody.keep {
+    break-inside: avoid;
+  }
+  .print-table tbody.keep > tr > .merged-cell {
+    vertical-align: middle;
+  }
+  .print-table tbody.keep.group-a > tr > .merged-cell {
+    background: var(--print-group-a-merged);
+  }
+  .print-table tbody.keep.group-a > tr:nth-child(odd) > td:not(.merged-cell) {
+    background: var(--print-group-a-row);
+  }
+  .print-table tbody.keep.group-a > tr:nth-child(even) > td:not(.merged-cell) {
+    background: var(--print-group-a-alt);
+  }
+  .print-table tbody.keep.group-b > tr > .merged-cell {
+    background: var(--print-group-b-merged);
+  }
+  .print-table tbody.keep.group-b > tr:nth-child(odd) > td:not(.merged-cell) {
+    background: var(--print-group-b-row);
+  }
+  .print-table tbody.keep.group-b > tr:nth-child(even) > td:not(.merged-cell) {
+    background: var(--print-group-b-alt);
+  }
+  .print-table tbody.keep > tr.first > * {
+    border-top: 1.5pt solid var(--print-accent);
+  }
+  .print-table tbody th {
+    width: 22%;
+    font-weight: 400;
+  }
+  .print-table tbody th strong {
+    display: block;
+    color: var(--print-accent);
+    font-size: 10pt;
+  }
+  .print-table .lead {
+    margin-inline-start: 4pt;
+    color: var(--print-accent);
+    font-size: 8pt;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+
+  /* The review of a registration: a word, coloured, for each step. */
+  .print-table .review {
+    white-space: nowrap;
+  }
+  .print-table .review .is-approved {
+    color: var(--print-ok);
+    font-weight: 700;
+  }
+  .print-table .review .is-rejected {
+    color: var(--print-bad);
+    font-weight: 700;
+  }
+  .print-table .review .is-pending {
+    color: var(--print-mute);
+  }
+  .print-sheet .keep {
+    break-inside: avoid;
+  }
+
+  /* Auto-landscape and wide custom-criteria marks tables. */
+  @page wide {
+    size: a4 landscape;
+    margin: 10mm 10mm 12mm;
+    @bottom-right {
+      content: "Page " counter(page) " of " counter(pages);
+      font-size: 8pt;
+    }
+  }
+  .print-sheet.is-landscape {
+    page: wide;
+    font-size: 9pt;
+  }
+  .print-sheet.is-landscape .print-table th,
+  .print-sheet.is-landscape .print-table td {
+    padding: 3pt 4pt;
+  }
+  .print-sheet.is-landscape .marks-print thead th {
+    font-size: 7.25pt;
+  }
+  .print-table.marks-print {
+    margin-top: 8pt;
+  }
+  .print-table.marks-print:first-of-type {
+    margin-top: 0;
+  }
+  .print-table.marks-print td.num-mark {
+    text-align: end;
+    font-family: var(--font-code);
+    font-size: 8.5pt;
+    white-space: nowrap;
+  }
+  .print-table.marks-print td.num-mark.merged-cell {
+    text-align: center;
+    font-weight: 700;
+  }
+  .print-table.marks-print td.col-total {
+    font-weight: 700;
+  }
+}

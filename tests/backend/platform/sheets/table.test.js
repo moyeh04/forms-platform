@@ -109,5 +109,7 @@ test("Rows: appendManyPlain writes a batch as plain text in one setValues call",
       `safeCell neutralizes ${JSON.stringify(dangerous)}`,
     );
   }
+  assert.equal(w.call("Table.safeCell", "\x01=CMD()"), "'=CMD()");
+  assert.equal(w.call("Table.safeCell", "\x00\x7f+1+1"), "'+1+1");
   assert.equal(w.call("Table.safeCell", "Normal text"), "Normal text");
 });

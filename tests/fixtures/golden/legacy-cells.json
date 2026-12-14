@@ -33,7 +33,9 @@
    "keySeal",
    "expires",
    "showSizeAlerts",
-   "progress"
+   "progress",
+   "canConfigureMarks",
+   "canAcceptSmallTeams"
   ],
   [
    "c1",
@@ -48,7 +50,9 @@
    "",
    "",
    "1",
-   "see"
+   "see",
+   "0",
+   "0"
   ],
   [
    "c2",
@@ -63,7 +67,9 @@
    "",
    "",
    "0",
-   "see"
+   "see",
+   "0",
+   "0"
   ],
   [
    "c3",
@@ -78,7 +84,9 @@
    "",
    "",
    "1",
-   "see"
+   "see",
+   "0",
+   "0"
   ]
  ]
 }

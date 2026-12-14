@@ -172,6 +172,63 @@ function documentedFindings(root, files, config) {
 }
 
 /**
+ * Finds code folders holding more than the allowed number of direct files.
+ *
+ * @param {!Array<string>} files Every tracked file.
+ * @param {?{max: number, include: !Array<string>, exclude: (!Array<string>|undefined)}} cfg Rule.
+ * @return {!Array<!Object>} One finding per overcrowded folder.
+ */
+function folderSizeFindings(files, cfg) {
+  if (!cfg || !cfg.max) return [];
+  const counts = new Map();
+  for (const file of files) {
+    if (!cfg.include.some((p) => file.startsWith(p))) continue;
+    if ((cfg.exclude || []).some((p) => file.startsWith(p))) continue;
+    const dir = path.posix.dirname(file);
+    counts.set(dir, (counts.get(dir) || 0) + 1);
+  }
+  const out = [];
+  for (const [dir, count] of counts) {
+    if (count <= cfg.max) continue;
+    const msg = `${count} files in one folder (limit ${cfg.max}); group into subfolders`;
+    out.push(finding(`${dir}/`, "folder-size", msg));
+  }
+  return out;
+}
+
+/**
+ * Finds folders where `min` or more files repeat the same hyphenated prefix
+ * (such as `foo.view.js`, `foo-a.view.js`, `foo-b.view.js`), signalling a
+ * missing subfolder.
+ *
+ * @param {!Array<string>} files Every tracked file.
+ * @param {?{min: number, include: !Array<string>}} cfg Rule config.
+ * @return {!Array<!Object>} One finding per repeated prefix cluster.
+ */
+function prefixGroupFindings(files, cfg) {
+  if (!cfg || !cfg.min) return [];
+  const byDir = new Map();
+  for (const file of files) {
+    if (!cfg.include.some((p) => file.startsWith(p))) continue;
+    const dir = path.posix.dirname(file);
+    const stem = path.posix.basename(file).replace(/\..*$/, "");
+    if (!byDir.has(dir)) byDir.set(dir, []);
+    byDir.get(dir).push(stem);
+  }
+  const out = [];
+  for (const [dir, stems] of byDir) {
+    const prefixes = new Set(stems.filter((s) => s.includes("-")).map((s) => s.split("-")[0]));
+    for (const prefix of [...prefixes].toSorted((a, b) => a.localeCompare(b))) {
+      const hit = stems.filter((s) => s === prefix || s.startsWith(`${prefix}-`)).length;
+      if (hit < cfg.min) continue;
+      const msg = `${hit} files share the "${prefix}-" prefix; move them into ${dir}/${prefix}/`;
+      out.push(finding(`${dir}/`, "prefix-group", msg));
+    }
+  }
+  return out;
+}
+
+/**
  * Checks the structure of the whole tree.
  *
  * @param {string} root The repository root.
@@ -187,6 +244,8 @@ function check(root, files, config) {
     ...pageFindings(root, files, rules),
     ...documentedFindings(root, files, rules),
     ...testFindings(files, rules.tests),
+    ...folderSizeFindings(files, rules.folderSize),
+    ...prefixGroupFindings(files, rules.prefixGroups),
   ];
 }
 

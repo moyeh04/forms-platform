@@ -1,6 +1,7 @@
 /** The slots of a reservation form: cleaned, labelled and counted. */
 
 var SlotsRules = (function () {
+  var [R, AE] = [Rules, ApiError];
   /** The length of a slot, in minutes, when the pattern does not say. */
   var DEFAULT_SLOT_MINUTES_ = 20;
 
@@ -24,9 +25,9 @@ var SlotsRules = (function () {
    * @return {boolean} True when valid.
    */
   function validClock_(raw, allowMidnightEnd) {
-    var mins = Rules.toMinutes(raw);
+    var mins = R.toMinutes(raw);
     if (Number.isNaN(mins)) return false;
-    return allowMidnightEnd ? mins <= Rules.MINUTES_PER_DAY : mins < Rules.MINUTES_PER_DAY;
+    return allowMidnightEnd ? mins <= R.MINUTES_PER_DAY : mins < R.MINUTES_PER_DAY;
   }
 
   /**
@@ -40,18 +41,18 @@ var SlotsRules = (function () {
    */
   function cleanTimes_(times) {
     var out = [];
-    (times || []).forEach(function (raw) {
+    (times || []).forEach((raw) => {
       var t = String(raw).replace(/\s+/g, " ").trim();
       if (!t) return;
-      if (t.indexOf("|") !== -1) ApiError.fail("bad_slots", "A time slot cannot contain '|'.");
+      if (t.indexOf("|") !== -1) AE.fail("bad_slots", "A time slot cannot contain '|'.");
       var m = RANGE_24H_.exec(t);
       if (
         !m ||
         !validClock_(m[1], false) ||
         !validClock_(m[2], true) ||
-        Rules.toMinutes(m[1]) === Rules.toMinutes(m[2])
+        R.toMinutes(m[1]) === R.toMinutes(m[2])
       ) {
-        ApiError.fail("bad_slots", '"' + t + '" is not a valid 24-hour time slot.');
+        AE.fail("bad_slots", '"' + t + '" is not a valid 24-hour time slot.');
       }
       if (out.indexOf(t) === -1) out.push(t);
     });
@@ -138,31 +139,29 @@ var SlotsRules = (function () {
    */
   function cleanDay_(d, ctx) {
     var label = String(d.label || "").trim();
-    if (!label)
-      ApiError.fail("bad_slots", 'Every day needs a name, for example "Week 11 - Sunday".');
+    if (!label) AE.fail("bad_slots", 'Every day needs a name, for example "Week 11 - Sunday".');
     var id = Text.slugify(d.id || label);
     var base = id;
     var n = 2;
     while (ctx.seenIds[id]) id = base + "-" + n++;
     ctx.seenIds[id] = true;
     var date = String(d.date || "").trim();
-    if (!ISO_DATE_.test(date) || Rules.shiftDate(date, 0) !== date)
-      ApiError.fail("bad_slots", '"' + label + '" needs a valid date like 2027-11-14.');
-    if (ctx.seenDates[date])
-      ApiError.fail("bad_slots", 'Duplicate date "' + date + '" is not allowed.');
+    if (!ISO_DATE_.test(date) || R.shiftDate(date, 0) !== date)
+      AE.fail("bad_slots", '"' + label + '" needs a valid date like 2027-11-14.');
+    if (ctx.seenDates[date]) AE.fail("bad_slots", 'Duplicate date "' + date + '" is not allowed.');
     ctx.seenDates[date] = true;
     var times = cleanTimes_(d.times);
-    if (!times.length) ApiError.fail("bad_slots", '"' + label + '" has no time slots.');
+    if (!times.length) AE.fail("bad_slots", '"' + label + '" has no time slots.');
     var day = { id: id, label: label, date: date, times: times };
     var overnightTimes = cleanOvernight_(d.overnightTimes, times);
     if (overnightTimes.length) day.overnightTimes = overnightTimes;
     var hours = cleanHours_(d.hours);
     if (hours) day.hours = hours;
-    if (Rules.isPastDate(date, ctx.today)) {
+    if (R.isPastDate(date, ctx.today)) {
       var byId = ctx.existingById[id] || null;
       var byDate = ctx.existingByDate[date] || null;
       if (!byId || byId !== byDate || !samePastDay_(byId, day)) {
-        ApiError.fail("bad_slots", '"' + label + '" cannot be set to a past date.');
+        AE.fail("bad_slots", '"' + label + '" cannot be set to a past date.');
       }
     }
     return day;
@@ -197,11 +196,12 @@ var SlotsRules = (function () {
    * @throws {ApiError} `bad_slots` for a day that is not right.
    */
   function normalizeSlots_(slots, existingSlots) {
-    var capacity = parseInt(slots?.capacity, 10);
+    var s = slots || {};
+    var capacity = parseInt(s.capacity, 10);
     capacity = capacity >= 1 ? Math.min(MAX_CAPACITY_, capacity) : 1;
     var existingById = Object.create(null);
     var existingByDate = Object.create(null);
-    (existingSlots?.days || []).forEach(function (d) {
+    ((existingSlots && existingSlots.days) || []).forEach((d) => {
       if (d.id) existingById[d.id] = d;
       if (d.date) existingByDate[d.date] = d;
     });
@@ -213,16 +213,14 @@ var SlotsRules = (function () {
       today: Time.todayIso(),
     };
     var result = {
-      days: (slots?.days || []).map(function (d) {
-        return cleanDay_(d, ctx);
-      }),
+      days: (s.days || []).map((d) => cleanDay_(d, ctx)),
       capacity: capacity,
       format: "24h",
     };
-    var pattern = cleanPattern_(slots?.pattern);
+    var pattern = cleanPattern_(s.pattern);
     if (pattern) result.pattern = pattern;
-    if (slots?.dayCutoff !== undefined && slots?.dayCutoff !== null && slots?.dayCutoff !== "") {
-      result.dayCutoff = Rules.normalizeCutoff(slots.dayCutoff);
+    if (s.dayCutoff !== undefined && s.dayCutoff !== null && s.dayCutoff !== "") {
+      result.dayCutoff = R.normalizeCutoff(s.dayCutoff);
     }
     return result;
   }
@@ -237,14 +235,9 @@ var SlotsRules = (function () {
    */
   function slotParts_(form, key) {
     var parts = String(key).split("|");
-    var day = (form.slots?.days || []).find(function (d) {
-      return d.id === parts[0];
-    });
-    return {
-      dayId: parts[0],
-      time: parts.slice(1).join("|"),
-      day: day || null,
-    };
+    var days = (form.slots && form.slots.days) || [];
+    var day = days.find((d) => d.id === parts[0]);
+    return { dayId: parts[0], time: parts.slice(1).join("|"), day: day || null };
   }
 
   return {
