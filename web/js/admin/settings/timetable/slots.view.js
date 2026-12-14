@@ -49,6 +49,17 @@
   }
 
   /**
+   * Says what click, drag and Shift+click do in the current mode.
+   * @param {!Object} t Timetable state.
+   * @return {string} The hint.
+   */
+  function footHint(t) {
+    return t.limitMode === "bookings"
+      ? "Click, drag, or Shift+click times to select them."
+      : "Click, drag, or Shift+click times to carve breaks.";
+  }
+
+  /**
    * Builds the slot grid, orphan banner, and break-carving footer for a day.
    * @param {!Object} r Row descriptor.
    * @return {!Element} Slots pane element.
@@ -82,7 +93,7 @@
       h(
         "div",
         { class: "tt-slots-foot" },
-        h("span", { class: "muted-note" }, "Click, drag, or Shift+click times to carve breaks."),
+        h("span", { class: "muted-note" }, footHint(r.t)),
         offCount
           ? TT.linkBtn(
               "restore-off-" + r.i,

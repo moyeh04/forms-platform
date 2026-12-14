@@ -219,5 +219,16 @@
         ),
       );
     }
+    var stale = TT.staleLimits(t);
+    if (stale) {
+      var staleText =
+        A.plural(stale, "slot limit no longer matches", "slot limits no longer match") +
+        " a time and " +
+        (stale === 1 ? "is" : "are") +
+        " not saved.";
+      t.headBox.appendChild(
+        h("div", { class: "banner", role: "status", name: "stale-limits" }, staleText),
+      );
+    }
   };
 })(window.App);

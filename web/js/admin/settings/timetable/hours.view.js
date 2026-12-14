@@ -190,19 +190,44 @@
       ),
       doneBtn,
     );
+    t.pinBox = h("div", { role: "status" });
+    TT.paintPins(t);
     var capRow = TT.stepperRow({
       title: "Bookings per slot",
-      helpEl: h("p", { class: "help" }, "How many teams can book the same time."),
+      helpEl: h(
+        "div",
+        null,
+        h("p", { class: "help" }, "The default for every time. A time can have its own limit."),
+        t.pinBox,
+      ),
       value: TT.capacity(t),
       min: TT.CAPACITY.MIN,
       max: TT.CAPACITY.MAX,
       name: "capacity",
-      downLabel: "Fewer bookings per slot",
-      upLabel: "More bookings per slot",
-      onChange: (n) => ((t.f.slots.capacity = n), t.paintResult()),
+      downLabel: "Fewer bookings per slot by default",
+      upLabel: "More bookings per slot by default",
+      onChange: (n) => (TT.setDefault(t, n), TT.paintPins(t), t.paintResult()),
     });
     return { head: head, capRow: capRow };
   }
+
+  /**
+   * Says, next to the default, how many times keep a higher limit because
+   * they already have more bookings.
+   * @param {!Object} t Timetable state.
+   */
+  TT.paintPins = function (t) {
+    if (!t.pinBox) return;
+    ui.clear(t.pinBox);
+    var n = TT.pinCount(t);
+    if (!n) return;
+    var text =
+      A.plural(n, "time keeps", "times keep") +
+      " a higher limit because " +
+      (n === 1 ? "it already has" : "they already have") +
+      " more bookings.";
+    t.pinBox.appendChild(h("p", { class: "help tt-pin-note" }, text));
+  };
 
   /**
    * Renders the full Rules Command Strip (collapsed bar or expanded editor).

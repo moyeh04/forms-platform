@@ -73,7 +73,7 @@
       { class: "tt-slot is-ended", title: "This time has already passed." },
       h("span", { class: "tt-slot-txt" }, TT.displaySlot(r.t, tm)),
       h("span", { class: "tt-slot-tag" }, "Ended"),
-      n ? h("span", { class: "tt-slot-n" }, String(n)) : null,
+      TT.chipCount(r.t, r.d, tm, n),
     );
   }
 
@@ -90,6 +90,7 @@
     var tm = times[k];
     var n = TT.booked(r.t, d, tm);
     if (ended) return endedChip(r, tm, n);
+    if (r.t.limitMode === "bookings") return pickChip(r, times, k, n);
     var on = d.times.indexOf(tm) !== -1;
     var tip =
       (on ? "Switch off" : "Switch on") +
@@ -98,7 +99,7 @@
       "button",
       {
         type: "button",
-        class: "tt-slot" + (n ? " booked" : ""),
+        class: chipClass(d, tm, n, ""),
         name: "slot-" + r.i + "-" + k,
         "aria-pressed": on ? "true" : "false",
         title: tip,
@@ -126,7 +127,89 @@
         },
       },
       h("span", { class: "tt-slot-txt" }, TT.displaySlot(r.t, tm)),
-      n ? h("span", { class: "tt-slot-n" }, String(n)) : null,
+      TT.chipCount(r.t, d, tm, n),
     );
   };
+
+  /**
+   * Builds a chip's class list: booked, and a limit of its own.
+   * @param {!Object} d Day object.
+   * @param {string} tm Slot string.
+   * @param {number} n Booking count.
+   * @param {string} extra More classes, or ''.
+   * @return {string} The class attribute.
+   */
+  function chipClass(d, tm, n, extra) {
+    return "tt-slot" + extra + (n ? " booked" : "") + (TT.hasOwnLimit(d, tm) ? " has-limit" : "");
+  }
+
+  /**
+   * Draws a chip's count: `booked/limit` for a time with its own limit (or for
+   * every time in Bookings mode), else the booked count, else nothing.
+   * @param {!Object} t Timetable state.
+   * @param {!Object} d Day object.
+   * @param {string} tm Slot string.
+   * @param {number} n Booking count.
+   * @return {?Element} Count badge, or null.
+   */
+  TT.chipCount = function (t, d, tm, n) {
+    var full = t.limitMode === "bookings" || TT.hasOwnLimit(d, tm);
+    if (!full && !n) return null;
+    var text = full ? n + "/" + TT.limitOf(t, d, tm) : String(n);
+    return h("span", { class: "tt-slot-n" }, text);
+  };
+
+  /** Active pointer-drag selection in Bookings mode. */
+  var dragPick = null;
+
+  if (typeof window !== "undefined") {
+    window.addEventListener("pointerup", () => {
+      if (dragPick) dragPick = null;
+    });
+  }
+
+  /**
+   * Draws a Bookings-mode chip: click, drag and Shift+click select times. A
+   * switched-off time cannot be selected.
+   * @param {!Object} r Row descriptor.
+   * @param {!Array<string>} times Offered slots.
+   * @param {number} k Slot index.
+   * @param {number} n Booking count.
+   * @return {!Element} Chip element.
+   */
+  function pickChip(r, times, k, n) {
+    var d = r.d;
+    var tm = times[k];
+    var on = d.times.indexOf(tm) !== -1;
+    var picked = TT.pickOf(r.t, d).indexOf(tm) !== -1;
+    return h(
+      "button",
+      {
+        type: "button",
+        class: chipClass(d, tm, n, " is-pick"),
+        name: "slot-" + r.i + "-" + k,
+        "aria-pressed": picked ? "true" : "false",
+        disabled: !on,
+        title: on
+          ? "Select to set its bookings."
+          : "Switched off. Switch it on to set its bookings.",
+        onpointerdown: (e) => {
+          if (e.button === 0 && !e.shiftKey) dragPick = { r: r, startK: k, moved: false };
+        },
+        onpointerenter: () => {
+          if (!dragPick || dragPick.r.d !== d) return;
+          dragPick.moved = true;
+          TT.pickRange(r, times, dragPick.startK, k);
+        },
+        onclick: (e) => {
+          var moved = dragPick?.moved;
+          dragPick = null;
+          if (!moved) TT.pickAt(r, times, k, !!e?.shiftKey);
+        },
+      },
+      h("span", { class: "tt-slot-txt" }, TT.displaySlot(r.t, tm)),
+      TT.chipCount(r.t, d, tm, n),
+      picked ? h("span", { class: "sr-only" }, ", selected") : null,
+    );
+  }
 })(window.App);

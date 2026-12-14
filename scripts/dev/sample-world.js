@@ -20,6 +20,9 @@ const HTTP_PARTIAL = 206;
 /** Day offsets from today for seeded sample reservation dates. */
 const SAMPLE_OFFSETS = { SEMINAR: 5, DISC_ONE: 3, DISC_TWO: 4 };
 
+/** Bookings the first seminar time takes, above the default of 2. */
+const SEMINAR_FIRST_LIMIT = 3;
+
 /** The times of the seminar: 25 minutes each, 5 minutes apart. */
 const SEMINAR_TIMES = { start: "10:00", end: "11:00", length: 25, gap: 5, style: "24h" };
 
@@ -176,13 +179,14 @@ function seedTeams(world) {
 }
 
 /**
- * Makes a reservation filled in by hand, two places a time, so the places
- * left can be seen.
+ * Makes a reservation filled in by hand, two places a time and three on the
+ * first time, so the places left and a time with its own limit can be seen.
  *
  * @param {!Object} world The in-memory Google.
  */
 function seedSeminar(world) {
   const date = sampleDate(world, SAMPLE_OFFSETS.SEMINAR);
+  const times = world.ctx.Rules.generateSlots(SEMINAR_TIMES);
   openForm(
     world,
     {
@@ -200,7 +204,8 @@ function seedSeminar(world) {
           {
             label: world.ctx.Rules.dayLabel(date),
             date,
-            times: world.ctx.Rules.generateSlots(SEMINAR_TIMES),
+            times,
+            capacities: { [times[0]]: SEMINAR_FIRST_LIMIT },
           },
         ],
         capacity: 2,
