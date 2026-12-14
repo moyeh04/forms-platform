@@ -266,3 +266,29 @@ test(
     assert.equal(p2.$('[name="booking-view-unbooked"]').textContent, "Not booked (1)");
   },
 );
+
+test("Book slot dialog: each time counts its open places from its own limit", async () => {
+  const w = boot({
+    slots: {
+      days: [
+        {
+          label: "Sunday",
+          date: "2027-11-14",
+          times: ["12:30 - 12:50", "12:55 - 13:15"],
+          capacities: { "12:30 - 12:50": 3 },
+        },
+      ],
+      capacity: 1,
+    },
+  });
+  assert.equal(w.book(w.keyA, { day: "sunday", time: "12:30 - 12:50" }).ok, true);
+  const p = await openAdmin(w, `#/f/${w.form.slug}`);
+  p.click('[name="booking-view-unbooked"]');
+  p.click('[name="book-for-team"]');
+  await settle(2);
+  const day = p.$('dialog[open] select[name="slot-day"] option');
+  assert.ok(day.textContent.endsWith("3 open"), day.textContent);
+  const times = [...p.$$('dialog[open] select[name="slot-time"] option')].map((o) => o.textContent);
+  assert.ok(times[0].endsWith("2 of 3 open"), times[0]);
+  assert.ok(times[1].endsWith("1 of 1 open"), times[1]);
+});

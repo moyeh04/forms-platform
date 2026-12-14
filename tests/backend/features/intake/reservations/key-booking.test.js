@@ -298,6 +298,7 @@ test(
             label: "Week 11 - Tuesday",
             date: "2027-11-16",
             times: ["12:30 - 12:50"],
+            capacities: { "12:30 - 12:50": 4 },
           },
         ],
         capacity: 2,
@@ -322,6 +323,11 @@ test(
       ],
     );
     assert.equal(second.form.slots.capacity, 2);
+    assert.deepEqual(
+      { ...second.form.slots.days[1].capacities },
+      { "12:30 - 12:50": 4 },
+      "a time with its own limit keeps it in the next week",
+    );
     assert.equal(
       w.admin({ action: "admin.submissions", slug: second.form.slug }).submissions.length,
       0,

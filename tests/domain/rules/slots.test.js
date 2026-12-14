@@ -170,6 +170,28 @@ test("Slots: capacity, weeksForward, daytime and overnight post-midnight past ch
   );
 });
 
+test("Slots: a time with its own limit overrides the form default, others keep it", () => {
+  const form = {
+    slots: {
+      capacity: 2,
+      days: [
+        { id: "d", times: ["10:00 - 10:20", "11:00 - 11:20"], capacities: { "10:00 - 10:20": 3 } },
+      ],
+    },
+  };
+  assert.equal(R.slotCapacity(form, "d", "10:00 - 10:20"), 3);
+  assert.equal(R.slotCapacity(form, "d", "11:00 - 11:20"), 2);
+  assert.equal(R.slotCapacity(form, "gone", "10:00 - 10:20"), 2, "an unknown day uses the default");
+  assert.equal(R.slotCapacity({ slots: {} }, "d", "10:00 - 10:20"), 1);
+  const newDay = { times: ["10:00 - 10:20"], capacities: { "10:00 - 10:20": 4 } };
+  assert.equal(R.capacityOf(newDay, 2, "10:00 - 10:20"), 4, "a day with no id yet");
+  assert.equal(R.capacityOf(newDay, 2, "12:00 - 12:20"), 2);
+
+  const counts = { "d|10:00 - 10:20": 2, "d|11:00 - 11:20": 2 };
+  assert.equal(R.slotRoom(form, counts, "d|10:00 - 10:20"), 1);
+  assert.equal(R.slotRoom(form, counts, "d|11:00 - 11:20"), 0);
+});
+
 test("Slots: validateSlot handles optional empty, required empty, and valid choice", () => {
   const ctx = { form: { slots: { days: [{ id: "sun", times: ["10:00 - 10:30"] }] } } };
   assert.deepEqual(R.validateSlot({ required: false }, null, ctx), { ok: true, value: null });

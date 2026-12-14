@@ -441,6 +441,7 @@ the file name says the role:
 | `backend/features/catalog/forms/forms.repository.js`       | The Forms tab: reading, finding and saving form rows.                                                             |
 | `backend/features/catalog/forms/forms.booking.js`          | Key-booking catalog queries and settings validation for reservation forms.                                        |
 | `backend/features/catalog/forms/slots.rules.js`            | Pure reservation timetable normalization and slot key parsing.                                                    |
+| `backend/features/catalog/forms/slot-limits.rules.js`      | The booking limits of a timetable: the default bookings per time and each time's own limit, cleaned and compared. |
 | `backend/features/catalog/forms/forms.service.js`          | Creating, reading, copying and deleting forms with their sheets, and the form the admin editor opens.             |
 | `backend/features/catalog/forms/forms.patch.js`            | Changing a form: the settings a patch may change, how each is cleaned, and refusing a change made on an old copy. |
 | `backend/features/catalog/forms/forms.rules.js`            | The submission rules and the small-team notice of a form, cleaned to what is allowed.                             |
