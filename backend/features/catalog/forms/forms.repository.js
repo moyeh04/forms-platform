@@ -129,6 +129,24 @@ var FormsRepository = (function () {
   }
 
   /**
+   * Reads a form for a check inside `Lock.withLock`, where `readForms` always
+   * goes to the sheet. Every form write bumps `REV_FORMS` under the lock, and
+   * the lock clears the request's property memo, so a cached copy stamped
+   * with the revision read here is the stored form. The sheet is read only
+   * when there is no such copy, which keeps the lock short on busy forms.
+   *
+   * @param {*} slugOrId The slug or id.
+   * @return {!Object} The form, as stored now.
+   * @throws {ApiError} `form_not_found` when there is no such form.
+   */
+  function requireStoredForm(slugOrId) {
+    var cached = SC.getVersioned(C.CACHE.SC_FORMS, SC.readRevision(C.PROPS.REV_FORMS));
+    var f = (cached || readForms()).find((x) => x.slug === slugOrId || x.id === slugOrId);
+    if (!f) ApiError.fail("form_not_found", "That form does not exist.");
+    return f;
+  }
+
+  /**
    * Finds the row a form is on now. Rows move up when a form above is
    * deleted, so it is looked up for each write.
    *
@@ -185,6 +203,7 @@ var FormsRepository = (function () {
     readForms,
     findForm,
     requireForm,
+    requireStoredForm,
     saveForm,
     deleteForm,
   };

@@ -215,9 +215,28 @@ var FormsPublic = (function () {
     return resolveOptions_(J.clone(form), ListsRepository.readLists());
   }
 
+  /**
+   * Reads a form again, for a caller inside `Lock.withLock`. A limit the
+   * admin saved while the request waited for the lock is then the one
+   * checked, not the copy read before it. An unchanged form keeps both
+   * copies, so the lists are not read again under the lock. A changed one
+   * has its form as it validates rebuilt the way the caller built it: the
+   * same object, or a copy with its options filled in.
+   *
+   * @param {!Object} form The form as read before the lock.
+   * @param {!Object} vform The form as it validates, read before the lock.
+   * @return {{form: !Object, vform: !Object}} Both, as stored now.
+   */
+  function formsInLock(form, vform) {
+    var cur = FormsService.requireStoredForm(form.id);
+    if (JSON.stringify(cur) === JSON.stringify(form)) return { form: form, vform: vform };
+    return { form: cur, vform: vform === form ? cur : validationForm(cur) };
+  }
+
   return {
     configure,
     validationForm,
+    formsInLock,
     publicForm,
     publicState,
   };

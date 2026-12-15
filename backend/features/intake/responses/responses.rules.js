@@ -137,7 +137,10 @@ var ResponsesRules = (function () {
   }
 
   /**
-   * Refuses a slot on a day that is over or with no room left.
+   * Refuses a slot on a day that is over or with no room left. A booking
+   * that stays on the slot it holds takes no new place, so it is not
+   * counted against the room: a limit lowered below the bookings never
+   * stops a holder, or the admin, from saving that booking.
    *
    * @param {!Object} form The form.
    * @param {!Object} data The answers.
@@ -150,6 +153,7 @@ var ResponsesRules = (function () {
     if (!slotField || !data[slotField.id]) return;
     var key = R.slotKey(data[slotField.id].day, data[slotField.id].time);
     checkPast_(form, key, data[slotField.id], own);
+    if (key === own) return;
     var counts = {};
     others.forEach((r) => {
       if (r.slot) counts[r.slot] = (counts[r.slot] || 0) + 1;

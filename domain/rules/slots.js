@@ -27,13 +27,17 @@
    * Gives the most bookings one time of a day takes: the time's own limit
    * from the day's `capacities`, or the fallback (1 when unset). Takes the
    * day itself, so a day without an id yet (a new day in the editor) works.
+   * Only an own whole number of 1 or more counts as a limit: a cell edited
+   * by hand in the sheet must not lift a time past its default.
    * @param {?Object} day Day object with optional `capacities`.
    * @param {*} fallback The form default `slots.capacity`.
    * @param {string} time Slot time.
    * @return {number} The limit of that time.
    */
   function capacityOf(day, fallback, time) {
-    return day?.capacities?.[time] || fallback || 1;
+    var caps = day?.capacities;
+    var own = caps && Object.prototype.hasOwnProperty.call(caps, time) ? caps[time] : 0;
+    return Number.isInteger(own) && own >= 1 ? own : fallback || 1;
   }
 
   /**

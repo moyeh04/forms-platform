@@ -547,3 +547,76 @@ test("SubmissionsService.cancelResponse rejects blank keyHash even on keyless ro
     "submission remains live after rejected blank-keyHash call",
   );
 });
+
+test("Bookings saved under the lock are checked against the stored limit, not an old copy", () => {
+  const at = (time) => ({ day: "lab-day", time });
+  const w = boot("reservation", {
+    slots: {
+      days: [
+        {
+          label: "Lab day",
+          date: "2027-11-22",
+          times: ["10:00 - 10:20", "11:00 - 11:20"],
+          capacities: { "10:00 - 10:20": 5 },
+        },
+      ],
+      capacity: 1,
+    },
+  });
+  const booking = (code, slot) => ({
+    email: "a@b.com",
+    leader_name: "أحمد محمد محمود أحمد",
+    leader_code: code,
+    phone: "01012345678",
+    major: "حاسبات",
+    level: "صفر / الأولى",
+    section: "4C-TH1",
+    curriculum: "2020",
+    title: "Library System",
+    slot,
+  });
+  assert.equal(w.submit(booking("4230001", at("10:00 - 10:20"))).ok, true);
+  const moving = w.submit(booking("4230002", at("11:00 - 11:20")));
+  const { FormsService, FormsPublic, SubmissionsService, AdminSubmissionsService, KeysService } =
+    w.ctx;
+  const old = FormsService.requireForm(w.form.id);
+  const oldV = FormsPublic.validationForm(old);
+  const slots = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots;
+  slots.days[0].capacities = { "10:00 - 10:20": 1 };
+  assert.equal(w.admin({ action: "admin.forms.update", id: w.form.id, patch: { slots } }).ok, true);
+
+  const code = (fn) => {
+    try {
+      fn();
+      return "saved";
+    } catch (e) {
+      return e.code;
+    }
+  };
+  const fresh = SubmissionsService.checkedAnswers(oldV, booking("4230003", at("10:00 - 10:20")));
+  assert.equal(
+    code(() => SubmissionsService.addSubmission(old, oldV, fresh, { source: null })),
+    "slot_taken",
+    "a new booking",
+  );
+  const found = KeysService.findByKey(old, moving.key);
+  assert.equal(
+    code(() =>
+      SubmissionsService.editSubmission(old, old, found.id, {
+        data: { ...found.data, slot: at("10:00 - 10:20") },
+        keyHash: found.keyHash,
+      }),
+    ),
+    "slot_taken",
+    "a student's move",
+  );
+  assert.equal(
+    code(() =>
+      AdminSubmissionsService.patchSubmission(old, oldV, found.id, {
+        data: { slot: at("10:00 - 10:20") },
+      }),
+    ),
+    "slot_taken",
+    "an admin's move",
+  );
+});

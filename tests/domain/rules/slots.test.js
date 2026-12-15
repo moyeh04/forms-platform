@@ -192,6 +192,16 @@ test("Slots: a time with its own limit overrides the form default, others keep i
   assert.equal(R.slotRoom(form, counts, "d|11:00 - 11:20"), 0);
 });
 
+test("Slots: a stored limit that is not a whole number from 1 up falls back to the default", () => {
+  const at = "10:00 - 10:20";
+  for (const bad of ["99", "x", 0, -1, 2.5]) {
+    assert.equal(R.capacityOf({ capacities: { [at]: bad } }, 2, at), 2, JSON.stringify(bad));
+  }
+  const inherited = { capacities: Object.create({ [at]: 9 }) };
+  assert.equal(R.capacityOf(inherited, 2, at), 2, "an inherited key");
+  assert.equal(R.capacityOf({ capacities: { [at]: 7 } }, 2, at), 7, "an own whole number is used");
+});
+
 test("Slots: validateSlot handles optional empty, required empty, and valid choice", () => {
   const ctx = { form: { slots: { days: [{ id: "sun", times: ["10:00 - 10:30"] }] } } };
   assert.deepEqual(R.validateSlot({ required: false }, null, ctx), { ok: true, value: null });

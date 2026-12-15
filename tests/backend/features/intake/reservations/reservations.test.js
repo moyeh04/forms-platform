@@ -159,6 +159,40 @@ test("Booking: a time with its own limit takes that many teams, others take the 
   assert.equal(w.book("4230006", at("10:00 - 10:20")).error.code, "slot_taken");
 });
 
+test("Booking: a holder keeps its time when the limit drops below the bookings", () => {
+  const w = boot({
+    days: [
+      {
+        label: "Lab day",
+        date: "2027-11-22",
+        times: ["10:00 - 10:20", "11:00 - 11:20"],
+        capacities: { "10:00 - 10:20": 2 },
+      },
+    ],
+    capacity: 1,
+  });
+  const at = { day: "lab-day", time: "10:00 - 10:20" };
+  const a = w.book("4230001", at);
+  assert.equal(w.book("4230002", at).ok, true);
+  const slots = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots;
+  slots.days[0].capacities = { "10:00 - 10:20": 1 };
+  assert.equal(w.admin({ action: "admin.forms.update", id: w.form.id, patch: { slots } }).ok, true);
+
+  const kept = w.api({ action: "update", slug: w.form.slug, key: a.key, data: { slot: at } });
+  assert.equal(kept.ok, true, "the holder's unchanged booking saves");
+  const row = w
+    .admin({ action: "admin.submissions", slug: w.form.slug })
+    .submissions.find((r) => r.ref === a.ref);
+  const byAdmin = w.admin({
+    action: "admin.submission.update",
+    slug: w.form.slug,
+    submissionId: row.id,
+    patch: { data: { slot: at } },
+  });
+  assert.equal(byAdmin.ok, true, "the admin's save of that booking passes too");
+  assert.equal(w.book("4230003", at).error.code, "slot_taken", "a new booking is still refused");
+});
+
 test("Slots: cleans per-time limits, drops unknown times and refuses bad values", () => {
   const w = boot();
   const patch = (capacities) =>

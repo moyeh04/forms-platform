@@ -279,7 +279,7 @@ var TransfersDecision = (function () {
    */
   function decideLocked(form, id, answer) {
     var rn = ResponsesNotify;
-    var out = Lock.withLock(() => decide(form, id, answer));
+    var out = Lock.withLock(() => decide(FormsPublic.formsInLock(form, form).form, id, answer));
     rn.afterChange(form);
     var notified = Object.create(null);
     (out.changedChildren || []).forEach((child) => {

@@ -678,3 +678,25 @@ test(
     );
   },
 );
+
+test("Transfer: an approval checks the stored team size, not a copy read before the lock", () => {
+  const w = boot();
+  send(w, team(4230001, [4230002]));
+  send(w, team(4230011, [4230002, 4230004], { transfer: ["4230002"] }));
+  const id = rows(w).transfers[0].id;
+  const { FormsService, TransfersDecision } = w.ctx;
+  const old = FormsService.requireForm(w.slug);
+  const stored = w.admin({ action: "admin.forms.get", id: old.id }).form.rules;
+  w.admin({
+    action: "admin.forms.update",
+    id: old.id,
+    patch: { rules: { ...stored, teamSize: { min: 1, max: 2 } } },
+  });
+  let code = "saved";
+  try {
+    TransfersDecision.decideLocked(old, id, { approve: true, by: "admin", fromId: "" });
+  } catch (e) {
+    code = e.code;
+  }
+  assert.equal(code, "transfer_full", "team B already has 2 people, the stored most");
+});
