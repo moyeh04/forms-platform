@@ -73,6 +73,7 @@ var KeyBookingSeries = (function () {
       var next = { label: nextDayLabel_(d, date, weeks), date: date, times: d.times.slice() };
       if (d.overnightTimes && d.overnightTimes.length)
         next.overnightTimes = d.overnightTimes.slice();
+      if (d.capacities) next.capacities = Object.assign({}, d.capacities);
       if (d.hours) next.hours = Object.assign({}, d.hours);
       return next;
     });

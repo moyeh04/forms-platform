@@ -137,6 +137,187 @@ test(
   },
 );
 
+test("Booking: a time with its own limit takes that many teams, others take the default", () => {
+  const w = boot({
+    days: [
+      {
+        label: "Lab day",
+        date: "2027-11-22",
+        times: ["10:00 - 10:20", "11:00 - 11:20"],
+        capacities: { "10:00 - 10:20": 3, "11:00 - 11:20": 2 },
+      },
+    ],
+    capacity: 2,
+  });
+  const at = (time) => ({ day: "lab-day", time });
+  for (const code of ["4230001", "4230002", "4230003"]) {
+    assert.equal(w.book(code, at("10:00 - 10:20")).ok, true, code + " at 10:00");
+  }
+  assert.equal(w.book("4230004", at("11:00 - 11:20")).ok, true);
+  assert.equal(w.book("4230005", at("11:00 - 11:20")).ok, true);
+  assert.equal(w.book("4230006", at("11:00 - 11:20")).error.code, "slot_taken");
+  assert.equal(w.book("4230006", at("10:00 - 10:20")).error.code, "slot_taken");
+});
+
+test("Booking: a holder keeps its time when the limit drops below the bookings", () => {
+  const w = boot({
+    days: [
+      {
+        label: "Lab day",
+        date: "2027-11-22",
+        times: ["10:00 - 10:20", "11:00 - 11:20"],
+        capacities: { "10:00 - 10:20": 2 },
+      },
+    ],
+    capacity: 1,
+  });
+  const at = { day: "lab-day", time: "10:00 - 10:20" };
+  const a = w.book("4230001", at);
+  assert.equal(w.book("4230002", at).ok, true);
+  const slots = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots;
+  slots.days[0].capacities = { "10:00 - 10:20": 1 };
+  assert.equal(w.admin({ action: "admin.forms.update", id: w.form.id, patch: { slots } }).ok, true);
+
+  const kept = w.api({ action: "update", slug: w.form.slug, key: a.key, data: { slot: at } });
+  assert.equal(kept.ok, true, "the holder's unchanged booking saves");
+  const row = w
+    .admin({ action: "admin.submissions", slug: w.form.slug })
+    .submissions.find((r) => r.ref === a.ref);
+  const byAdmin = w.admin({
+    action: "admin.submission.update",
+    slug: w.form.slug,
+    submissionId: row.id,
+    patch: { data: { slot: at } },
+  });
+  assert.equal(byAdmin.ok, true, "the admin's save of that booking passes too");
+  assert.equal(w.book("4230003", at).error.code, "slot_taken", "a new booking is still refused");
+});
+
+/**
+ * A lab day and an exam day, with one booking held at 10:00 on the lab day,
+ * and `w.edit(fn)` to save the timetable the way the admin does.
+ */
+function bootRemoval() {
+  const w = boot({
+    days: [
+      { label: "Lab day", date: "2027-11-22", times: ["10:00 - 10:20", "11:00 - 11:20"] },
+      { label: "Exam day", date: "2027-11-23", times: ["10:00 - 10:20"] },
+    ],
+    capacity: 2,
+  });
+  w.edit = (fn) => {
+    const slots = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots;
+    fn(slots);
+    assert.equal(
+      w.admin({ action: "admin.forms.update", id: w.form.id, patch: { slots } }).ok,
+      true,
+    );
+  };
+  w.holder = w.book("4230001", { day: "lab-day", time: "10:00 - 10:20" });
+  w.update = (slot) =>
+    w.api({ action: "update", slug: w.form.slug, key: w.holder.key, data: { slot } });
+  return w;
+}
+
+test("Booking: a day removed while the booking waits for the lock is refused", () => {
+  const w = bootRemoval();
+  const kept = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots.days;
+  const dropLab = () => w.edit((s) => (s.days = s.days.filter((d) => d.id !== "lab-day")));
+  w.beforeLock = dropLab;
+  const late = w.book("4230002", { day: "lab-day", time: "11:00 - 11:20" });
+  assert.equal(late.error?.code, "slot_past", "a new booking on the removed day");
+
+  w.edit((s) => (s.days = kept));
+  w.beforeLock = dropLab;
+  const held = w.update({ day: "lab-day", time: "10:00 - 10:20" });
+  assert.equal(held.ok, true, "the holder's unchanged booking still saves");
+});
+
+test("Booking: a time removed from a kept day while the booking waits is refused", () => {
+  const w = bootRemoval();
+  const dropTen = () => w.edit((s) => (s.days[0].times = ["11:00 - 11:20"]));
+  w.beforeLock = dropTen;
+  const late = w.book("4230002", { day: "lab-day", time: "10:00 - 10:20" });
+  assert.equal(late.error?.code, "slot_past", "a new booking on the removed time");
+
+  w.edit((s) => (s.days[0].times = ["10:00 - 10:20", "11:00 - 11:20"]));
+  w.beforeLock = dropTen;
+  const held = w.update({ day: "lab-day", time: "10:00 - 10:20" });
+  assert.equal(held.ok, true, "the holder's unchanged booking still saves");
+});
+
+test("Slots: cleans per-time limits, drops unknown times and refuses bad values", () => {
+  const w = boot();
+  const patch = (capacities) =>
+    w.admin({
+      action: "admin.forms.update",
+      id: w.form.id,
+      patch: {
+        slots: {
+          days: [
+            {
+              label: "Day 1",
+              date: "2027-11-22",
+              times: ["10:00 - 10:20", "11:00 - 11:20"],
+              capacities,
+            },
+          ],
+          capacity: 2,
+        },
+      },
+    });
+  const saved = patch({ "11:00 - 11:20": 50, "10:00 - 10:20": 1, "9:00 - 9:20": 4 });
+  assert.equal(saved.ok, true);
+  assert.deepEqual(
+    { ...saved.form.slots.days[0].capacities },
+    { "10:00 - 10:20": 1, "11:00 - 11:20": 50 },
+    "the bounds are kept and a time the day does not offer is dropped",
+  );
+  assert.equal(patch({}).form.slots.days[0].capacities, undefined, "an empty map is not stored");
+  for (const bad of [0, 51, 2.5, "3", null]) {
+    assert.equal(patch({ "10:00 - 10:20": bad }).error.code, "bad_slots", String(bad));
+  }
+  assert.equal(patch(["10:00 - 10:20"]).error.code, "bad_slots", "a list is not a map");
+});
+
+test("Slots: a past day keeps its per-time limits read-only", () => {
+  const w = boot();
+  const patch = (slots) =>
+    w.admin({ action: "admin.forms.update", id: w.form.id, patch: { slots } });
+  const day = {
+    id: "day-a",
+    label: "Day A",
+    date: "2027-11-14",
+    times: ["12:30 - 12:50", "13:00 - 13:20", "13:30 - 13:50"],
+    capacities: { "12:30 - 12:50": 3, "13:00 - 13:20": 2 },
+  };
+  assert.equal(patch({ days: [day], capacity: 1 }).ok, true);
+  const cur = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots;
+  w.setNow("2027-11-17T10:00:00Z");
+  assert.equal(patch(cur).ok, true, "the untouched past day saves again");
+  const withLimits = (capacities) => {
+    const next = JSON.parse(JSON.stringify(cur));
+    if (capacities) next.days[0].capacities = capacities;
+    else delete next.days[0].capacities;
+    return patch(next);
+  };
+  assert.equal(
+    withLimits({ "13:00 - 13:20": 2, "12:30 - 12:50": 3 }).ok,
+    true,
+    "the same limits in another key order still match",
+  );
+  for (const { limits, why } of [
+    { limits: { "12:30 - 12:50": 4, "13:00 - 13:20": 2 }, why: "a changed limit" },
+    { limits: null, why: "removed limits" },
+    {
+      limits: { "12:30 - 12:50": 3, "13:00 - 13:20": 2, "13:30 - 13:50": 2 },
+      why: "an added limit",
+    },
+  ]) {
+    assert.equal(withLimits(limits).error.code, "bad_slots", why + " is refused");
+  }
+});
+
 test("Booking: key moves, cancels, respects edit permissions, and tracks removed slots", () => {
   const w = boot();
   const a = w.book("4230001", sun(0));

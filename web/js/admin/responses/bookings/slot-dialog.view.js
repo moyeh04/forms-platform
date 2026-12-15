@@ -32,13 +32,13 @@
   /**
    * Counts remaining open non-past seats across all times of a day.
    * @param {!Object} day Timetable day descriptor.
-   * @param {!Object} ctx Picker context (`taken`, `cap`, `now`).
+   * @param {!Object} ctx Picker context (`form`, `taken`, `now`).
    * @return {number} Total open places on `day`.
    */
   function dayOpenCount(day, ctx) {
     return (day.times || []).reduce((sum, tm) => {
       if (ctx.now && Rules.isPastSlot(day, tm, ctx.now)) return sum;
-      return sum + Math.max(0, ctx.cap - (ctx.taken[Rules.slotKey(day.id, tm)] || 0));
+      return sum + Rules.slotRoom(ctx.form, ctx.taken, Rules.slotKey(day.id, tm));
     }, 0);
   }
 
@@ -46,21 +46,21 @@
    * Formats one time option with its range and past/open/taken availability.
    * @param {!Object} day Timetable day descriptor.
    * @param {string} tm Canonical 24h time string.
-   * @param {!Object} ctx Context (`taken`, `cap`, `currentKey`, `now`).
+   * @param {!Object} ctx Context (`form`, `taken`, `currentKey`, `now`).
    * @return {{value: string, label: string, disabled: boolean}} Option metadata.
    */
   function timeOption(day, tm, ctx) {
     var key = Rules.slotKey(day.id, tm);
     var used = ctx.taken[key] || 0;
-    var open = Math.max(0, ctx.cap - used);
+    var cap = Rules.slotCapacity(ctx.form, day.id, tm);
+    var open = Rules.slotRoom(ctx.form, ctx.taken, key);
     var range = Rules.formatSlotLabel(day, tm);
     if (key === ctx.currentKey)
       return { value: tm, label: range + " (current slot)", disabled: true };
     if (ctx.now && Rules.isPastSlot(day, tm, ctx.now)) {
       return { value: tm, label: range + " (Past)", disabled: true };
     }
-    var status =
-      open > 0 ? open + " of " + ctx.cap + " open" : "Full (" + used + "/" + ctx.cap + ")";
+    var status = open > 0 ? open + " of " + cap + " open" : "Full (" + used + "/" + cap + ")";
     return { value: tm, label: range + " — " + status, disabled: open === 0 };
   }
 
@@ -68,7 +68,7 @@
    * Populates the time `<select>` for the active day and picks the first open slot.
    * @param {!Element} timeSel Time select element.
    * @param {?Object} day Active timetable day descriptor.
-   * @param {{taken: !Object<string, number>, cap: number, currentKey: string}} ctx Context.
+   * @param {{form: !Object, taken: !Object<string, number>, currentKey: string}} ctx Context.
    * @param {{day: string, time: string}} state Mutable picker state.
    */
   function paintTimes(timeSel, day, ctx, state) {
@@ -98,11 +98,10 @@
   function slotPicker(form, rows, opts) {
     var o = opts || {};
     var days = form.slots?.days || [];
-    var cap = Math.max(1, parseInt(form.slots?.capacity, 10) || 1);
     var cur = o.currentSlot;
     var ctx = {
+      form,
       taken: takenMap(rows, o.excludeId),
-      cap,
       currentKey: cur?.day && cur?.time ? Rules.slotKey(cur.day, cur.time) : "",
       now: o.today ? { date: o.today, time: o.clockNow || "00:00" } : null,
     };

@@ -101,3 +101,26 @@ test(
     assert.ok(q.$(".cal-month").textContent.includes("January 2020"));
   },
 );
+
+test("Slot calendar: each time counts its own places left, from its own limit", async () => {
+  const w = boot("reservation", {
+    slots: {
+      days: [
+        {
+          label: "Day 1",
+          date: "2027-11-14",
+          times: ["10:00 - 10:20", "11:00 - 11:20"],
+          capacities: { "10:00 - 10:20": 3 },
+        },
+      ],
+      capacity: 1,
+    },
+  });
+  const p = await atSlots(w);
+  assert.ok(dayButton(p, "Day 1").textContent.includes("4 left"));
+  p.click(dayButton(p, "Day 1"));
+  await settle();
+  const [ten, eleven] = p.$$(".slot-chip.time");
+  assert.equal(ten.querySelector(".slot-left")?.textContent, "3 left");
+  assert.equal(eleven.querySelector(".slot-left"), null, "a time that takes one team has no count");
+});

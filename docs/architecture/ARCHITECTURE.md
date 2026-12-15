@@ -261,7 +261,7 @@ the Back button belong to the path, so they are not shown here.
 A task is handed in by its deadline. Once a task form stops taking answers
 (closed, or past its close date), its key still opens the task to read, but
 **update** and **remove** refuse with `deadline_passed`, and the page says why
-instead of offering Change or Cancel (`taskLocked_` in `submissions.controller.js`).
+instead of offering Change or Cancel (`taskLocked_` in `responses.rules.js`).
 Opening the form again, or moving its close date, lifts the lock. Team
 registrations are not locked this way.
 

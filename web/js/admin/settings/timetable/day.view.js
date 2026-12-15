@@ -286,6 +286,7 @@
       deleteGuard(r, count),
       d._own ? ownHours(r) : null,
       d._copy ? TT.copyDrawer(r) : null,
+      TT.limitsPanel(r),
       r.slotsHost,
     );
     r.slotsHost.appendChild(TT.buildSlotsPane(r));

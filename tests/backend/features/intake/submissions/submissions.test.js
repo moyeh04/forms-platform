@@ -416,6 +416,49 @@ test(
   },
 );
 
+test("Submit: a form closed while the submission waits for the lock is refused", () => {
+  const w = boot();
+  w.beforeLock = () =>
+    w.admin({ action: "admin.forms.update", id: w.form.id, patch: { status: "closed" } });
+  assert.equal(w.submit(team()).error?.code, "form_closed");
+  assert.equal(w.rows().length, 1, "only the header row");
+});
+
+test("Deadline: a task whose deadline passes while a change waits for the lock is refused", () => {
+  const w = boot("task_submission", { closesAt: "2027-09-02T10:00:00Z" });
+  const data = team({
+    leader_code: "4230001",
+    members: [],
+    title: "Normalization",
+    link: `https://drive.google.com/file/d/${ID("a")}/view`,
+  });
+  const r = w.submit(data);
+  // The key is checked under a lock first; the deadline passes before the next one.
+  const lateAtSecondLock = () => {
+    w.beforeLock = () => (w.beforeLock = () => w.setNow("2027-09-03T10:00:00Z"));
+  };
+  lateAtSecondLock();
+  const edit = w.api({
+    action: "update",
+    slug: w.form.slug,
+    key: r.key,
+    data: { ...data, title: "Late" },
+  });
+  assert.equal(edit.error?.code, "deadline_passed", "an edit");
+  w.setNow("2027-09-01T10:00:00Z");
+  lateAtSecondLock();
+  const cancel = w.api({ action: "remove", slug: w.form.slug, key: r.key });
+  assert.equal(cancel.error?.code, "deadline_passed", "a cancel");
+  w.setNow("2027-09-01T10:00:00Z");
+  const close = () =>
+    w.admin({ action: "admin.forms.update", id: w.form.id, patch: { status: "closed" } });
+  w.beforeLock = () => (w.beforeLock = close);
+  const closed = w.api({ action: "remove", slug: w.form.slug, key: r.key });
+  assert.equal(closed.error?.code, "deadline_passed", "a cancel of a task closed meanwhile");
+  const saved = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions;
+  assert.deepEqual([saved.length, saved[0].title], [1, "Normalization"]);
+});
+
 test(
   "Submit: uniqueLink refuses the same Drive file across URL formats, allows " +
     "own edits and blank optional links, and frees cancelled links",
@@ -545,5 +588,78 @@ test("SubmissionsService.cancelResponse rejects blank keyHash even on keyless ro
     w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions.length,
     1,
     "submission remains live after rejected blank-keyHash call",
+  );
+});
+
+test("Bookings saved under the lock are checked against the stored limit, not an old copy", () => {
+  const at = (time) => ({ day: "lab-day", time });
+  const w = boot("reservation", {
+    slots: {
+      days: [
+        {
+          label: "Lab day",
+          date: "2027-11-22",
+          times: ["10:00 - 10:20", "11:00 - 11:20"],
+          capacities: { "10:00 - 10:20": 5 },
+        },
+      ],
+      capacity: 1,
+    },
+  });
+  const booking = (code, slot) => ({
+    email: "a@b.com",
+    leader_name: "أحمد محمد محمود أحمد",
+    leader_code: code,
+    phone: "01012345678",
+    major: "حاسبات",
+    level: "صفر / الأولى",
+    section: "4C-TH1",
+    curriculum: "2020",
+    title: "Library System",
+    slot,
+  });
+  assert.equal(w.submit(booking("4230001", at("10:00 - 10:20"))).ok, true);
+  const moving = w.submit(booking("4230002", at("11:00 - 11:20")));
+  const { FormsService, FormsPublic, SubmissionsService, AdminSubmissionsService, KeysService } =
+    w.ctx;
+  const old = FormsService.requireForm(w.form.id);
+  const oldV = FormsPublic.validationForm(old);
+  const slots = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots;
+  slots.days[0].capacities = { "10:00 - 10:20": 1 };
+  assert.equal(w.admin({ action: "admin.forms.update", id: w.form.id, patch: { slots } }).ok, true);
+
+  const code = (fn) => {
+    try {
+      fn();
+      return "saved";
+    } catch (e) {
+      return e.code;
+    }
+  };
+  const fresh = SubmissionsService.checkedAnswers(oldV, booking("4230003", at("10:00 - 10:20")));
+  assert.equal(
+    code(() => SubmissionsService.addSubmission(old, oldV, fresh, { source: null })),
+    "slot_taken",
+    "a new booking",
+  );
+  const found = KeysService.findByKey(old, moving.key);
+  assert.equal(
+    code(() =>
+      SubmissionsService.editSubmission(old, old, found.id, {
+        data: { ...found.data, slot: at("10:00 - 10:20") },
+        keyHash: found.keyHash,
+      }),
+    ),
+    "slot_taken",
+    "a student's move",
+  );
+  assert.equal(
+    code(() =>
+      AdminSubmissionsService.patchSubmission(old, oldV, found.id, {
+        data: { slot: at("10:00 - 10:20") },
+      }),
+    ),
+    "slot_taken",
+    "an admin's move",
   );
 });

@@ -125,6 +125,7 @@
       d._kept = d.times.slice();
       d._keptOvernight = (storedOver || []).slice();
     }
+    if (d.capacities) d.capacities = Object.assign({}, d.capacities);
     d._named = !!d.label && d.label !== Rules.dayLabel(d.date);
   }
 
@@ -177,13 +178,15 @@
    */
   TT.summary = function (t) {
     if (!t.days.length) return "No days yet";
+    var differ = TT.differCount(t, t.days);
     return (
       A.plural(t.days.length, "day", "days") +
       " · " +
       A.plural(TT.slotCount(t), "slot", "slots") +
       " · " +
       A.plural(TT.capacity(t), "booking", "bookings") +
-      " per slot"
+      " per slot" +
+      (differ ? " · " + A.plural(differ, "time differs", "times differ") : "")
     );
   };
 
@@ -218,6 +221,8 @@
         var row = { id: d.id, label: d.label, date: d.date, times: d.times.slice() };
         if (d.overnightTimes?.length) row.overnightTimes = d.overnightTimes.slice();
         if (d._own) row.hours = Object.assign({}, d._own);
+        var limits = TT.savedLimits(d);
+        if (limits) row.capacities = limits;
         return row;
       }),
     };
@@ -253,6 +258,8 @@
       repeatWeek: null,
       activeDate: "",
       rulesOpen: true,
+      limitMode: "onoff",
+      pick: { d: null, times: [] },
     };
     var allSpec = Rules.generateDaySlots(TT.genOpts(t));
     t.days.forEach(function (d) {

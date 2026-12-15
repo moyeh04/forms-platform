@@ -5,8 +5,7 @@ var SlotsRules = (function () {
   /** The length of a slot, in minutes, when the pattern does not say. */
   var DEFAULT_SLOT_MINUTES_ = 20;
 
-  /** Bounds for capacity, slot length, and break minutes. */
-  var MAX_CAPACITY_ = 50;
+  /** Bounds for slot length and break minutes. */
   var MAX_LENGTH_ = 240;
   var MAX_GAP_ = 120;
 
@@ -117,12 +116,14 @@ var SlotsRules = (function () {
    * @param {?Object} prev Previously saved day, or null.
    * @param {!Object} next Cleaned incoming day.
    * @return {boolean} True when identical in id, date, times, overnightTimes,
-   *     and custom hours.
+   *     per-time limits, and custom hours.
    */
   function samePastDay_(prev, next) {
     if (!prev || prev.id !== next.id || prev.date !== next.date) return false;
     if (!sameList_(prev.times || [], next.times)) return false;
     if (!sameList_(prev.overnightTimes || [], next.overnightTimes || [])) return false;
+    if (!sameList_(SlotLimitsRules.capacityEntries(prev), SlotLimitsRules.capacityEntries(next)))
+      return false;
     var a = prev.hours ? cleanHours_(prev.hours) : null;
     var b = next.hours || null;
     return JSON.stringify(a) === JSON.stringify(b);
@@ -155,6 +156,8 @@ var SlotsRules = (function () {
     var day = { id: id, label: label, date: date, times: times };
     var overnightTimes = cleanOvernight_(d.overnightTimes, times);
     if (overnightTimes.length) day.overnightTimes = overnightTimes;
+    var capacities = SlotLimitsRules.cleanCapacities(d.capacities, times, label);
+    if (capacities) day.capacities = capacities;
     var hours = cleanHours_(d.hours);
     if (hours) day.hours = hours;
     if (R.isPastDate(date, ctx.today)) {
@@ -197,8 +200,6 @@ var SlotsRules = (function () {
    */
   function normalizeSlots_(slots, existingSlots) {
     var s = slots || {};
-    var capacity = parseInt(s.capacity, 10);
-    capacity = capacity >= 1 ? Math.min(MAX_CAPACITY_, capacity) : 1;
     var existingById = Object.create(null);
     var existingByDate = Object.create(null);
     ((existingSlots && existingSlots.days) || []).forEach((d) => {
@@ -214,7 +215,7 @@ var SlotsRules = (function () {
     };
     var result = {
       days: (s.days || []).map((d) => cleanDay_(d, ctx)),
-      capacity: capacity,
+      capacity: SlotLimitsRules.cleanDefault(s.capacity),
       format: "24h",
     };
     var pattern = cleanPattern_(s.pattern);

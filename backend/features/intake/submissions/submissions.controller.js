@@ -35,7 +35,7 @@ var SubmissionsController = (function () {
   function lookup(req) {
     var form = FormsService.requireForm(String(req.slug || ""));
     var r = KeysService.findByKey(form, req.key);
-    var locked = SubmissionsService.taskLocked(form);
+    var locked = ResponsesRules.taskLocked(form);
     var scope = SubmissionsService.editScope(form);
     var submission = ResponsesService.publicSubmission(r);
     if (form.type === FormType.RESERVATION && FormsBooking.keyBookingSource(form)) {
@@ -62,7 +62,7 @@ var SubmissionsController = (function () {
   function update(req) {
     var form = FormsService.requireForm(String(req.slug || ""));
     var found = KeysService.findByKey(form, req.key);
-    SubmissionsService.assertTaskOpen(form);
+    ResponsesRules.assertTaskOpen(form);
     var scope = SubmissionsService.editScope(form);
     if (!scope) ApiError.fail("edit_disabled", "Editing is turned off for this form.");
     var vform = scope === "slot" ? form : FormsPublic.validationForm(form);
@@ -91,7 +91,7 @@ var SubmissionsController = (function () {
     var found = KeysService.findByKey(form, req.key);
     if (!form.editKey.allowDelete)
       ApiError.fail("delete_disabled", "Deleting is turned off for this form.");
-    SubmissionsService.assertTaskOpen(form);
+    ResponsesRules.assertTaskOpen(form);
     var cancelled = SubmissionsService.cancelSubmission(form, found.id, found.keyHash);
     if (!cancelled) ApiError.fail("bad_key", "That key is not right.");
     ResponsesNotify.afterChange(form);

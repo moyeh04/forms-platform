@@ -153,13 +153,14 @@ var AdminSubmissionsService = (function () {
   function patchSubmission_(form, vform, id, patch) {
     var rr = ResponsesRepository;
     return Lock.withLock(function () {
-      var live = rr.readResponses(form);
+      var f = FormsPublic.formsInLock(form, vform);
+      var live = rr.readResponses(f.form);
       var r = requireSubmission_(live, id);
-      if (patch.review) patchReview_(form, r, patch.review);
+      if (patch.review) patchReview_(f.form, r, patch.review);
       if (patch.status !== undefined) patchStatus_(r, patch.status);
-      if (patch.data) patchData_(vform, r, patch.data, live);
-      rr.saveResponse(form, r);
-      if (patch.data) TransfersService.closeUnheldFrom(form, r);
+      if (patch.data) patchData_(f.vform, r, patch.data, live);
+      rr.saveResponse(f.form, r);
+      if (patch.data) TransfersService.closeUnheldFrom(f.form, r);
       return !!patch.data;
     });
   }

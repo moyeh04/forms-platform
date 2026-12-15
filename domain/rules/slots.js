@@ -24,14 +24,48 @@
   }
 
   /**
+   * Gives the most bookings one time of a day takes: the time's own limit
+   * from the day's `capacities`, or the fallback (1 when unset). Takes the
+   * day itself, so a day without an id yet (a new day in the editor) works.
+   * Only an own whole number of 1 or more counts as a limit: a cell edited
+   * by hand in the sheet must not lift a time past its default.
+   * @param {?Object} day Day object with optional `capacities`.
+   * @param {*} fallback The form default `slots.capacity`.
+   * @param {string} time Slot time.
+   * @return {number} The limit of that time.
+   */
+  function capacityOf(day, fallback, time) {
+    var caps = day?.capacities;
+    var own = caps && Object.prototype.hasOwnProperty.call(caps, time) ? caps[time] : 0;
+    return Number.isInteger(own) && own >= 1 ? own : fallback || 1;
+  }
+
+  /**
+   * Gives the most bookings one time takes on a saved form, by day id.
+   * @param {!Object} form The form.
+   * @param {string} dayId Day id.
+   * @param {string} time Slot time.
+   * @return {number} The limit of that time.
+   */
+  function slotCapacity(form, dayId, time) {
+    var slots = form.slots || {};
+    var day = (slots.days || []).find((d) => d.id === dayId);
+    return capacityOf(day, slots.capacity, time);
+  }
+
+  /**
    * Returns remaining capacity for a slot, never below 0.
    * @param {!Object} form The form.
    * @param {?Object<string, number>} counts Bookings by slot key.
-   * @param {string} key Slot key.
+   * @param {string} key Slot key, `day|time` (a time never holds `|`).
    * @return {number} Remaining room.
    */
   function slotRoom(form, counts, key) {
-    return Math.max(0, (form.slots?.capacity || 1) - ((counts || {})[key] || 0));
+    var text = String(key);
+    var cut = text.indexOf("|");
+    var dayId = cut < 0 ? text : text.slice(0, cut);
+    var limit = slotCapacity(form, dayId, cut < 0 ? "" : text.slice(cut + 1));
+    return Math.max(0, limit - ((counts || {})[key] || 0));
   }
 
   /**
@@ -128,6 +162,8 @@
 
   var api = {
     slotKey,
+    capacityOf,
+    slotCapacity,
     slotRoom,
     slotStarts,
     isOvernightSlot,

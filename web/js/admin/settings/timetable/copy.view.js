@@ -27,6 +27,7 @@
             : item.keptBooked
               ? A.plural(item.keptBooked, "booking", "bookings") + " kept"
               : "Update";
+        if (item.raised) note += " · " + A.plural(item.raised, "limit raised", "limits raised");
         var cls = "tt-copy-pill" + (item.orphaned ? " is-warn" : item.existing ? " is-update" : "");
         return h("span", { class: cls }, Rules.dayLabel(item.date), h("em", null, note));
       }),

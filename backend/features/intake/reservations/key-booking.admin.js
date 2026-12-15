@@ -124,7 +124,7 @@ var KeyBookingAdmin = (function () {
     if (!parentRef) AE.fail("parent_not_found", "That team registration does not exist.");
     var [rr, rs, ks, kb] = [ResponsesRepository, ResponsesService, KeysService, KeyBookingService];
     return Lock.withLock(function () {
-      var cur = TemplateFields.normalizeReservationMembers(FormsRepository.requireForm(form.id));
+      var cur = FormsPublic.formsInLock(form, form).form;
       var source = kb.requireKeyBookingSource(cur);
       var parent = rr.readResponses(source).find((p) => p.ref === parentRef);
       if (!parent) AE.fail("parent_not_found", "That team registration does not exist.");

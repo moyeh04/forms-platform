@@ -71,6 +71,7 @@
       date: d.date,
       times: d.times,
       overnightTimes: d.overnightTimes || [],
+      limits: TT.limitEntries(d),
       hours: d._own || null,
     });
   };

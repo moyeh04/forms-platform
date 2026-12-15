@@ -62,7 +62,7 @@
    * Writes the sub-line under a time chip.
    *
    * @param {string} shut Reason key, or ''.
-   * @param {boolean} many True when capacity exceeds one.
+   * @param {boolean} many True when the time takes more than one team.
    * @param {number} room Places left.
    * @return {?Element} The note, or null.
    */
@@ -80,7 +80,6 @@
    * @return {!Element} The chip.
    */
   function timeChip(ctx, day, tm) {
-    var slots = S.form.slots || {};
     var room = Rules.slotRoom(S.form, ctx.counts, Rules.slotKey(day.id, tm));
     var over = Rules.isPastSlot(day, tm, ctx.now);
     var taken = (!room || over) && ctx.cur.time !== tm;
@@ -101,7 +100,11 @@
       h("span", { dir: "ltr" }, display + (overnight ? " (" + t("slotNextDay") + ")" : "")),
       ctx.loading
         ? null
-        : timeNote(shut && (over ? "slotTimePast" : "slotFull"), (slots.capacity || 1) > 1, room),
+        : timeNote(
+            shut && (over ? "slotTimePast" : "slotFull"),
+            Rules.slotCapacity(S.form, day.id, tm) > 1,
+            room,
+          ),
     );
   }
 

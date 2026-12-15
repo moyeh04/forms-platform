@@ -248,6 +248,15 @@ var FormsService = (function () {
   }
 
   /**
+   * Reads a form as stored now, for a check inside `Lock.withLock`.
+   * @param {*} slugOrId The slug or id of the form.
+   * @return {!Object} The form, shaped as `requireForm` shapes it.
+   */
+  function requireStoredForm(slugOrId) {
+    return normalizeForm_(FormsRepository.requireStoredForm(slugOrId));
+  }
+
+  /**
    * Shows a form to the admin editor with lists, slots, key sources, and stats.
    * @param {string} id The id of the form.
    * @return {!Object} The form and what its editor needs.
@@ -283,6 +292,7 @@ var FormsService = (function () {
     deleteConfirmed,
     listForms,
     requireForm,
+    requireStoredForm,
     adminForm,
   };
 })();

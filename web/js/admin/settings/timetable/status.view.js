@@ -1,6 +1,7 @@
 /**
  * Collapsed Rules summary bar, overnight ribbon, 1-click late-night cutoff
- * auto-fix banner, and live slot-count status for `A.tt`.
+ * auto-fix banner, live slot-count status, and the result header with its
+ * totals, AM/PM switch and orphan alert for `A.tt`.
  */
 (function (App) {
   "use strict";
@@ -60,6 +61,8 @@
       t.pat.length + "m" + (t.pat.gap ? " + " + t.pat.gap + "m break" : ""),
       A.plural(TT.capacity(t), "booking", "bookings") + "/slot",
     ];
+    var differ = TT.differCount(t, t.days);
+    if (differ) bits.push(A.plural(differ, "time differs", "times differ"));
     if (t.dayCutoff) bits.push("Late-night until " + Rules.formatClock(t.dayCutoff + ":00"));
     var editBtn = h(
       "button",
@@ -142,4 +145,112 @@
     var cls = "muted-note tt-hours-note" + (all.length ? "" : " error");
     t.hoursStatusBox.appendChild(h("p", { class: cls, role: "status" }, text));
   };
+
+  /**
+   * Draws the segmented switch toggling preview between student AM/PM and 24h.
+   * @param {!Object} t Timetable state.
+   * @return {!Element} Segmented control.
+   */
+  function displaySwitch(t) {
+    /**
+     * Builds one toggle button.
+     * @param {string} mode `'12h'` or `'24h'`.
+     * @param {string} label Button text.
+     * @return {!Element} Toggle button.
+     */
+    function btn(mode, label) {
+      return h(
+        "button",
+        {
+          type: "button",
+          class: "seg-btn",
+          name: "display-" + mode,
+          "aria-pressed": t.display === mode ? "true" : "false",
+          onclick: () => ((t.display = mode), TT.paintHours(t), t.paintResult()),
+        },
+        label,
+      );
+    }
+    return h(
+      "div",
+      { class: "seg-control", role: "group", "aria-label": "Time display preview" },
+      btn("12h", "AM / PM"),
+      btn("24h", "24-hour"),
+    );
+  }
+
+  /**
+   * Draws the result header (upcoming totals + AM/PM switch) and orphan alert.
+   * @param {!Object} t Timetable state.
+   */
+  TT.paintHeaderAndBanners = function (t) {
+    if (!t.headBox) return;
+    ui.clear(t.headBox);
+    var up = TT.partitionDays(t).upcoming;
+    var slots = TT.slotCount(t, up);
+    var counts = up.length
+      ? h(
+          "span",
+          { class: "muted-note" },
+          A.plural(up.length, "day", "days") +
+            " · " +
+            A.plural(slots, "slot", "slots") +
+            " · " +
+            A.plural(TT.maxBookings(t, up), "booking", "bookings") +
+            " at most",
+        )
+      : null;
+    t.headBox.appendChild(
+      h(
+        "div",
+        { class: "tt-result-head" },
+        h("div", { class: "tt-result-title" }, h("h3", null, "What students can book"), counts),
+        displaySwitch(t),
+      ),
+    );
+    var lost = TT.orphans(t);
+    if (lost) {
+      t.headBox.appendChild(
+        h(
+          "div",
+          { class: "banner", role: "alert", name: "orphans" },
+          A.plural(lost, "booking is", "bookings are") +
+            " on a day or a time that is no longer here. Put it back, or tell " +
+            (lost === 1 ? "that team" : "those teams") +
+            " to book again.",
+        ),
+      );
+    }
+    var stale = staleText(TT.staleLimits(t));
+    if (stale) {
+      t.headBox.appendChild(
+        h("div", { class: "banner", role: "status", name: "stale-limits" }, stale),
+      );
+    }
+  };
+
+  /**
+   * Says which limits a save drops, and what keeps each kind.
+   * @param {{off: number, gone: number}} stale Counts from `TT.staleLimits`.
+   * @return {string} The banner text, or "" when none drop.
+   */
+  function staleText(stale) {
+    var off = stale.off
+      ? A.plural(
+          stale.off,
+          "slot limit on a switched-off time is",
+          "slot limits on switched-off times are",
+        ) +
+        " not saved. Switch " +
+        (stale.off === 1 ? "the time back on to keep it." : "the times back on to keep them.")
+      : "";
+    var gone = stale.gone
+      ? A.plural(stale.gone, "slot limit no longer matches", "slot limits no longer match") +
+        " a time and " +
+        (stale.gone === 1 ? "is" : "are") +
+        " not saved. Set the hours back to keep " +
+        (stale.gone === 1 ? "it." : "them.")
+      : "";
+    return [off, gone].filter(Boolean).join(" ");
+  }
 })(window.App);
