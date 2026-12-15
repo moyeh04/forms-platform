@@ -204,7 +204,7 @@ test("Timetable limits: an off time's limit is dropped; a past day's limits stay
   p.click('[name="slot-1-0"]');
   assert.equal(
     p.$('[name="stale-limits"]').textContent,
-    "1 slot limit no longer matches a time and is not saved.",
+    "1 slot limit on a switched-off time is not saved. Switch the time back on to keep it.",
   );
   p.click('[name="save"]');
   await settle(12);
@@ -248,4 +248,75 @@ test("Timetable totals add up each limit; Copy keeps booked times at their booki
   p.click('[name="tt-undo"]');
   p.click('[name="expand-day-1"]');
   assert.deepEqual(chipCounts(p), ["", "3/3", "", ""]);
+});
+
+test("Timetable Rules bar: the folded count of times that differ follows day edits", async () => {
+  const w = boot();
+  const f = seed(w, { capacity: 2, booked: [0, 0, 0, 0] });
+  const p = await openAdmin(w, `#/f/${f.slug}/settings`);
+  const bar = () => p.$(".tt-rules-bar").textContent;
+  assert.equal(bar().includes("differ"), false);
+  p.click('[name="limit-mode-bookings"]');
+  p.click('[name="slot-0-1"]');
+  p.click('[name="limit-up"]');
+  assert.ok(bar().includes("1 time differs"), "a limit set in Bookings mode");
+  p.click('[name="limit-mode-onoff"]');
+  p.click('[name="slot-0-1"]');
+  assert.equal(bar().includes("differ"), false, "that time switched off");
+});
+
+test("Timetable Bookings bar: a custom-hours edit drops the times it removes", async () => {
+  const w = boot();
+  const f = seed(w, { capacity: 2, booked: [0, 0, 0, 0] });
+  const p = await openAdmin(w, `#/f/${f.slug}/settings`);
+  p.click('[name="limit-mode-bookings"]');
+  p.click('[name="slot-0-0"]');
+  shiftClick(p, '[name="slot-0-2"]');
+  assert.ok(p.$(".tt-limit-bar").textContent.includes("3 times selected"));
+  p.click('[name="own-hours-0"]');
+  p.pick("day-start-0-h", "13");
+  p.pick("day-start-0-m", "30");
+  assert.ok(p.$(".tt-limit-bar").textContent.includes("1 time selected"));
+  p.click('[name="limit-up"]');
+  assert.deepEqual(chipCounts(p), ["0/3", "0/2"]);
+  assert.equal(p.$('[name="stale-limits"]'), null, "no limit is written for a removed time");
+});
+
+test("Timetable Bookings bar: Escape clears it and focuses the Bookings switch", async () => {
+  const w = boot();
+  const f = seed(w, { capacity: 2, booked: [0, 0, 0, 0] });
+  const p = await openAdmin(w, `#/f/${f.slug}/settings`);
+  p.click('[name="limit-mode-bookings"]');
+  p.click('[name="slot-0-1"]');
+  const up = p.$('[name="limit-up"]');
+  up.focus();
+  up.dispatchEvent(new p.win.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.equal(p.$(".tt-limit-bar"), null);
+  assert.equal(p.dom.window.document.activeElement, p.$('[name="limit-mode-bookings"]'));
+});
+
+test("Timetable limits: a limit on a removed time says to set the hours back", async () => {
+  const w = boot();
+  const f = seed(w, { capacity: 1, booked: [0, 0, 0, 0], capacities: { "12:30 - 13:00": 3 } });
+  const p = await openAdmin(w, `#/f/${f.slug}/settings`);
+  p.click('[name="own-hours-0"]');
+  p.pick("day-start-0-h", "13");
+  assert.equal(
+    p.$('[name="stale-limits"]').textContent,
+    "1 slot limit no longer matches a time and is not saved. Set the hours back to keep it.",
+  );
+});
+
+test("Timetable default: a pin on a switched-off time is not counted in the note", async () => {
+  const w = boot();
+  const f = seed(w, { capacity: 4, booked: [0, 2, 3, 4] });
+  const p = await openAdmin(w, `#/f/${f.slug}/settings`);
+  p.click('[name="edit-rules"]');
+  for (let i = 0; i < 3; i++) p.click('[name="capacity-down"]');
+  assert.ok(p.$(".tt-pin-note").textContent.startsWith("3 times keep"));
+  p.click('[name="slot-0-3"]');
+  assert.ok(p.$(".tt-pin-note").textContent.startsWith("2 times keep"), "2:00 PM is off");
+  p.click('[name="slot-0-3"]');
+  assert.ok(p.$(".tt-pin-note").textContent.startsWith("3 times keep"), "back on, still pinned");
+  assert.deepEqual(chipCounts(p), ["", "2/2", "3/3", "4/4"]);
 });

@@ -221,16 +221,36 @@
         ),
       );
     }
-    var stale = TT.staleLimits(t);
+    var stale = staleText(TT.staleLimits(t));
     if (stale) {
-      var staleText =
-        A.plural(stale, "slot limit no longer matches", "slot limits no longer match") +
-        " a time and " +
-        (stale === 1 ? "is" : "are") +
-        " not saved.";
       t.headBox.appendChild(
-        h("div", { class: "banner", role: "status", name: "stale-limits" }, staleText),
+        h("div", { class: "banner", role: "status", name: "stale-limits" }, stale),
       );
     }
   };
+
+  /**
+   * Says which limits a save drops, and what keeps each kind.
+   * @param {{off: number, gone: number}} stale Counts from `TT.staleLimits`.
+   * @return {string} The banner text, or "" when none drop.
+   */
+  function staleText(stale) {
+    var off = stale.off
+      ? A.plural(
+          stale.off,
+          "slot limit on a switched-off time is",
+          "slot limits on switched-off times are",
+        ) +
+        " not saved. Switch " +
+        (stale.off === 1 ? "the time back on to keep it." : "the times back on to keep them.")
+      : "";
+    var gone = stale.gone
+      ? A.plural(stale.gone, "slot limit no longer matches", "slot limits no longer match") +
+        " a time and " +
+        (stale.gone === 1 ? "is" : "are") +
+        " not saved. Set the hours back to keep " +
+        (stale.gone === 1 ? "it." : "them.")
+      : "";
+    return [off, gone].filter(Boolean).join(" ");
+  }
 })(window.App);

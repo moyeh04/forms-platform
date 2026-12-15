@@ -106,8 +106,10 @@
   };
 
   /**
-   * Updates only the day's slot pane, header counts, and calendar without
-   * rebuilding custom-hours inputs (preserves keyboard focus while editing).
+   * Updates only the day's slot pane, header counts, the Rules bar or pin
+   * note, and calendar without rebuilding custom-hours inputs (preserves
+   * keyboard focus while editing). Drops selected times the day no longer
+   * offers.
    * @param {!Object} r Row descriptor `{t, d, i, cardEl, metaEl, slotsHost}`.
    */
   TT.patchDayCard = function (r) {
@@ -121,7 +123,10 @@
     r.cardEl.classList.toggle("bad", !r.d.times.length);
     ui.clear(r.slotsHost);
     r.slotsHost.appendChild(TT.buildSlotsPane(r));
+    TT.prunePick(r);
     TT.paintHeaderAndBanners(r.t);
+    if (r.t.rulesOpen) TT.paintPins(r.t);
+    else TT.paintHours(r.t);
     TT.paintCalendar(r.t);
   };
 

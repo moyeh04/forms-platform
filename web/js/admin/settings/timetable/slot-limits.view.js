@@ -54,6 +54,19 @@
   }
 
   /**
+   * Drops selected times that are no longer offered, on or open, after the
+   * day's hours or times change, and redraws the bar when any went.
+   * @param {!Object} r Row descriptor.
+   */
+  TT.prunePick = function (r) {
+    if (r.t.pick.d !== r.d || !r.limitBar) return;
+    var kept = pickable(r, r.t.pick.times);
+    if (kept.length === r.t.pick.times.length) return;
+    r.t.pick = { d: r.d, times: kept };
+    paintBar(r);
+  };
+
+  /**
    * Selects or unselects the time at `k`. With Shift, adds every selectable
    * time between the last clicked chip and this one.
    * @param {!Object} r Row descriptor.
@@ -89,22 +102,6 @@
   TT.pickRange = function (r, times, from, to) {
     setPick(r, pickable(r, times.slice(Math.min(from, to), Math.max(from, to) + 1)), to);
   };
-
-  /**
-   * Finds the selected time with the most bookings: the bar's floor.
-   * @param {!Object} r Row descriptor.
-   * @param {!Array<string>} picked Selected slot strings.
-   * @return {{n: number, tm: string}} The bookings and the time.
-   */
-  function floorOf(r, picked) {
-    return picked.reduce(
-      function (best, tm) {
-        var n = TT.booked(r.t, r.d, tm);
-        return n > best.n ? { n: n, tm: tm } : best;
-      },
-      { n: 0, tm: "" },
-    );
-  }
 
   /**
    * Draws **Use default** when a selected time has its own limit and the
@@ -145,7 +142,7 @@
    */
   function bar(r, picked) {
     var limits = picked.map((tm) => TT.limitOf(r.t, r.d, tm));
-    var most = floorOf(r, picked);
+    var most = TT.floorOf(r.t, r.d, picked);
     var defaultHost = h("span", { class: "tt-limit-default" });
     var row = TT.stepperRow({
       title: "Bookings",
@@ -157,10 +154,9 @@
       downLabel: "Fewer bookings for the selected times",
       upLabel: "More bookings for the selected times",
       onChange: function (n) {
-        TT.setLimits(r.d, picked, n);
+        TT.setLimits(r.d, TT.pickOf(r.t, r.d), n);
         TT.patchDayCard(r);
-        TT.paintPins(r.t);
-        paintDefault(r, picked, defaultHost);
+        paintDefault(r, TT.pickOf(r.t, r.d), defaultHost);
       },
     });
     if (limits.some((n) => n !== limits[0])) row.querySelector("output").textContent = "Mixed";
@@ -269,13 +265,16 @@
     r.limitTools = h("div", { class: "tt-limit-tools" });
     r.limitBar = h("div", { class: "tt-limit-host" });
     /**
-     * Clears the selection on Escape.
+     * Clears the selection on Escape. From inside the bar, which goes with
+     * the selection, focus moves to the active mode button.
      * @param {!KeyboardEvent} e The key event.
      */
     var onKey = function (e) {
       if (e.key !== "Escape" || !TT.pickOf(r.t, r.d).length) return;
       e.preventDefault();
+      var inBar = r.limitBar.contains(e.target);
       setPick(r, []);
+      if (inBar) r.limitTools.querySelector('[aria-pressed="true"]')?.focus();
     };
     r.slotsHost.addEventListener("keydown", onKey);
     paintTools(r);

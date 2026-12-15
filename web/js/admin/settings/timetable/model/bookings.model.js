@@ -173,12 +173,16 @@
   };
 
   /**
-   * Counts the times pinned above the default.
+   * Counts the switched-on times pinned above the default. A switched-off
+   * time keeps its pin for when it is switched back on.
    * @param {!Object} t Timetable state.
    * @return {number} Pinned times.
    */
   TT.pinCount = function (t) {
-    return t.days.reduce((n, d) => n + Object.keys(d._autoCap || {}).length, 0);
+    return t.days.reduce(
+      (n, d) => n + Object.keys(d._autoCap || {}).filter((tm) => d.times.indexOf(tm) !== -1).length,
+      0,
+    );
   };
 
   /**
@@ -205,6 +209,24 @@
    */
   TT.defaultable = function (t, d, times) {
     return times.filter((tm) => d.capacities?.[tm] && TT.capacity(t) >= TT.booked(t, d, tm));
+  };
+
+  /**
+   * Finds the time with the most bookings: the lowest limit the times can
+   * take together.
+   * @param {!Object} t Timetable state.
+   * @param {!Object} d Day object.
+   * @param {!Array<string>} times Slot strings.
+   * @return {{n: number, tm: string}} The bookings and the time.
+   */
+  TT.floorOf = function (t, d, times) {
+    return times.reduce(
+      function (best, tm) {
+        var n = TT.booked(t, d, tm);
+        return n > best.n ? { n: n, tm: tm } : best;
+      },
+      { n: 0, tm: "" },
+    );
   };
 
   /**
@@ -249,16 +271,21 @@
   };
 
   /**
-   * Counts limits set on a time that is switched off or no longer offered,
-   * which a save drops.
+   * Counts the limits a save drops: those on a switched-off time (`off`) and
+   * those on a time the day's hours no longer give (`gone`).
    * @param {!Object} t Timetable state.
-   * @return {number} Limits that match no time.
+   * @return {{off: number, gone: number}} Limits that match no saved time.
    */
   TT.staleLimits = function (t) {
-    return t.days.reduce(
-      (n, d) =>
-        n + Object.keys(d.capacities || {}).filter((tm) => d.times.indexOf(tm) === -1).length,
-      0,
-    );
+    var out = { off: 0, gone: 0 };
+    t.days.forEach(function (d) {
+      var offered = TT.offered(t, d);
+      Object.keys(d.capacities || {}).forEach(function (tm) {
+        if (d.times.indexOf(tm) !== -1) return;
+        if (offered.indexOf(tm) !== -1) out.off++;
+        else out.gone++;
+      });
+    });
+    return out;
   };
 })(window.App);
