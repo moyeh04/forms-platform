@@ -298,6 +298,20 @@ test("Timetable Bookings bar: Escape clears it and focuses the Bookings switch",
   assert.equal(p.dom.window.document.activeElement, p.$('[name="limit-mode-bookings"]'));
 });
 
+test("Timetable Bookings bar: Use default at the top limit keeps focus on a button", async () => {
+  const w = boot();
+  const f = seed(w, { capacity: 50, booked: [0, 0, 0, 0], capacities: { "13:00 - 13:30": 3 } });
+  const p = await openAdmin(w, `#/f/${f.slug}/settings`);
+  p.click('[name="limit-mode-bookings"]');
+  p.click('[name="slot-0-1"]');
+  const back = p.$('[name="limit-default"]');
+  back.focus();
+  p.click(back);
+  assert.equal(p.$('output[name="limit"]').textContent, "50");
+  assert.equal(p.$('[name="limit-up"]').disabled, true);
+  assert.equal(p.dom.window.document.activeElement, p.$('[name="limit-down"]'));
+});
+
 test("Timetable limits: a limit on a removed time says to set the hours back", async () => {
   const w = boot();
   const f = seed(w, { capacity: 1, booked: [0, 0, 0, 0], capacities: { "12:30 - 13:00": 3 } });

@@ -105,7 +105,9 @@
 
   /**
    * Draws **Use default** when a selected time has its own limit and the
-   * default holds its bookings.
+   * default holds its bookings. Pressing it removes the button, so focus
+   * moves to the + of the redrawn bar, or to − when + is at its bound, or
+   * else to the active mode button, never to the page.
    * @param {!Object} r Row descriptor.
    * @param {!Array<string>} picked Selected slot strings.
    * @param {!Element} host Element patched in place.
@@ -124,7 +126,11 @@
           TT.useDefault(r.d, back);
           TT.patchDayCard(r);
           paintBar(r);
-          r.limitBar.querySelector('[name="limit-up"]:not(:disabled)')?.focus();
+          var next =
+            r.limitBar.querySelector('[name="limit-up"]:not(:disabled)') ||
+            r.limitBar.querySelector('[name="limit-down"]:not(:disabled)') ||
+            r.limitTools.querySelector('[aria-pressed="true"]');
+          next?.focus();
         },
       },
       "Use default",
