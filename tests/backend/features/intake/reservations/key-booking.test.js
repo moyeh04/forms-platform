@@ -555,6 +555,35 @@ test(
   },
 );
 
+test("Key booking: a limit lowered while a booking waits for the lock is the one checked", () => {
+  const w = boot();
+  const limit = (n) => {
+    const slots = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots;
+    slots.days[0].capacities = { [slot(0).time]: n };
+    assert.equal(w.update({ slots }).ok, true);
+  };
+  limit(5);
+  assert.equal(w.book(w.keyA, slot(0)).ok, true);
+
+  w.beforeLock = () => limit(1);
+  assert.equal(w.book(w.keyB, slot(0)).error?.code, "slot_taken", "a student's key booking");
+
+  limit(5);
+  const teamB = w
+    .admin({ action: "admin.submissions", slug: w.teams.slug })
+    .submissions.find((s) => s.code === "4230002");
+  // The PIN is checked under a lock first; the limit drops before the next one.
+  w.beforeLock = () => (w.beforeLock = () => limit(1));
+  const byAdmin = w.admin({
+    action: "admin.bookings.bookForTeam",
+    slug: w.form.slug,
+    parentRef: teamB.ref,
+    slot: slot(0),
+  });
+  assert.equal(byAdmin.error?.code, "slot_taken", "the admin's booking for a team");
+  assert.equal(w.rows().length, 1);
+});
+
 test(
   "Key booking: parent cancel cascades into active and draft children even after " +
     "key toggles turn off, skips archived children, and marks views outside lock",

@@ -505,6 +505,12 @@ checked. That read takes the `REV_FORMS`-stamped cached copy when its revision
 is the live one, so the lock stays short. A booking that stays on the slot it
 holds takes no new place: it is never counted against the room, so a limit
 lowered below the bookings still lets the holder, or the admin, save it.
+The same fresh form is checked for what a student's save needs: a new
+submission is refused (`form_closed`) when the form closed during the wait, a
+task change or cancel is refused (`deadline_passed`) when its deadline passed,
+and a slot the timetable no longer has is refused (`slot_past`), unless it is
+the slot the booking already holds. The checks before the lock stay, so most
+refusals come without waiting for it.
 
 The registry is guarded the same way. Every change to a form, a list or a
 private link reads its row and writes it inside the lock (`withLock_` in

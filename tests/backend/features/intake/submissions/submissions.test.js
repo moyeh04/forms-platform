@@ -416,6 +416,49 @@ test(
   },
 );
 
+test("Submit: a form closed while the submission waits for the lock is refused", () => {
+  const w = boot();
+  w.beforeLock = () =>
+    w.admin({ action: "admin.forms.update", id: w.form.id, patch: { status: "closed" } });
+  assert.equal(w.submit(team()).error?.code, "form_closed");
+  assert.equal(w.rows().length, 1, "only the header row");
+});
+
+test("Deadline: a task whose deadline passes while a change waits for the lock is refused", () => {
+  const w = boot("task_submission", { closesAt: "2027-09-02T10:00:00Z" });
+  const data = team({
+    leader_code: "4230001",
+    members: [],
+    title: "Normalization",
+    link: `https://drive.google.com/file/d/${ID("a")}/view`,
+  });
+  const r = w.submit(data);
+  // The key is checked under a lock first; the deadline passes before the next one.
+  const lateAtSecondLock = () => {
+    w.beforeLock = () => (w.beforeLock = () => w.setNow("2027-09-03T10:00:00Z"));
+  };
+  lateAtSecondLock();
+  const edit = w.api({
+    action: "update",
+    slug: w.form.slug,
+    key: r.key,
+    data: { ...data, title: "Late" },
+  });
+  assert.equal(edit.error?.code, "deadline_passed", "an edit");
+  w.setNow("2027-09-01T10:00:00Z");
+  lateAtSecondLock();
+  const cancel = w.api({ action: "remove", slug: w.form.slug, key: r.key });
+  assert.equal(cancel.error?.code, "deadline_passed", "a cancel");
+  w.setNow("2027-09-01T10:00:00Z");
+  const close = () =>
+    w.admin({ action: "admin.forms.update", id: w.form.id, patch: { status: "closed" } });
+  w.beforeLock = () => (w.beforeLock = close);
+  const closed = w.api({ action: "remove", slug: w.form.slug, key: r.key });
+  assert.equal(closed.error?.code, "deadline_passed", "a cancel of a task closed meanwhile");
+  const saved = w.admin({ action: "admin.submissions", slug: w.form.slug }).submissions;
+  assert.deepEqual([saved.length, saved[0].title], [1, "Normalization"]);
+});
+
 test(
   "Submit: uniqueLink refuses the same Drive file across URL formats, allows " +
     "own edits and blank optional links, and frees cancelled links",

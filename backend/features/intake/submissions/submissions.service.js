@@ -6,28 +6,6 @@
 var SubmissionsService = (function () {
   var [R, AE] = [Rules, ApiError];
   /**
-   * Says whether a task is locked. A task is handed in by its deadline: once
-   * the form stops taking answers, a key still opens the task but can no
-   * longer change or cancel it. Opening the form again lifts the lock.
-   * @param {!Object} form The form.
-   * @return {boolean} True for a task form that is not open.
-   */
-  function taskLocked_(form) {
-    return form.type === FormType.TASK_SUBMISSION && R.formState(form) !== "open";
-  }
-
-  /**
-   * Refuses a change to a locked task.
-   * @param {!Object} form The form.
-   * @throws {ApiError} `deadline_passed`.
-   */
-  function assertTaskOpen_(form) {
-    if (taskLocked_(form)) {
-      AE.fail("deadline_passed", "The deadline has passed, so this task can no longer be changed.");
-    }
-  }
-
-  /**
    * Gives what a key may change. A booking that may be cancelled may also
    * move to another time, since cancelling and booking again does the same.
    * A booking made with a team's key holds that team's answers, so only its
@@ -133,6 +111,7 @@ var SubmissionsService = (function () {
     var [rr, ks, ts] = [ResponsesRepository, KeysService, TransfersService];
     return Lock.withLock(function () {
       var f = FormsPublic.formsInLock(form, vform);
+      ResponsesRules.assertAcceptingSubmissions(f.form);
       var data = how.source
         ? keyBookingAnswers_(f.vform, how.source, how.sourceKey, rawData)
         : f.form.type === FormType.RESERVATION
@@ -175,6 +154,7 @@ var SubmissionsService = (function () {
     var data = Object.assign({}, change.data);
     return Lock.withLock(function () {
       var f = FormsPublic.formsInLock(form, vform);
+      ResponsesRules.assertTaskOpen(f.form);
       var live = rr.readResponses(f.form);
       var current = live.find((r) => r.id === id);
       if (!current || !change.keyHash || current.keyHash !== change.keyHash) {
@@ -271,22 +251,27 @@ var SubmissionsService = (function () {
   }
 
   /**
-   * Cancels a live registration under the lock.
+   * Cancels a live registration under the lock. A student's cancel, made
+   * with a key, is checked against the task deadline of the form as stored
+   * now, which may have passed while the request waited for the lock. The
+   * admin may cancel a locked task.
    *
    * @param {!Object} form The form.
    * @param {string} id The id of the registration.
    * @param {string=} keyHash Optional verified key hash to re-check in lock.
    * @return {?{row: !Object, changedChildren: !Array<!Object>}} Cancelled info.
+   * @throws {ApiError} `deadline_passed` for a student's cancel of a locked task.
    */
   function cancelSubmission_(form, id, keyHash) {
     return Lock.withLock(function () {
+      if (keyHash !== undefined) {
+        ResponsesRules.assertTaskOpen(FormsPublic.formsInLock(form, form).form);
+      }
       return cancelResponse_(form, id, keyHash);
     });
   }
 
   return {
-    taskLocked: taskLocked_,
-    assertTaskOpen: assertTaskOpen_,
     editScope: editScope_,
     checkedAnswers: checkedAnswers_,
     keyBookingAnswers: keyBookingAnswers_,

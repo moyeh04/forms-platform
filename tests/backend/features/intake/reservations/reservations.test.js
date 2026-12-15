@@ -193,6 +193,59 @@ test("Booking: a holder keeps its time when the limit drops below the bookings",
   assert.equal(w.book("4230003", at).error.code, "slot_taken", "a new booking is still refused");
 });
 
+/**
+ * A lab day and an exam day, with one booking held at 10:00 on the lab day,
+ * and `w.edit(fn)` to save the timetable the way the admin does.
+ */
+function bootRemoval() {
+  const w = boot({
+    days: [
+      { label: "Lab day", date: "2027-11-22", times: ["10:00 - 10:20", "11:00 - 11:20"] },
+      { label: "Exam day", date: "2027-11-23", times: ["10:00 - 10:20"] },
+    ],
+    capacity: 2,
+  });
+  w.edit = (fn) => {
+    const slots = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots;
+    fn(slots);
+    assert.equal(
+      w.admin({ action: "admin.forms.update", id: w.form.id, patch: { slots } }).ok,
+      true,
+    );
+  };
+  w.holder = w.book("4230001", { day: "lab-day", time: "10:00 - 10:20" });
+  w.update = (slot) =>
+    w.api({ action: "update", slug: w.form.slug, key: w.holder.key, data: { slot } });
+  return w;
+}
+
+test("Booking: a day removed while the booking waits for the lock is refused", () => {
+  const w = bootRemoval();
+  const kept = w.admin({ action: "admin.forms.get", id: w.form.id }).form.slots.days;
+  const dropLab = () => w.edit((s) => (s.days = s.days.filter((d) => d.id !== "lab-day")));
+  w.beforeLock = dropLab;
+  const late = w.book("4230002", { day: "lab-day", time: "11:00 - 11:20" });
+  assert.equal(late.error?.code, "slot_past", "a new booking on the removed day");
+
+  w.edit((s) => (s.days = kept));
+  w.beforeLock = dropLab;
+  const held = w.update({ day: "lab-day", time: "10:00 - 10:20" });
+  assert.equal(held.ok, true, "the holder's unchanged booking still saves");
+});
+
+test("Booking: a time removed from a kept day while the booking waits is refused", () => {
+  const w = bootRemoval();
+  const dropTen = () => w.edit((s) => (s.days[0].times = ["11:00 - 11:20"]));
+  w.beforeLock = dropTen;
+  const late = w.book("4230002", { day: "lab-day", time: "10:00 - 10:20" });
+  assert.equal(late.error?.code, "slot_past", "a new booking on the removed time");
+
+  w.edit((s) => (s.days[0].times = ["10:00 - 10:20", "11:00 - 11:20"]));
+  w.beforeLock = dropTen;
+  const held = w.update({ day: "lab-day", time: "10:00 - 10:20" });
+  assert.equal(held.ok, true, "the holder's unchanged booking still saves");
+});
+
 test("Slots: cleans per-time limits, drops unknown times and refuses bad values", () => {
   const w = boot();
   const patch = (capacities) =>

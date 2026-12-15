@@ -18,6 +18,30 @@ var ResponsesRules = (function () {
   }
 
   /**
+   * Says whether a task is locked. A task is handed in by its deadline: once
+   * the form stops taking answers, a key still opens the task but can no
+   * longer change or cancel it. Opening the form again lifts the lock.
+   *
+   * @param {!Object} form The form.
+   * @return {boolean} True for a task form that is not open.
+   */
+  function taskLocked_(form) {
+    return form.type === FormType.TASK_SUBMISSION && R.formState(form) !== "open";
+  }
+
+  /**
+   * Refuses a change to a locked task.
+   *
+   * @param {!Object} form The form.
+   * @throws {ApiError} `deadline_passed`.
+   */
+  function assertTaskOpen_(form) {
+    if (taskLocked_(form)) {
+      AE.fail("deadline_passed", "The deadline has passed, so this task can no longer be changed.");
+    }
+  }
+
+  /**
    * Refuses a new submission to a full form.
    *
    * @param {!Object} rules The rules of the form.
@@ -137,10 +161,13 @@ var ResponsesRules = (function () {
   }
 
   /**
-   * Refuses a slot on a day that is over or with no room left. A booking
-   * that stays on the slot it holds takes no new place, so it is not
-   * counted against the room: a limit lowered below the bookings never
-   * stops a holder, or the admin, from saving that booking.
+   * Refuses a slot on a day that is over, a slot the timetable no longer
+   * has, or one with no room left. A booking that stays on the slot it
+   * holds takes no new place, so it is not counted against the room: a
+   * limit lowered below the bookings, or a slot removed from the
+   * timetable, never stops a holder, or the admin, from saving that
+   * booking. The answers were checked against the form read before the
+   * lock, so a slot removed while the request waited is refused here.
    *
    * @param {!Object} form The form.
    * @param {!Object} data The answers.
@@ -154,6 +181,9 @@ var ResponsesRules = (function () {
     var key = R.slotKey(data[slotField.id].day, data[slotField.id].time);
     checkPast_(form, key, data[slotField.id], own);
     if (key === own) return;
+    if (!R.validateSlot(slotField, data[slotField.id], { form: form }).ok) {
+      AE.fail("slot_past", "That time is over. Pick another.", { slot: key });
+    }
     var counts = {};
     others.forEach((r) => {
       if (r.slot) counts[r.slot] = (counts[r.slot] || 0) + 1;
@@ -196,6 +226,8 @@ var ResponsesRules = (function () {
 
   return {
     assertAcceptingSubmissions: assertAcceptingSubmissions_,
+    taskLocked: taskLocked_,
+    assertTaskOpen: assertTaskOpen_,
     checkLimits: checkLimits_,
   };
 })();
