@@ -142,11 +142,12 @@ test("Timetable Bookings mode: select times, set their limit, use the default, s
 
 test("Timetable default: lowering pins booked times, raising clears the pins", async () => {
   const w = boot();
-  const f = seed(w, { capacity: 4, booked: [0, 2, 3, 4], capacities: { "12:30 - 13:00": 5 } });
+  const f = seed(w, { capacity: 4, booked: [2, 2, 3, 4], capacities: { "12:30 - 13:00": 5 } });
   const p = await openAdmin(w, `#/f/${f.slug}/settings`);
   p.click('[name="edit-rules"]');
-  assert.deepEqual(chipCounts(p), ["0/5", "2", "3", "4"]);
+  assert.deepEqual(chipCounts(p), ["2/5", "2", "3", "4"]);
 
+  // A limit set by hand is never pinned, even with bookings above the new default.
   for (let i = 0; i < 3; i++) p.click('[name="capacity-down"]');
   assert.equal(p.$('output[name="capacity"]').textContent, "1");
   assert.equal(p.$('[name="capacity-down"]').disabled, true);
@@ -154,11 +155,11 @@ test("Timetable default: lowering pins booked times, raising clears the pins", a
     p.$(".tt-pin-note").textContent,
     "3 times keep a higher limit because they already have more bookings.",
   );
-  assert.deepEqual(chipCounts(p), ["0/5", "2/2", "3/3", "4/4"]);
+  assert.deepEqual(chipCounts(p), ["2/5", "2/2", "3/3", "4/4"]);
 
   for (let i = 0; i < 3; i++) p.click('[name="capacity-up"]');
   assert.equal(p.$(".tt-pin-note"), null);
-  assert.deepEqual(chipCounts(p), ["0/5", "2", "3", "4"]);
+  assert.deepEqual(chipCounts(p), ["2/5", "2", "3", "4"]);
 
   // Saved pins are ordinary limits. Use default shows only where the default holds the bookings.
   for (let i = 0; i < 3; i++) p.click('[name="capacity-down"]');
@@ -173,12 +174,14 @@ test("Timetable default: lowering pins booked times, raising clears the pins", a
     "14:00 - 14:30": 4,
   });
   const q = await openAdmin(w, `#/f/${f.slug}/settings`);
+  q.click('[name="edit-rules"]');
+  q.click('[name="capacity-up"]');
   q.click('[name="limit-mode-bookings"]');
   q.click('[name="slot-0-2"]');
   assert.equal(q.$('[name="limit-default"]'), null);
   q.click('[name="slot-0-0"]');
   q.click('[name="limit-default"]');
-  assert.deepEqual(chipCounts(q), ["0/1", "2/2", "3/3", "4/4"]);
+  assert.deepEqual(chipCounts(q), ["2/2", "2/2", "3/3", "4/4"]);
 });
 
 test("Timetable limits: an off time's limit is dropped; a past day's limits stay", async () => {
@@ -227,7 +230,7 @@ test("Timetable totals add up each limit; Copy keeps booked times at their booki
         label: "Sunday 5 Mar",
         date: "2028-03-05",
         times: TIMES,
-        capacities: { "12:30 - 13:00": 3 },
+        capacities: { "12:30 - 13:00": 3, "13:00 - 13:30": 2 },
       },
     ],
   });
@@ -236,7 +239,7 @@ test("Timetable totals add up each limit; Copy keeps booked times at their booki
   assert.ok(p.text().includes("2 days · 8 slots · 2 bookings per slot · 2 times differ"));
   assert.ok(p.$(".tt-rules-bar").textContent.includes("2 bookings/slot · 2 times differ"));
 
-  // Copy brings the source's limits, and a booked time keeps a limit at its bookings.
+  // Copy brings the source's limits; 1:00 PM keeps 3, its bookings, over the source's 2.
   p.click('[name="copy-day-0"]');
   p.click('[name="copy-weeks-0-1"]');
   assert.ok(p.$(".tt-copy-targets").textContent.includes("1 limit raised"));
@@ -319,4 +322,27 @@ test("Timetable default: a pin on a switched-off time is not counted in the note
   p.click('[name="slot-0-3"]');
   assert.ok(p.$(".tt-pin-note").textContent.startsWith("3 times keep"), "back on, still pinned");
   assert.deepEqual(chipCounts(p), ["", "2/2", "3/3", "4/4"]);
+});
+
+test("Timetable Repeat week brings each limit, kept at the target's bookings", async () => {
+  const w = boot();
+  const f = seed(w, {
+    capacity: 1,
+    booked: [0, 3, 0, 0],
+    extraDays: [
+      {
+        id: "sun-0",
+        label: "Sunday 5 Mar",
+        date: "2028-03-05",
+        times: TIMES,
+        capacities: { "12:30 - 13:00": 2, "13:00 - 13:30": 2 },
+      },
+    ],
+  });
+  const p = await openAdmin(w, `#/f/${f.slug}/settings`);
+  p.click('[name="repeat-week-open"]');
+  p.click('[name="rw-weeks-1"]');
+  p.click('[name="rw-apply"]');
+  p.click('[name="expand-day-1"]');
+  assert.deepEqual(chipCounts(p), ["0/2", "3/3", "", ""]);
 });
