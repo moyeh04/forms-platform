@@ -114,6 +114,65 @@
   };
 
   /**
+   * Gives a copied day the source's limits set by hand for the times it now
+   * offers, each at least its bookings on the target, and pins its other
+   * times that hold more bookings than the default.
+   * @param {!Object} t Timetable state.
+   * @param {!Object} src Source day.
+   * @param {!Object} dst Target day, changed in place.
+   */
+  TT.copyLimits = function (t, src, dst) {
+    var caps = {};
+    dst.times.forEach(function (tm) {
+      var n = src.capacities?.[tm];
+      if (n) caps[tm] = Math.max(n, TT.booked(t, dst, tm));
+    });
+    if (Object.keys(caps).length) dst.capacities = caps;
+    else delete dst.capacities;
+    repin(t, dst);
+  };
+
+  /**
+   * Counts the times of a copy whose bookings on the target are above the
+   * limit the copy brings, so they keep a limit at their bookings.
+   * @param {!Object} t Timetable state.
+   * @param {!Object} src Source day.
+   * @param {?Object} dst Existing target day, or null.
+   * @param {!Array<string>} times The times the target will offer.
+   * @return {number} Times raised.
+   */
+  TT.raisedOnCopy = function (t, src, dst, times) {
+    if (!dst) return 0;
+    var cap = TT.capacity(t);
+    return times.filter((tm) => TT.booked(t, dst, tm) > (src.capacities?.[tm] || cap)).length;
+  };
+
+  /**
+   * Adds up the limits of every offered time: the most bookings the days
+   * can take.
+   * @param {!Object} t Timetable state.
+   * @param {!Array<!Object>} list Days.
+   * @return {number} Bookings at most.
+   */
+  TT.maxBookings = function (t, list) {
+    return list.reduce((n, d) => d.times.reduce((m, tm) => m + TT.limitOf(t, d, tm), n), 0);
+  };
+
+  /**
+   * Counts the offered times whose limit is not the default's value.
+   * @param {!Object} t Timetable state.
+   * @param {!Array<!Object>} list Days.
+   * @return {number} Times that differ.
+   */
+  TT.differCount = function (t, list) {
+    var cap = TT.capacity(t);
+    return list.reduce(
+      (n, d) => n + d.times.filter((tm) => TT.limitOf(t, d, tm) !== cap).length,
+      0,
+    );
+  };
+
+  /**
    * Counts the times pinned above the default.
    * @param {!Object} t Timetable state.
    * @return {number} Pinned times.

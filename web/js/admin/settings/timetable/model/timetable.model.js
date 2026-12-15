@@ -178,13 +178,15 @@
    */
   TT.summary = function (t) {
     if (!t.days.length) return "No days yet";
+    var differ = TT.differCount(t, t.days);
     return (
       A.plural(t.days.length, "day", "days") +
       " · " +
       A.plural(TT.slotCount(t), "slot", "slots") +
       " · " +
       A.plural(TT.capacity(t), "booking", "bookings") +
-      " per slot"
+      " per slot" +
+      (differ ? " · " + A.plural(differ, "time differs", "times differ") : "")
     );
   };
 

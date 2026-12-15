@@ -61,6 +61,8 @@
       t.pat.length + "m" + (t.pat.gap ? " + " + t.pat.gap + "m break" : ""),
       A.plural(TT.capacity(t), "booking", "bookings") + "/slot",
     ];
+    var differ = TT.differCount(t, t.days);
+    if (differ) bits.push(A.plural(differ, "time differs", "times differ"));
     if (t.dayCutoff) bits.push("Late-night until " + Rules.formatClock(t.dayCutoff + ":00"));
     var editBtn = h(
       "button",
@@ -194,7 +196,7 @@
             " · " +
             A.plural(slots, "slot", "slots") +
             " · " +
-            A.plural(slots * TT.capacity(t), "booking", "bookings") +
+            A.plural(TT.maxBookings(t, up), "booking", "bookings") +
             " at most",
         )
       : null;

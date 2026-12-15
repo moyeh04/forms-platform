@@ -214,3 +214,38 @@ test("Timetable limits: an off time's limit is dropped; a past day's limits stay
   assert.equal(byId["sun-1"].capacities, undefined);
   assert.deepEqual(byId["old-1"].capacities, { "12:30 - 13:00": 2 });
 });
+
+test("Timetable totals add up each limit; Copy keeps booked times at their bookings", async () => {
+  const w = boot();
+  const f = seed(w, {
+    capacity: 2,
+    booked: [0, 3, 0, 0],
+    capacities: { "13:00 - 13:30": 3 },
+    extraDays: [
+      {
+        id: "sun-0",
+        label: "Sunday 5 Mar",
+        date: "2028-03-05",
+        times: TIMES,
+        capacities: { "12:30 - 13:00": 3 },
+      },
+    ],
+  });
+  const p = await openAdmin(w, `#/f/${f.slug}/settings`);
+  assert.ok(p.$(".tt-result-title").textContent.includes("2 days · 8 slots · 18 bookings at most"));
+  assert.ok(p.text().includes("2 days · 8 slots · 2 bookings per slot · 2 times differ"));
+  assert.ok(p.$(".tt-rules-bar").textContent.includes("2 bookings/slot · 2 times differ"));
+
+  // Copy brings the source's limits, and a booked time keeps a limit at its bookings.
+  p.click('[name="copy-day-0"]');
+  p.click('[name="copy-weeks-0-1"]');
+  assert.ok(p.$(".tt-copy-targets").textContent.includes("1 limit raised"));
+  p.click('[name="copy-apply-0"]');
+  p.click('[name="expand-day-1"]');
+  assert.deepEqual(chipCounts(p), ["0/3", "3/3", "", ""]);
+
+  // Undo puts the target's limits back.
+  p.click('[name="tt-undo"]');
+  p.click('[name="expand-day-1"]');
+  assert.deepEqual(chipCounts(p), ["", "3/3", "", ""]);
+});

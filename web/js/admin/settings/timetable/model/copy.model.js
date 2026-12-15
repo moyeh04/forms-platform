@@ -51,7 +51,7 @@
    * @param {?Object} dst Existing target day, or null.
    * @param {boolean} keepBooked Preserve booked slots on `dst`.
    * @return {{times: !Array<string>, overnightTimes: !Array<string>,
-   *     orphaned: number, keptBooked: number}} Plan.
+   *     orphaned: number, keptBooked: number, raised: number}} Plan.
    */
   function simulateCopy(t, src, dst, keepBooked) {
     var spec = TT.offeredSpec(t, src);
@@ -82,6 +82,7 @@
       overnightTimes: overnightTimes,
       orphaned: orphaned,
       keptBooked: keptBooked,
+      raised: TT.raisedOnCopy(t, src, dst, times),
     };
   }
 
@@ -110,13 +111,15 @@
         existing: !!dst,
         orphaned: sim.orphaned,
         keptBooked: sim.keptBooked,
+        raised: sim.raised,
       });
     });
     return { targets: targets, totalOrphaned: totalOrphaned, totalKept: totalKept };
   };
 
   /**
-   * Applies `src`'s hours and off-slots to `dst`, optionally keeping booked slots.
+   * Applies `src`'s hours, off-slots and limits to `dst`, optionally keeping
+   * booked slots.
    * @param {!Object} t Timetable state.
    * @param {!Object} src Source day.
    * @param {!Object} dst Target day, mutated in place.
@@ -147,9 +150,10 @@
         dst.times = sim.times.slice();
         dst.overnightTimes = sim.overnightTimes.slice();
       }
-      return;
+    } else {
+      TT.settle(t, dst);
     }
-    TT.settle(t, dst);
+    TT.copyLimits(t, src, dst);
   }
 
   /**
